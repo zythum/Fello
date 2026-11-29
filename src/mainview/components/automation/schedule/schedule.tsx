@@ -674,7 +674,7 @@ export function Schedule() {
                             <p
                               className={cn(
                                 "h-9 line-clamp-2 text-xs leading-normal",
-                                unread ? "font-medium text-foreground" : "text-foreground/65",
+                                unread ? "font-medium text-foreground" : "text-foreground/80",
                                 isActive && "text-accent-foreground",
                               )}
                             >
@@ -686,12 +686,12 @@ export function Schedule() {
                                   "min-w-0 flex-1 truncate text-[11px] leading-4",
                                   task.status === "error"
                                     ? "text-destructive/80"
-                                    : "text-muted-foreground",
+                                    : "text-muted-foreground/60",
                                 )}
                               >
                                 {secondary}
                               </span>
-                              <span className="shrink-0 text-[11px] leading-4 tabular-nums text-muted-foreground">
+                              <span className="shrink-0 text-[11px] leading-4 tabular-nums text-muted-foreground/60">
                                 {formatTaskWhen(task.startedAt)}
                               </span>
                             </div>
