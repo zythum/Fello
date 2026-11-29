@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { FileText, FolderOpen, LoaderCircle } from "lucide-react";
+import { FileText, FileX, LoaderCircle } from "lucide-react";
 import { request, subscribe, type BackendEvents } from "../../../backend";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { FileDetail } from "../../files/detail/file-detail";
@@ -29,19 +29,28 @@ function pickDefaultFile(files: string[]): string | null {
 function EmptyPreview({ hasFiles }: { hasFiles: boolean }) {
   const { t } = useTranslation();
   return (
-    <div className="flex h-full flex-col items-center justify-center text-muted-foreground">
-      <div className="mb-4 flex size-12 items-center justify-center rounded-full bg-muted">
-        {hasFiles ? (
-          <FileText className="size-6 text-muted-foreground/60" />
-        ) : (
-          <FolderOpen className="size-6 text-muted-foreground/60" />
-        )}
+    <div className="flex h-full flex-col">
+      {/* 与 FileDetail(secondary) / FilePanel 的 header 对齐 */}
+      <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-border px-3">
+        <FileText className="size-3.5 text-muted-foreground" />
+        <span className="text-xs font-medium text-muted-foreground">
+          {t("fileDetail.preview", "Preview")}
+        </span>
       </div>
-      <p className="text-xs">
-        {hasFiles
-          ? t("automation.selectFileToPreview", "Select a file to preview")
-          : t("automation.noFiles", "No files")}
-      </p>
+      <div className="flex flex-1 flex-col items-center justify-center text-muted-foreground">
+        <div className="mb-4 -mt-10 flex size-12 items-center justify-center rounded-full bg-muted">
+          {hasFiles ? (
+            <FileText className="size-6 text-muted-foreground/60" />
+          ) : (
+            <FileX className="size-6 text-muted-foreground/60" />
+          )}
+        </div>
+        <p className="text-xs">
+          {hasFiles
+            ? t("automation.selectFileToPreview", "Select a file to preview")
+            : t("automation.noFiles", "No files")}
+        </p>
+      </div>
     </div>
   );
 }
@@ -52,7 +61,6 @@ function EmptyPreview({ hasFiles }: { hasFiles: boolean }) {
  */
 export function Task() {
   const { scheduleId, taskId } = useParams<{ scheduleId: string; taskId: string }>();
-  const { t } = useTranslation();
   const [project, setProject] = useState<TaskProject | null>(null);
   const [hasFiles, setHasFiles] = useState(false);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
@@ -151,7 +159,6 @@ export function Task() {
           onPreviewFile={setSelectedFile}
           refreshToken={refreshToken}
           persistOpenFolders={false}
-          emptyHint={t("automation.noFiles", "No files")}
           showAddToChat={false}
           hiddenPaths={TASK_HIDDEN_PATHS}
         />
