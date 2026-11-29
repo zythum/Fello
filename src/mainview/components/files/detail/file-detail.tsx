@@ -28,6 +28,12 @@ export interface FileDetailProps {
   onClose?: () => void;
   /** Hide “Add to Chat” in viewers when the host page has no chat context. */
   showAddToChat?: boolean;
+  /**
+   * 详情头部层级：
+   * - `primary`：独立详情面板的顶部标题（h-12，参与窗口拖拽）
+   * - `secondary`：嵌入其他页面内容区的二级标题（h-10，与文件面板 header 齐平，不参与拖拽）
+   */
+  headerLevel?: "primary" | "secondary";
 }
 
 export function FileDetail({
@@ -36,6 +42,7 @@ export function FileDetail({
   file,
   onClose,
   showAddToChat = true,
+  headerLevel = "primary",
 }: FileDetailProps) {
   const { t } = useTranslation();
   const editorName = useAppStore((s) => s.editor.name);
@@ -48,6 +55,7 @@ export function FileDetail({
   const isMacApp = useAppStore((s) => s.isMacApp);
   const isFullScreen = useAppStore((s) => s.isFullScreen);
   const showMacTrafficLightSpace = compact && isMacApp && !isFullScreen;
+  const isSecondaryHeader = headerLevel === "secondary";
 
   // Reset modified state when file changes
   useEffect(() => {
@@ -105,10 +113,11 @@ export function FileDetail({
       {/* header */}
       <div
         className={cn(
-          "h-12 shrink-0 border-b border-border flex items-center justify-between gap-2 px-2 bg-background transition-[padding]",
+          "shrink-0 border-b border-border flex items-center justify-between gap-2 px-2 bg-background transition-[padding]",
+          isSecondaryHeader ? "h-10" : "h-12",
           !compact ? "" : sidebarOpen ? "pl-2.5" : showMacTrafficLightSpace ? "pl-27" : "pl-10",
         )}
-        style={{ WebkitAppRegion: "drag" }}
+        style={isSecondaryHeader ? undefined : { WebkitAppRegion: "drag" }}
       >
         <div className="flex items-center min-w-0 flex-1">
           <div className="min-w-0 flex items-center gap-1.5">
