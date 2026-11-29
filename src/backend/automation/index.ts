@@ -1,6 +1,7 @@
 import { Cron } from "croner";
 import type { McpServer } from "@agentclientprotocol/sdk";
 import { store, normalizeRemainingRuns } from "./store";
+import { summarizeTaskOutput } from "./summary";
 import type { BackendContext } from "../types";
 import type { InferenceModule } from "../inference";
 import type { Schedule, Task, SessionNotificationFelloExt } from "../../shared/schema";
@@ -25,6 +26,7 @@ export interface AutomationModule {
   listTasks: (scheduleId: string) => Task[];
   getTaskDir: (scheduleId: string, taskId: string) => string;
   deleteTask: (scheduleId: string, taskId: string) => void;
+  setTaskRead: (scheduleId: string, taskId: string, read: boolean) => Task;
   stopAllCrons: () => void;
 }
 
@@ -210,7 +212,14 @@ export function createAutomationModule(
     runningTasks.add(scheduleId);
     const taskId = String(Date.now());
     const startedAt = Date.now();
-    const task: Task = { id: taskId, scheduleId, startedAt, completedAt: null, status: "running" };
+    const task: Task = {
+      id: taskId,
+      scheduleId,
+      startedAt,
+      completedAt: null,
+      status: "running",
+      readAt: null,
+    };
 
     store.saveTask(scheduleId, task);
     sendEvent("task-update", { scheduleId, task });
@@ -283,6 +292,9 @@ export function createAutomationModule(
 
       task.completedAt = Date.now();
       task.status = "success";
+      task.summary = summarizeTaskOutput(result.notifications);
+      // 运行期间用户可能已打开过详情并置为已读，完成时不要用启动时的快照覆盖 readAt
+      task.readAt = store.getTask(scheduleId, taskId)?.readAt ?? null;
       store.saveTask(scheduleId, task);
       sendEvent("task-update", { scheduleId, task });
       return task;
@@ -291,6 +303,8 @@ export function createAutomationModule(
       task.completedAt = Date.now();
       task.status = "error";
       task.error = errorMessage;
+      // 同成功路径：保留运行期间已写入的已读状态
+      task.readAt = store.getTask(scheduleId, taskId)?.readAt ?? null;
       store.saveTask(scheduleId, task);
       sendEvent("task-update", { scheduleId, task });
       console.error(`[Automation] Task failed:`, errorMessage);
@@ -352,6 +366,20 @@ export function createAutomationModule(
   }
   function deleteTask(scheduleId: string, taskId: string) {
     store.deleteTask(scheduleId, taskId);
+    // 批量删除由前端逐条调用，前端会合并短时间内的多次通知
+    sendEvent("tasks-changed", { scheduleId });
+  }
+
+  /** 设置单条任务的已读/未读状态；批量操作由前端逐条调用 */
+  function setTaskRead(scheduleId: string, taskId: string, read: boolean): Task {
+    const task = store.getTask(scheduleId, taskId);
+    if (!task) throw new Error("Task not found");
+    // 状态没有变化时不写盘、不广播（旧数据 readAt 缺失按已读处理）
+    if (read ? task.readAt != null : task.readAt === null) return task;
+    task.readAt = read ? Date.now() : null;
+    store.saveTask(scheduleId, task);
+    sendEvent("task-update", { scheduleId, task });
+    return task;
   }
 
   // ── Init: restore crons ────────────────────────────────────────────
@@ -366,6 +394,7 @@ export function createAutomationModule(
     listTasks,
     getTaskDir,
     deleteTask,
+    setTaskRead,
     stopAllCrons,
   };
 }

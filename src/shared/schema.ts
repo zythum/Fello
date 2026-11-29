@@ -940,6 +940,17 @@ export interface Task {
   status: "running" | "success" | "error";
   /** 错误信息（可选） */
   error?: string;
+  /**
+   * Agent 最后一段输出的单行摘要（自动生成，仅用于列表展示）。
+   * 旧任务可能没有该字段。
+   */
+  summary?: string;
+  /**
+   * 最近一次打开查看的时间（毫秒时间戳）：
+   * - `null`：未读
+   * - `undefined`：旧数据，按已读处理
+   */
+  readAt?: number | null;
 }
 
 /**
@@ -1573,6 +1584,11 @@ export type FelloIPCRequests = {
     params: { scheduleId: string; taskId: string };
     response: void;
   };
+  /** 设置任务已读/未读状态（批量操作由前端逐条调用，不要求原子性） */
+  setTaskRead: {
+    params: { scheduleId: string; taskId: string; read: boolean };
+    response: Task;
+  };
 
   /** 获取 shareToUser 文件的系统绝对路径 */
   getShareFileSystemPath: {
@@ -1690,6 +1706,8 @@ export type FelloIPCEvents = {
   "schedules-changed": void;
   /** 任务状态更新 */
   "task-update": { scheduleId: string; task: Task };
+  /** 任务列表发生结构性变更（如删除），前端据此重新拉取列表 */
+  "tasks-changed": { scheduleId: string };
   /** 实时 ASR 的 partial/final 结果 */
   "asr-transcript": {
     clientId: string;

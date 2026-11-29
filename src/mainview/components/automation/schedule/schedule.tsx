@@ -11,20 +11,50 @@ import {
   ContextMenuTrigger,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
 } from "@/components/ui/context-menu";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
 import { SettingDialog } from "../common/setting-dialog";
 import {
-  LoaderCircle,
   ArrowLeft,
+  Check,
+  FileText,
+  ListChecks,
+  Mail,
+  MailOpen,
+  Minus,
   Play,
   Settings2,
-  CheckCircle2,
-  XCircle,
   Trash2,
-  FileText,
+  X,
 } from "lucide-react";
 import { useMessage } from "../../providers/message";
+import { cn } from "@/lib/utils";
+
+/** 列表/全选共用的小复选框（只做展示，点击由外层负责） */
+function SelectionCheckbox({
+  checked,
+  indeterminate = false,
+}: {
+  checked: boolean;
+  indeterminate?: boolean;
+}) {
+  const active = checked || indeterminate;
+  return (
+    <span
+      className={cn(
+        "flex size-3 items-center justify-center rounded-lg border transition-colors",
+        active ? "border-blue-500 bg-blue-500 text-white" : "border-foreground/40 bg-background",
+      )}
+    >
+      {indeterminate ? (
+        <Minus className="size-2" strokeWidth={4} />
+      ) : checked ? (
+        <Check className="size-2" strokeWidth={4} />
+      ) : null}
+    </span>
+  );
+}
 
 export function Schedule() {
   const { scheduleId } = useParams<{ scheduleId: string }>();
@@ -40,6 +70,8 @@ export function Schedule() {
   const [loading, setLoading] = useState(true);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [timezone, setTimezone] = useState("");
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     request
@@ -90,43 +122,66 @@ export function Schedule() {
     return () => subscribe.off("task-update", h);
   }, [scheduleId]);
 
+  // 任务被删除后重新拉取列表；批量删除会产生多条通知，合并成一次刷新
+  useEffect(() => {
+    let timer: number | null = null;
+    const h = (payload: { scheduleId: string }) => {
+      if (payload.scheduleId !== scheduleId) return;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        void loadData();
+      }, 100);
+    };
+    subscribe.on("tasks-changed", h);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      subscribe.off("tasks-changed", h);
+    };
+  }, [scheduleId, loadData]);
+
+  // 任务被删空后退出多选，避免空列表残留选择状态
+  useEffect(() => {
+    if (tasks.length > 0 || !selectionMode) return;
+    // eslint-disable-next-line react/set-state-in-effect
+    setSelectionMode(false);
+    // eslint-disable-next-line react/set-state-in-effect
+    setSelectedIds(new Set());
+  }, [tasks.length, selectionMode]);
+
+  // 切换调度时退出多选
+  useEffect(() => {
+    // eslint-disable-next-line react/set-state-in-effect
+    setSelectionMode(false);
+    // eslint-disable-next-line react/set-state-in-effect
+    setSelectedIds(new Set());
+  }, [scheduleId]);
+
+  // Esc 退出多选；弹窗或输入框自己处理 Esc 时不抢
+  useEffect(() => {
+    if (!selectionMode) return;
+    const handler = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest('input, textarea, [contenteditable="true"], [role="dialog"]')
+      ) {
+        return;
+      }
+      setSelectionMode(false);
+      setSelectedIds(new Set());
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [selectionMode]);
+
   const handleTrigger = async () => {
     if (!scheduleId) return;
     try {
       await request.triggerSchedule({ scheduleId });
     } catch (err) {
       toast.error(String(err));
-    }
-  };
-
-  const handleDeleteTask = async (task: Task) => {
-    if (!scheduleId) return;
-    await confirm({
-      title: t("automation.deleteTaskTitle", "Delete Task"),
-      content: t("automation.deleteTaskConfirm", "Delete this task permanently?"),
-      buttons: [
-        { text: t("automation.cancel", "Cancel"), value: null, variant: "outline" },
-        {
-          text: t("automation.delete", "Delete"),
-          value: async () => {
-            await request.deleteTask({ scheduleId, taskId: task.id });
-            setTasks((prev) => prev.filter((t) => t.id !== task.id));
-            return "deleted";
-          },
-          variant: "destructive",
-        },
-      ],
-    });
-  };
-
-  const getTaskIcon = (task: Task) => {
-    switch (task.status) {
-      case "running":
-        return <LoaderCircle className="size-3.5 animate-spin text-blue-500" />;
-      case "success":
-        return <CheckCircle2 className="size-3.5 text-green-500" />;
-      case "error":
-        return <XCircle className="size-3.5 text-red-500" />;
     }
   };
 
@@ -140,6 +195,175 @@ export function Schedule() {
       s.cron.at !== undefined &&
       s.cron.at <= now
     );
+  };
+
+  /** 每行的时间戳：今天 / 昨天 / 月日 + 时分 */
+  const formatTaskWhen = (timestamp: number): string => {
+    // eslint-disable-next-line react/purity
+    const now = Date.now();
+    const date = new Date(timestamp);
+    const current = new Date(now);
+    const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const dayDiff = Math.round((startOfDay(current) - startOfDay(date)) / 86_400_000);
+    const time = date.toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit" });
+    if (dayDiff === 0) return t("automation.today", "Today") + " " + time;
+    if (dayDiff === 1) return t("automation.yesterday", "Yesterday") + " " + time;
+    const day = date.toLocaleDateString(i18n.language, {
+      year: date.getFullYear() === current.getFullYear() ? undefined : "numeric",
+      month: "short",
+      day: "numeric",
+    });
+    return day + " " + time;
+  };
+
+  /** 运行耗时：秒 / 分钟 / 小时分钟 */
+  const formatDuration = (ms: number): string => {
+    const seconds = Math.max(1, Math.round(ms / 1000));
+    if (seconds < 60) {
+      return t("automation.durationSeconds", "{{seconds}}s", { seconds });
+    }
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 60) {
+      return t("automation.duration.minutes", "{{minutes}} min", { minutes });
+    }
+    return t("automation.duration.hoursMinutes", "{{hours}}h {{minutes}}m", {
+      hours: Math.floor(minutes / 60),
+      minutes: minutes % 60,
+    });
+  };
+
+  /** 列表主行：优先展示 Agent 输出摘要，失败时展示错误原因 */
+  const getTaskPrimary = (task: Task): string => {
+    if (task.status === "running") {
+      return t("automation.taskStatus.running", "Running");
+    }
+    if (task.status === "error") {
+      return task.error?.trim() || t("automation.taskStatus.error", "Failed");
+    }
+    return task.summary?.trim() || t("automation.taskStatus.success", "Completed");
+  };
+
+  /** 列表次行：状态 + 耗时；主行已是状态（无摘要）时只显示耗时，避免重复 */
+  const getTaskSecondary = (task: Task): string => {
+    if (task.status === "running") {
+      return t("automation.taskStatus.runningHint", "Running…");
+    }
+    const statusLabel =
+      task.status === "error"
+        ? t("automation.taskStatus.error", "Failed")
+        : t("automation.taskStatus.success", "Completed");
+    // 主行展示摘要或错误原因时，次行补上状态；主行就是状态时不再重复
+    const showStatus = task.status === "success" ? !!task.summary?.trim() : !!task.error?.trim();
+    const parts: string[] = [];
+    if (showStatus) parts.push(statusLabel);
+    if (task.completedAt) {
+      parts.push(
+        t("automation.taskStatus.took", "Took {{duration}}", {
+          duration: formatDuration(task.completedAt - task.startedAt),
+        }),
+      );
+    }
+    return parts.join(" · ");
+  };
+
+  const sortedTasks = [...tasks].sort((a, b) => b.startedAt - a.startedAt);
+  // readAt 缺失属于旧数据，按已读处理；运行中的任务还没有结果可读，不算未读
+  const isUnread = (task: Task): boolean => task.status !== "running" && task.readAt === null;
+  const unreadCount = tasks.filter(isUnread).length;
+  const selectedTasks = sortedTasks.filter((task) => selectedIds.has(task.id));
+  const selectedCount = selectedTasks.length;
+  const allSelected = sortedTasks.length > 0 && selectedCount === sortedTasks.length;
+  const hasRunningSelected = selectedTasks.some((task) => task.status === "running");
+  const hasFinalSelected = selectedTasks.some((task) => task.status !== "running");
+
+  const exitSelection = () => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  };
+
+  const toggleSelected = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleSelectAll = () => {
+    setSelectedIds(allSelected ? new Set() : new Set(sortedTasks.map((task) => task.id)));
+  };
+
+  const handleRowClick = (task: Task) => {
+    // 只有通过顶部「选择」进入多选后，点击行才切换选中；否则打开详情
+    if (selectionMode) {
+      toggleSelected(task.id);
+      return;
+    }
+    navigate(`/automation/schedule/${scheduleId}/task/${task.id}`);
+  };
+
+  /** 逐条设置已读/未读；批量操作不要求原子性，运行中的任务不参与 */
+  const applyReadState = async (targets: Task[], read: boolean) => {
+    const applicable = targets.filter((task) => task.status !== "running");
+    if (!scheduleId || applicable.length === 0) return;
+    const results = await Promise.allSettled(
+      applicable.map((task) => request.setTaskRead({ scheduleId, taskId: task.id, read })),
+    );
+    if (results.some((result) => result.status === "rejected")) {
+      toast.error(t("automation.readUpdateFailed", "Failed to update read state."));
+    }
+  };
+
+  /** 删除单条或批量任务（产物目录一并删除） */
+  const handleDeleteTasks = async (targets: Task[]) => {
+    if (!scheduleId || targets.length === 0) return;
+    if (targets.some((task) => task.status === "running")) return;
+    const isBatch = targets.length > 1;
+    await confirm({
+      title: isBatch
+        ? t("automation.deleteSelectedTitle", "Delete Tasks")
+        : t("automation.deleteTaskTitle", "Delete Task"),
+      content: isBatch
+        ? t(
+            "automation.deleteSelectedConfirm",
+            "Delete {{count}} tasks? Their generated files will also be removed.",
+            { count: targets.length },
+          )
+        : t("automation.deleteTaskConfirm", "Delete this task permanently?"),
+      buttons: [
+        { text: t("automation.cancel", "Cancel"), value: null, variant: "outline" },
+        {
+          text: t("automation.delete", "Delete"),
+          value: async () => {
+            const results = await Promise.allSettled(
+              targets.map((task) => request.deleteTask({ scheduleId, taskId: task.id })),
+            );
+            const deletedIds = new Set(
+              targets
+                .filter((_, index) => results[index].status === "fulfilled")
+                .map((task) => task.id),
+            );
+            setTasks((prev) => prev.filter((task) => !deletedIds.has(task.id)));
+            const activeDeleted = targets.some(
+              (task) => deletedIds.has(task.id) && location.pathname.endsWith(`/task/${task.id}`),
+            );
+            if (deletedIds.size > 0) exitSelection();
+            if (activeDeleted) navigate(`/automation/schedule/${scheduleId}`);
+            const failedCount = targets.length - deletedIds.size;
+            if (failedCount > 0) {
+              toast.error(
+                t("automation.deleteSomeFailed", "{{count}} tasks could not be deleted.", {
+                  count: failedCount,
+                }),
+              );
+            }
+            return "deleted";
+          },
+          variant: "destructive",
+        },
+      ],
+    });
   };
 
   if (loading) {
@@ -310,54 +534,197 @@ export function Schedule() {
           <ResizablePanel
             id="taskList"
             groupResizeBehavior="preserve-pixel-size"
-            defaultSize={200}
+            defaultSize={260}
             minSize={190}
-            maxSize={400}
+            maxSize={640}
           >
             <div className="h-full flex flex-col">
-              <ScrollArea className="flex-1 overflow-hidden">
-                <div>
-                  {[...tasks]
-                    .sort((a, b) => b.startedAt - a.startedAt)
-                    .map((task) => {
-                      const isActive = location.pathname.endsWith(`/task/${task.id}`);
-                      return (
-                        <ContextMenu key={task.id}>
-                          <ContextMenuTrigger
-                            render={<div />}
-                            className={`group border-b border-border flex h-10 cursor-default items-center px-3 text-xs font-normal transition-colors ${
-                              isActive
-                                ? "bg-accent/70 hover:bg-accent text-accent-foreground/95"
-                                : "text-foreground/70 hover:bg-accent hover:text-foreground"
-                            }`}
-                            onClick={() =>
-                              navigate(`/automation/schedule/${scheduleId}/task/${task.id}`)
-                            }
-                          >
-                            <div className="flex min-w-0 flex-1 items-baseline gap-2">
-                              <div className="truncate">
-                                {new Date(task.startedAt).toLocaleDateString(i18n.language)}
-                              </div>
-                              <div className="text-muted-foreground truncate text-[11px]">
-                                {new Date(task.startedAt).toLocaleTimeString(i18n.language)}
-                              </div>
-                            </div>
-                            <div className="shrink-0 ml-2">{getTaskIcon(task)}</div>
-                          </ContextMenuTrigger>
-                          <ContextMenuContent>
-                            <ContextMenuItem
-                              variant="destructive"
-                              disabled={task.status === "running"}
-                              onClick={() => void handleDeleteTask(task)}
+              {/* List header：与右侧 FileDetail / FilePanel 的 h-10 header 齐平 */}
+              <div className="flex h-10 shrink-0 items-center gap-0.5 border-b border-border pr-2 pl-2.5">
+                {selectionMode ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleSelectAll}
+                      title={t("automation.selectAll", "Select all")}
+                      className="flex size-4 shrink-0 items-center justify-center"
+                    >
+                      <SelectionCheckbox
+                        checked={allSelected}
+                        indeterminate={!allSelected && selectedCount > 0}
+                      />
+                    </button>
+                    <span className="min-w-0 truncate text-[11px] text-muted-foreground">
+                      {t("automation.selectedCount", "{{count}} selected", {
+                        count: selectedCount,
+                      })}
+                    </span>
+                    <div className="ml-auto flex shrink-0 items-center gap-0.5">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-6 text-muted-foreground hover:text-foreground"
+                        disabled={!hasFinalSelected}
+                        onClick={() => void applyReadState(selectedTasks, true)}
+                        title={t("automation.markRead", "Mark as read")}
+                      >
+                        <MailOpen className="size-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-6 text-muted-foreground hover:text-foreground"
+                        disabled={!hasFinalSelected}
+                        onClick={() => void applyReadState(selectedTasks, false)}
+                        title={t("automation.markUnread", "Mark as unread")}
+                      >
+                        <Mail className="size-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-6 text-muted-foreground hover:text-destructive"
+                        disabled={selectedCount === 0 || hasRunningSelected}
+                        onClick={() => void handleDeleteTasks(selectedTasks)}
+                        title={
+                          hasRunningSelected
+                            ? t(
+                                "automation.deleteRunningSelected",
+                                "Selected task is still running.",
+                              )
+                            : t("automation.delete", "Delete")
+                        }
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-6 text-muted-foreground hover:text-foreground"
+                        onClick={exitSelection}
+                        title={t("automation.exitSelection", "Exit selection")}
+                      >
+                        <X className="size-3.5" />
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {unreadCount > 0 && (
+                      <span className="shrink-0 text-[11px] font-medium text-blue-500 ml-1">
+                        {t("automation.unreadCount", "{{count}} unread", { count: unreadCount })}
+                      </span>
+                    )}
+                    <div className="ml-auto">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-6 text-muted-foreground hover:text-foreground"
+                        onClick={() => setSelectionMode(true)}
+                        title={t("automation.select", "Select")}
+                      >
+                        <ListChecks className="size-3.5" />
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <ScrollArea className="flex-1 overflow-hidden" viewportClassName="py-2">
+                {sortedTasks.map((task, index) => {
+                  const isActive = location.pathname.endsWith(`/task/${task.id}`);
+                  const selected = selectedIds.has(task.id);
+                  const highlighted = isActive || selected;
+                  // 分割线画在每行底部：高亮行自身、以及它上一行的底边都要隐藏，
+                  // 用透明边框保留 1px，行高不变
+                  const nextTask = sortedTasks[index + 1];
+                  const nextHighlighted = nextTask
+                    ? location.pathname.endsWith(`/task/${nextTask.id}`) ||
+                      selectedIds.has(nextTask.id)
+                    : false;
+                  const hideDividers = highlighted || nextHighlighted;
+                  const unread = isUnread(task);
+                  const primary = getTaskPrimary(task);
+                  const secondary = getTaskSecondary(task);
+                  return (
+                    <ContextMenu key={task.id}>
+                      <ContextMenuTrigger
+                        render={<div />}
+                        className={cn(
+                          "group flex min-h-17 cursor-default items-start border-b p-3 pl-1 mx-2 select-none",
+                          hideDividers ? "border-transparent" : "border-border",
+                          highlighted && "bg-accent/70 rounded-sm ring ring-border",
+                        )}
+                        title={new Date(task.startedAt).toLocaleString(i18n.language)}
+                        onClick={() => handleRowClick(task)}
+                      >
+                        <div className="flex min-w-0 flex-1 items-start gap-1">
+                          {/* 未读点 / 多选复选框共用同一个点位 */}
+                          <span className="flex h-4 w-3 shrink-0 items-center justify-center">
+                            {selectionMode ? (
+                              <SelectionCheckbox checked={selected} />
+                            ) : task.status === "running" ? (
+                              <span className="size-1.5 animate-pulse rounded-full bg-amber-500" />
+                            ) : unread ? (
+                              <span className="size-1.5 rounded-full bg-blue-500" />
+                            ) : null}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            {/* 摘要最多两行，固定两行高度，保证所有卡片等高 */}
+                            <p
+                              className={cn(
+                                "h-9 line-clamp-2 text-xs leading-normal",
+                                unread ? "font-medium text-foreground" : "text-foreground/65",
+                                isActive && "text-accent-foreground",
+                              )}
                             >
-                              <Trash2 className="size-3.5 mr-2" />
-                              {t("automation.delete", "Delete")}
+                              {primary}
+                            </p>
+                            <div className="mt-1 flex items-baseline gap-2">
+                              <span
+                                className={cn(
+                                  "min-w-0 flex-1 truncate text-[11px] leading-4",
+                                  task.status === "error"
+                                    ? "text-destructive/80"
+                                    : "text-muted-foreground",
+                                )}
+                              >
+                                {secondary}
+                              </span>
+                              <span className="shrink-0 text-[11px] leading-4 tabular-nums text-muted-foreground">
+                                {formatTaskWhen(task.startedAt)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </ContextMenuTrigger>
+                      <ContextMenuContent>
+                        {/* 右键操作只作用于当前任务，不跟随多选 */}
+                        {task.status !== "running" &&
+                          (unread ? (
+                            <ContextMenuItem onClick={() => void applyReadState([task], true)}>
+                              <MailOpen className="size-3.5 mr-2" />
+                              {t("automation.markRead", "Mark as read")}
                             </ContextMenuItem>
-                          </ContextMenuContent>
-                        </ContextMenu>
-                      );
-                    })}
-                </div>
+                          ) : (
+                            <ContextMenuItem onClick={() => void applyReadState([task], false)}>
+                              <Mail className="size-3.5 mr-2" />
+                              {t("automation.markUnread", "Mark as unread")}
+                            </ContextMenuItem>
+                          ))}
+                        {task.status !== "running" && <ContextMenuSeparator />}
+                        <ContextMenuItem
+                          variant="destructive"
+                          disabled={task.status === "running"}
+                          onClick={() => void handleDeleteTasks([task])}
+                        >
+                          <Trash2 className="size-3.5 mr-2" />
+                          {t("automation.delete", "Delete")}
+                        </ContextMenuItem>
+                      </ContextMenuContent>
+                    </ContextMenu>
+                  );
+                })}
               </ScrollArea>
             </div>
           </ResizablePanel>

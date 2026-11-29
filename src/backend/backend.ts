@@ -679,6 +679,17 @@ export function initBackend(
     async deleteTask({ scheduleId, taskId }: { scheduleId: string; taskId: string }) {
       automation.deleteTask(scheduleId, taskId);
     },
+    async setTaskRead({
+      scheduleId,
+      taskId,
+      read,
+    }: {
+      scheduleId: string;
+      taskId: string;
+      read: boolean;
+    }) {
+      return automation.setTaskRead(scheduleId, taskId, read);
+    },
 
     // Memory
     async getMemory({ projectId }: { projectId: string }) {

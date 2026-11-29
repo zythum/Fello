@@ -89,6 +89,12 @@ export function Task() {
     void load();
   }, [load]);
 
+  // 打开详情即视为已读；批量已读/未读由任务列表统一处理
+  useEffect(() => {
+    if (!scheduleId || !taskId) return;
+    request.setTaskRead({ scheduleId, taskId, read: true }).catch(() => {});
+  }, [scheduleId, taskId]);
+
   // Refresh once the task finishes: files may have been created/changed while it ran.
   useEffect(() => {
     if (!scheduleId || !taskId) return;
@@ -123,6 +129,8 @@ export function Task() {
             projectId={project.projectId}
             file={selectedFile}
             showAddToChat={false}
+            // 自动化里这是二级标题：与右侧 FilePanel 的 header 齐平，且不参与窗口拖拽
+            headerLevel="secondary"
           />
         ) : (
           <EmptyPreview hasFiles={hasFiles} />
