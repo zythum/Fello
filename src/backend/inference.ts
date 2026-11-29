@@ -38,6 +38,13 @@ export interface InferenceRequest {
   cwd?: string;
   /** Timeout in ms (default: 5 min) */
   timeout?: number;
+  /** 运行失败时回调已收集到的部分输出，供调用方保存失败快照 */
+  onError?: (failure: InferenceFailure) => void;
+}
+
+export interface InferenceFailure {
+  notifications: SessionNotification[];
+  terminalLogs: Record<string, string>;
 }
 
 export interface InferenceResult {
@@ -225,6 +232,13 @@ export function createInferenceModule(
       await bridge.deleteSession(sessionId);
 
       return { text: textChunks.join(""), notifications, terminalLogs, stopReason };
+    } catch (err) {
+      try {
+        req.onError?.({ notifications, terminalLogs });
+      } catch (hookErr) {
+        console.error("[Inference] onError callback failed:", hookErr);
+      }
+      throw err;
     } finally {
       await bridge.kill().catch(() => {});
       for (const s of servers) s.stop();

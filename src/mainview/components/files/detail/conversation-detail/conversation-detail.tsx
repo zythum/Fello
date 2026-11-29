@@ -10,7 +10,7 @@ import {
 } from "../../../../lib/session-state-reducer";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAppStore } from "../../../../store";
-import { Bot, Clock, MessageSquareText } from "lucide-react";
+import { Bot, CircleAlert, Clock, MessageSquareText } from "lucide-react";
 import type { SessionNotificationFelloExt, SessionInfo } from "../../../../../shared/schema";
 import type { SessionState } from "../../../../store";
 
@@ -27,6 +27,8 @@ interface ConversationMeta {
   prompt?: string;
   startedAt?: number;
   completedAt?: number;
+  /** 运行失败时的错误信息（失败快照才有） */
+  error?: string;
 }
 
 /** Conversation data format stored in .fello-conversation.json */
@@ -136,6 +138,12 @@ function MetaHeader({ meta }: { meta: ConversationMeta }) {
         <div className="flex items-start gap-1 text-xs text-muted-foreground/80 mt-1">
           <MessageSquareText className="size-3 mt-0.5 shrink-0" />
           <span className="line-clamp-2">{meta.prompt}</span>
+        </div>
+      )}
+      {meta.error && (
+        <div className="flex items-start gap-1 text-xs text-destructive mt-1">
+          <CircleAlert className="size-3 mt-0.5 shrink-0" />
+          <span className="whitespace-pre-wrap wrap-break-word">{meta.error}</span>
         </div>
       )}
     </div>
@@ -251,7 +259,8 @@ export function ConversationDetail({ projectId, file }: ConversationDetailProps)
     );
   }
 
-  if (messages.length === 0) {
+  // 失败快照可能没有任何消息，但仍要展示 meta（prompt / 错误原因）
+  if (messages.length === 0 && !data?.meta) {
     return (
       <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
         {t("fileDetail.noConversation", "No conversation data")}
@@ -263,11 +272,17 @@ export function ConversationDetail({ projectId, file }: ConversationDetailProps)
     <ScrollArea className="h-full">
       <div className="max-w-3xl mx-auto p-4">
         {data?.meta && <MetaHeader meta={data.meta} />}
-        <div className="space-y-1">
-          {messages.filter(isValidMessageToDisplay).map((msg, i) => (
-            <MessageBubble key={msg.displayId ?? i} session={stubSession} message={msg} />
-          ))}
-        </div>
+        {messages.length === 0 ? (
+          <p className="py-6 text-center text-xs text-muted-foreground">
+            {t("fileDetail.noConversation", "No conversation data")}
+          </p>
+        ) : (
+          <div className="space-y-1">
+            {messages.filter(isValidMessageToDisplay).map((msg, i) => (
+              <MessageBubble key={msg.displayId ?? i} session={stubSession} message={msg} />
+            ))}
+          </div>
+        )}
       </div>
     </ScrollArea>
   );

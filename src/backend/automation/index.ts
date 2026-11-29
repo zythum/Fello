@@ -1,9 +1,9 @@
 import { Cron } from "croner";
-import type { McpServer } from "@agentclientprotocol/sdk";
+import type { McpServer, SessionNotification } from "@agentclientprotocol/sdk";
 import { store, normalizeRemainingRuns } from "./store";
 import { summarizeTaskOutput } from "./summary";
 import type { BackendContext } from "../types";
-import type { InferenceModule } from "../inference";
+import type { InferenceFailure, InferenceModule } from "../inference";
 import type { Schedule, Task, SessionNotificationFelloExt } from "../../shared/schema";
 
 // ── Types ────────────────────────────────────────────────────────────
@@ -197,6 +197,58 @@ export function createAutomationModule(
     return servers;
   }
 
+  /**
+   * 写入任务会话快照。成功与失败都写；失败时把错误信息放进 meta，
+   * 即使还没有任何通知也保留 prompt、终端日志与失败原因。
+   */
+  function writeTaskConversation(
+    schedule: Schedule,
+    taskId: string,
+    startedAt: number,
+    notifications: SessionNotification[],
+    terminalLogs: Record<string, string>,
+    error?: string,
+  ) {
+    const enriched: SessionNotificationFelloExt[] = notifications.map((n, i) => ({
+      ...n,
+      update: {
+        ...n.update,
+        _meta: {
+          ...n.update?._meta,
+          fello: {
+            ...(n.update?._meta?.fello as {}),
+            receivedAt: Date.now(),
+            displayId: `auto-${i}`,
+          },
+        },
+      },
+    }));
+
+    store.writeTaskFile(
+      schedule.id,
+      taskId,
+      ".fello-conversation.json",
+      JSON.stringify(
+        {
+          __type: "fello-conversation",
+          meta: {
+            name: schedule.name,
+            agentId: schedule.agentId,
+            modelId: schedule.modelId ?? null,
+            prompt: schedule.prompt,
+            startedAt,
+            completedAt: Date.now(),
+            ...(error ? { error } : {}),
+          },
+          notifications: enriched,
+          terminalLogs,
+        },
+        null,
+        2,
+      ),
+    );
+  }
+
   async function executeTask(
     scheduleId: string,
     source: "cron" | "manual" = "manual",
@@ -231,6 +283,7 @@ export function createAutomationModule(
     sendEvent("schedules-changed", undefined);
 
     const taskDir = store.taskDir(scheduleId, taskId);
+    const partial: { value: InferenceFailure | null } = { value: null };
 
     try {
       // 自动触发消耗一次执行配额：周期计划自减 remainingRuns，单次计划由 1 归 0；
@@ -246,45 +299,12 @@ export function createAutomationModule(
         cwd: taskDir,
         mcpServers,
         features: schedule.features ?? [],
+        onError: (failure) => {
+          partial.value = failure;
+        },
       });
 
-      const notifications: SessionNotificationFelloExt[] = result.notifications.map((n, i) => ({
-        ...n,
-        update: {
-          ...n.update,
-          _meta: {
-            ...n.update?._meta,
-            fello: {
-              ...(n.update?._meta?.fello as {}),
-              receivedAt: Date.now(),
-              displayId: `auto-${i}`,
-            },
-          },
-        },
-      }));
-
-      store.writeTaskFile(
-        scheduleId,
-        taskId,
-        ".fello-conversation.json",
-        JSON.stringify(
-          {
-            __type: "fello-conversation",
-            meta: {
-              name: schedule.name,
-              agentId: schedule.agentId,
-              modelId: schedule.modelId ?? null,
-              prompt: schedule.prompt,
-              startedAt,
-              completedAt: Date.now(),
-            },
-            notifications,
-            terminalLogs: result.terminalLogs,
-          },
-          null,
-          2,
-        ),
-      );
+      writeTaskConversation(schedule, taskId, startedAt, result.notifications, result.terminalLogs);
 
       schedule.updatedAt = Date.now();
       store.saveSchedule(schedule);
@@ -300,6 +320,19 @@ export function createAutomationModule(
       return task;
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : String(err);
+      // 失败时也保存会话快照，方便从文件面板查看过程、终端日志与失败原因
+      try {
+        writeTaskConversation(
+          schedule,
+          taskId,
+          startedAt,
+          partial.value?.notifications ?? [],
+          partial.value?.terminalLogs ?? {},
+          errorMessage,
+        );
+      } catch (snapshotErr) {
+        console.error(`[Automation] Failed to write failure snapshot:`, snapshotErr);
+      }
       task.completedAt = Date.now();
       task.status = "error";
       task.error = errorMessage;
