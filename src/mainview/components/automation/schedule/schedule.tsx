@@ -315,22 +315,37 @@ export function Schedule() {
     }
   };
 
-  /** 删除单条或批量任务（产物目录一并删除） */
+  /** 删除单条或批量任务（产物目录一并删除）；运行中的任务也可删除，本轮结果丢弃 */
   const handleDeleteTasks = async (targets: Task[]) => {
     if (!scheduleId || targets.length === 0) return;
-    if (targets.some((task) => task.status === "running")) return;
     const isBatch = targets.length > 1;
-    await confirm({
-      title: isBatch
-        ? t("automation.deleteSelectedTitle", "Delete Tasks")
-        : t("automation.deleteTaskTitle", "Delete Task"),
-      content: isBatch
+    const hasRunning = targets.some((task) => task.status === "running");
+    let content: string;
+    if (hasRunning) {
+      content = isBatch
+        ? t(
+            "automation.deleteSelectedRunningConfirm",
+            "Delete {{count}} tasks? Running ones will lose their output.",
+            { count: targets.length },
+          )
+        : t(
+            "automation.deleteTaskRunningConfirm",
+            "This task is still running. Delete it and discard its output?",
+          );
+    } else {
+      content = isBatch
         ? t(
             "automation.deleteSelectedConfirm",
             "Delete {{count}} tasks? Their generated files will also be removed.",
             { count: targets.length },
           )
-        : t("automation.deleteTaskConfirm", "Delete this task permanently?"),
+        : t("automation.deleteTaskConfirm", "Delete this task permanently?");
+    }
+    await confirm({
+      title: isBatch
+        ? t("automation.deleteSelectedTitle", "Delete Tasks")
+        : t("automation.deleteTaskTitle", "Delete Task"),
+      content,
       buttons: [
         { text: t("automation.cancel", "Cancel"), value: null, variant: "outline" },
         {
@@ -584,13 +599,13 @@ export function Schedule() {
                         variant="ghost"
                         size="icon"
                         className="size-6 text-muted-foreground hover:text-destructive"
-                        disabled={selectedCount === 0 || hasRunningSelected}
+                        disabled={selectedCount === 0}
                         onClick={() => void handleDeleteTasks(selectedTasks)}
                         title={
                           hasRunningSelected
                             ? t(
-                                "automation.deleteRunningSelected",
-                                "Selected task is still running.",
+                                "automation.deleteRunningHint",
+                                "Some selected tasks are still running; their output will be discarded.",
                               )
                             : t("automation.delete", "Delete")
                         }
@@ -715,7 +730,6 @@ export function Schedule() {
                         {task.status !== "running" && <ContextMenuSeparator />}
                         <ContextMenuItem
                           variant="destructive"
-                          disabled={task.status === "running"}
                           onClick={() => void handleDeleteTasks([task])}
                         >
                           <Trash2 className="size-3.5 mr-2" />

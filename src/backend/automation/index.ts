@@ -43,6 +43,13 @@ export function createAutomationModule(
 
   const scheduledCrons = new Map<string, Cron>();
   const runningTasks = new Set<string>();
+  /**
+   * 运行期间被用户删除的任务（「scheduleId:taskId」）。运行无法中断，收尾时不能再写回
+   * task.json 与会话快照，否则已删除的任务会以幽灵任务的形式复活。
+   */
+  const deletedTasks = new Set<string>();
+
+  const taskKey = (scheduleId: string, taskId: string) => scheduleId + ":" + taskId;
 
   function getNextRun(schedule: Schedule): number | null {
     // 单次计划：已执行（remainingRuns 归零）或已过期都视为无下次；否则返回计划时间点本身
@@ -209,6 +216,9 @@ export function createAutomationModule(
     terminalLogs: Record<string, string>,
     error?: string,
   ) {
+    // 任务已被删除：不再落盘，避免把已删除的任务目录建回来
+    if (deletedTasks.has(taskKey(schedule.id, taskId))) return;
+
     const enriched: SessionNotificationFelloExt[] = notifications.map((n, i) => ({
       ...n,
       update: {
@@ -315,8 +325,10 @@ export function createAutomationModule(
       task.summary = summarizeTaskOutput(result.notifications);
       // 运行期间用户可能已打开过详情并置为已读，完成时不要用启动时的快照覆盖 readAt
       task.readAt = store.getTask(scheduleId, taskId)?.readAt ?? null;
-      store.saveTask(scheduleId, task);
-      sendEvent("task-update", { scheduleId, task });
+      if (!deletedTasks.has(taskKey(scheduleId, taskId))) {
+        store.saveTask(scheduleId, task);
+        sendEvent("task-update", { scheduleId, task });
+      }
       return task;
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : String(err);
@@ -338,12 +350,19 @@ export function createAutomationModule(
       task.error = errorMessage;
       // 同成功路径：保留运行期间已写入的已读状态
       task.readAt = store.getTask(scheduleId, taskId)?.readAt ?? null;
-      store.saveTask(scheduleId, task);
-      sendEvent("task-update", { scheduleId, task });
+      if (!deletedTasks.has(taskKey(scheduleId, taskId))) {
+        store.saveTask(scheduleId, task);
+        sendEvent("task-update", { scheduleId, task });
+      }
       console.error(`[Automation] Task failed:`, errorMessage);
       return task;
     } finally {
       runningTasks.delete(scheduleId);
+      // 运行期间被删除的任务：工具写入可能已经把目录建回来，收尾时再清一次并通知列表
+      if (deletedTasks.delete(taskKey(scheduleId, taskId))) {
+        store.deleteTask(scheduleId, taskId);
+        sendEvent("tasks-changed", { scheduleId });
+      }
     }
   }
 
@@ -398,6 +417,10 @@ export function createAutomationModule(
     return store.taskDir(scheduleId, taskId);
   }
   function deleteTask(scheduleId: string, taskId: string) {
+    // 运行中的任务也允许删除：登记墓碑，运行收尾时不再写回记录与快照
+    if (store.getTask(scheduleId, taskId)?.status === "running") {
+      deletedTasks.add(taskKey(scheduleId, taskId));
+    }
     store.deleteTask(scheduleId, taskId);
     // 批量删除由前端逐条调用，前端会合并短时间内的多次通知
     sendEvent("tasks-changed", { scheduleId });

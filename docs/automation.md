@@ -131,6 +131,7 @@ src/backend/automation/
 8. 将对话记录写入 `.fello-conversation.json`（含 meta、notifications、terminalLogs）
 9. 更新 Schedule 的 `updatedAt`
 10. 标记 Task 为 `success` 或 `error`（周期计划自动触发时，执行失败同样已消耗一次配额）
+11. 运行中的任务也允许删除：`deleteTask` 对它登记墓碑（`deletedTasks`，键为 `scheduleId:taskId`）；收尾的成功 / 失败路径都不再写回 `task.json` 与会话快照，`finally` 中再删一次目录并广播 `tasks-changed`。Agent 运行本身无法中断，墓碑只保证已删除的任务不会以幽灵任务复活
 
 权限处理：InferenceModule 内部自动选择 `allow_always` > `allow_once` > 第一个选项，无需人工干预。
 
