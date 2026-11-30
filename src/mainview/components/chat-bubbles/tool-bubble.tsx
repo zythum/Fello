@@ -491,16 +491,19 @@ function ShareToUserBubble({
   session: SessionInfo;
   respond: ShareToUserRespond;
 }) {
-  const { sharePath, projectPath, name, mimeType } = respond;
+  const { sharePath, projectPath, name, mimeType, version } = respond;
   const { t } = useTranslation();
   const [error, setError] = useState(false);
   const isImage = isImageMimeType(mimeType);
   // 音频 / 视频直接内嵌播放器；mimeType 缺失（认不出的扩展名）时按扩展名兜底
   const mediaKind = isImage ? null : getMediaKind(mimeType, name);
   const isProject = !!projectPath;
+  // project 是零拷贝引用，路径固定；用分享时的 mtime 做版本，文件改写后 URL 才会变。
+  // sharePath 自带 UUID，不需要额外版本。
+  const versionQuery = projectPath && version != null ? `?v=${version}` : "";
 
   const url = projectPath
-    ? resolveFileUrl(`/project/${session.projectId}/${projectPath}`)
+    ? resolveFileUrl(`/project/${session.projectId}/${projectPath}${versionQuery}`)
     : sharePath
       ? resolveFileUrl(`/share/${session.projectId}/${session.id}/${sharePath}`)
       : "";
@@ -557,13 +560,13 @@ function ShareToUserBubble({
 
   const handleDownload = useCallback(() => {
     const url = projectPath
-      ? resolveFileUrl(`/project/${session.projectId}/${projectPath}`)
+      ? resolveFileUrl(`/project/${session.projectId}/${projectPath}${versionQuery}`)
       : resolveFileUrl(`/share/${session.projectId}/${session.id}/${sharePath}`);
     const a = document.createElement("a");
     a.href = url;
     a.download = name;
     a.click();
-  }, [session, name, sharePath, projectPath]);
+  }, [session, name, sharePath, projectPath, versionQuery]);
 
   const previewButton =
     projectPath || sharePath ? (

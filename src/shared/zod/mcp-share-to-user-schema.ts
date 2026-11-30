@@ -94,6 +94,8 @@ export const shareToUserRespondSchema = z.object({
     .string()
     .optional()
     .describe("Relative path within the project directory. Present when type is 'project'."),
+  /** mtime of the project file at share time; lets the bubble bust stale image/media caches. */
+  version: z.number().optional(),
   name: z.string().describe("Original filename of the shared file."),
   mimeType: z.string().optional().describe("MIME type (e.g. 'image/png', 'application/pdf')."),
 });

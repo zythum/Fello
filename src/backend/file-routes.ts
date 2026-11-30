@@ -64,6 +64,10 @@ export interface ServeRouteOptions {
   range?: string | null;
   /** HEAD 请求：只返回元信息，不写 body。 */
   head?: boolean;
+  /** 请求携带的 ETag；命中时返回 304。 */
+  ifNoneMatch?: string | null;
+  /** Range 请求携带的 If-Range；不匹配时忽略 Range。 */
+  ifRange?: string | null;
 }
 
 export async function serveRoute(

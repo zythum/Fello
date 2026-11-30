@@ -220,12 +220,31 @@ export function createWebUIModule(): WebUIModule {
       {
         const route = parseFileRoute(url);
         if (route) {
-          const result = await serveRoute(route, { range: req.headers.range, head: isHead });
-          res.writeHead(result.status, {
+          const ifNoneMatch = Array.isArray(req.headers["if-none-match"])
+            ? req.headers["if-none-match"].join(", ")
+            : (req.headers["if-none-match"] ?? null);
+          const ifRange = Array.isArray(req.headers["if-range"])
+            ? req.headers["if-range"].join(", ")
+            : (req.headers["if-range"] ?? null);
+          const result = await serveRoute(route, {
+            range: req.headers.range,
+            head: isHead,
+            ifNoneMatch,
+            ifRange,
+          });
+          const headers: Record<string, string> = {
             "Content-Type": result.mimeType,
             ...result.headers,
-          });
-          if (isHead) {
+          };
+          // Successful file responses use ETag + no-cache; errors must not be
+          // cached, otherwise a newly created file can keep returning 404.
+          if (!headers["Cache-Control"]) {
+            headers["Cache-Control"] = "no-store";
+            headers.Pragma = "no-cache";
+            headers.Expires = "Thu, 01 Jan 1970 00:00:00 GMT";
+          }
+          res.writeHead(result.status, headers);
+          if (isHead || result.status === 304) {
             res.end();
           } else if (result.stream) {
             // 分片流式回传：音视频拖动进度条时只读请求的那一段，不整份进内存。

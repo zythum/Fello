@@ -1370,15 +1370,26 @@ async function bootstrap() {
       return new Response("Not Found", { status: 404 });
     }
 
-    const result = await serveRoute(route, { range: request.headers.get("range"), head: isHead });
+    const result = await serveRoute(route, {
+      range: request.headers.get("range"),
+      head: isHead,
+      ifNoneMatch: request.headers.get("if-none-match"),
+      ifRange: request.headers.get("if-range"),
+    });
 
     const headers: Record<string, string> = {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
       ...result.headers,
     };
+    // Successful file responses use ETag + no-cache; errors must not be cached.
+    if (!headers["Cache-Control"]) {
+      headers["Cache-Control"] = "no-store";
+      headers.Pragma = "no-cache";
+      headers.Expires = "Thu, 01 Jan 1970 00:00:00 GMT";
+    }
 
-    if (isHead) {
+    if (isHead || result.status === 304) {
       return new Response(null, { status: result.status, headers });
     }
 

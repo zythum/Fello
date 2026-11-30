@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { join, relative, resolve, isAbsolute, sep } from "path";
 import { fileURLToPath } from "url";
-import { readFile, writeFile } from "fs/promises";
+import { readFile, stat, writeFile } from "fs/promises";
 import { existsSync, mkdirSync } from "fs";
 import * as mimeTypes from "mime-types";
 import {
@@ -39,6 +39,8 @@ export interface ShareToUserResult {
   sharePath?: string;
   projectPath?: string;
   mimeType?: string;
+  /** Project file mtime at share time, used to bust tool-bubble image/media caches. */
+  version?: number;
 }
 
 export interface ShareToUserModule {
@@ -115,7 +117,14 @@ export function createShareToUserModule(
           });
         }
       }
-      return { name, projectPath, mimeType: resolvedMimeType };
+      let version: number | undefined;
+      try {
+        version = (await stat(join(cwd, projectPath))).mtimeMs;
+      } catch {
+        // File disappeared between validation and stat; keep the bubble usable.
+      }
+
+      return { name, projectPath, mimeType: resolvedMimeType, version };
     }
 
     // ── type='link' or 'base64': copy to share directory ──

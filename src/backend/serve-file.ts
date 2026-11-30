@@ -1,4 +1,5 @@
-import { createReadStream } from "fs";
+import { createReadStream, type Stats } from "fs";
+import { createHash } from "crypto";
 import { open, readFile, stat } from "fs/promises";
 import { extname, isAbsolute, relative, resolve } from "path";
 import * as mimeTypes from "mime-types";
@@ -28,10 +29,74 @@ export interface ServeFileOptions {
   range?: string | null;
   /** HEAD 请求：只解析元信息，不读取文件内容。 */
   head?: boolean;
+  /** 请求携带的 ETag；命中时返回 304。 */
+  ifNoneMatch?: string | null;
+  /** Range 请求携带的 If-Range；不匹配时忽略 Range，返回完整文件。 */
+  ifRange?: string | null;
 }
 
 /** 只支持单段 Range：`bytes=start-end` / `bytes=start-` / `bytes=-suffix`。 */
 const RANGE_RE = /^bytes=(\d*)-(\d*)$/;
+
+/** 小于该大小的文件用内容 SHA-1 作为强 ETag，大文件用 mtime+size 弱 ETag。 */
+const ETAG_STRONG_MAX_BYTES = 2 * 1024 * 1024;
+const ETAG_CACHE_MAX_ENTRIES = 2000;
+
+interface EtagCacheEntry {
+  mtimeMs: number;
+  ctimeMs: number;
+  size: number;
+  etag: string;
+}
+
+const etagCache = new Map<string, EtagCacheEntry>();
+
+function normalizeEtag(value: string): string {
+  return value.trim().replace(/^W\//, "");
+}
+
+function etagMatches(header: string | null | undefined, etag: string): boolean {
+  if (!header) return false;
+  const value = header.trim();
+  if (value === "*") return true;
+  const expected = normalizeEtag(etag);
+  return value.split(",").some((candidate) => normalizeEtag(candidate) === expected);
+}
+
+async function getEtag(fullPath: string, fileStat: Stats): Promise<string> {
+  const cached = etagCache.get(fullPath);
+  if (
+    cached &&
+    cached.mtimeMs === fileStat.mtimeMs &&
+    cached.ctimeMs === fileStat.ctimeMs &&
+    cached.size === fileStat.size
+  ) {
+    return cached.etag;
+  }
+
+  let etag: string;
+  if (fileStat.size <= ETAG_STRONG_MAX_BYTES) {
+    const content = await readFile(fullPath);
+    etag = `"${createHash("sha1").update(content).digest("hex")}"`;
+  } else {
+    etag = `W/"${Math.floor(fileStat.mtimeMs).toString(16)}-${Math.floor(fileStat.ctimeMs).toString(
+      16,
+    )}-${fileStat.size.toString(16)}"`;
+  }
+
+  if (etagCache.size >= ETAG_CACHE_MAX_ENTRIES) etagCache.clear();
+  etagCache.set(fullPath, {
+    mtimeMs: fileStat.mtimeMs,
+    ctimeMs: fileStat.ctimeMs,
+    size: fileStat.size,
+    etag,
+  });
+  return etag;
+}
+
+function cacheHeaders(etag: string): Record<string, string> {
+  return { ETag: etag, "Cache-Control": "no-cache" };
+}
 
 /**
  * 常见代码 / 配置扩展名，mime-types 可能返回 false、octet-stream，或者
@@ -253,11 +318,16 @@ export async function serveFile(
       const indexStat = await stat(indexPath);
       if (indexStat.isFile()) {
         const mimeType = await resolveMimeType(indexPath);
+        const etag = await getEtag(indexPath, indexStat);
+        if (etagMatches(options.ifNoneMatch, etag)) {
+          return { status: 304, mimeType, headers: cacheHeaders(etag) };
+        }
         if (options.head) {
           return {
             status: 200,
             mimeType,
             headers: {
+              ...cacheHeaders(etag),
               "Accept-Ranges": "bytes",
               "Content-Length": String(indexStat.size),
             },
@@ -269,6 +339,7 @@ export async function serveFile(
           body: new Uint8Array(content),
           mimeType,
           headers: {
+            ...cacheHeaders(etag),
             "Accept-Ranges": "bytes",
             "Content-Length": String(indexStat.size),
           },
@@ -289,18 +360,29 @@ export async function serveFile(
   // 4. Read and return the file（或按 Range 回分片）
   const mimeType = await resolveMimeType(fullPath);
   const size = fileStat.size;
+  const etag = await getEtag(fullPath, fileStat);
+
+  if (etagMatches(options.ifNoneMatch, etag)) {
+    return { status: 304, mimeType, headers: cacheHeaders(etag) };
+  }
 
   // HEAD 忽略 Range，只返回完整文件的元信息。
   if (options.head) {
     return {
       status: 200,
       mimeType,
-      headers: { "Accept-Ranges": "bytes", "Content-Length": String(size) },
+      headers: {
+        ...cacheHeaders(etag),
+        "Accept-Ranges": "bytes",
+        "Content-Length": String(size),
+      },
     };
   }
 
+  // If-Range 不匹配时忽略 Range，避免把旧片段拼到新文件上。
+  const rangeAllowed = !options.ifRange || normalizeEtag(options.ifRange) === normalizeEtag(etag);
   // 空文件不做 Range：否则每个探测请求都会吃一个 416
-  const range = size > 0 ? parseRange(options.range, size) : null;
+  const range = size > 0 && rangeAllowed ? parseRange(options.range, size) : null;
 
   if (range === "unsatisfiable") {
     return {
@@ -318,6 +400,7 @@ export async function serveFile(
       stream: createReadStream(fullPath, { start: range.start, end: range.end }),
       mimeType,
       headers: {
+        ...cacheHeaders(etag),
         "Accept-Ranges": "bytes",
         "Content-Length": String(range.end - range.start + 1),
         "Content-Range": `bytes ${range.start}-${range.end}/${size}`,
@@ -332,7 +415,11 @@ export async function serveFile(
       body: new Uint8Array(content),
       mimeType,
       // 声明支持 Range：媒体元素据此决定能否拖动进度条
-      headers: { "Accept-Ranges": "bytes", "Content-Length": String(size) },
+      headers: {
+        ...cacheHeaders(etag),
+        "Accept-Ranges": "bytes",
+        "Content-Length": String(size),
+      },
     };
   } catch (err) {
     return {

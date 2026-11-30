@@ -136,12 +136,12 @@ export function useFile(
         try {
           const head = await fetch(baseUrl, {
             method: "HEAD",
-            cache: "no-store",
+            cache: "no-cache",
             signal: controller.signal,
           });
-          // HEAD 只是预检：405（不支持）或 404 都继续让 GET 给出最终结果，
-          // 避免自定义协议把 HEAD 处理成 GET 之外的异常时误判文件不存在。
-          if (!head.ok && head.status !== 405 && head.status !== 404) {
+          // HEAD 只是预检：405（不支持）、404、304（缓存已是最新）都继续让
+          // GET 给出最终结果，避免自定义协议或条件请求误判文件不存在。
+          if (!head.ok && head.status !== 405 && head.status !== 404 && head.status !== 304) {
             if (!active) return;
             setErrorMsg(t("fileDetail.errorLoading"));
             return;
@@ -162,7 +162,7 @@ export function useFile(
 
         // 2. GET 实际内容。
         const res = await fetch(baseUrl, {
-          cache: "no-store",
+          cache: "no-cache",
           signal: controller.signal,
         });
         if (!active) return;
