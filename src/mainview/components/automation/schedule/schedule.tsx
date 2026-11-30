@@ -274,7 +274,8 @@ export function Schedule() {
   const selectedCount = selectedTasks.length;
   const allSelected = sortedTasks.length > 0 && selectedCount === sortedTasks.length;
   const hasRunningSelected = selectedTasks.some((task) => task.status === "running");
-  const hasFinalSelected = selectedTasks.some((task) => task.status !== "running");
+  // 选中项里没有未读任务时，「标记为已读」无事可做
+  const hasUnreadSelected = selectedTasks.some(isUnread);
 
   const exitSelection = () => {
     setSelectionMode(false);
@@ -582,7 +583,7 @@ export function Schedule() {
                         variant="ghost"
                         size="icon"
                         className="size-6 text-muted-foreground hover:text-foreground"
-                        disabled={!hasFinalSelected}
+                        disabled={!hasUnreadSelected}
                         onClick={() => void applyReadState(selectedTasks, true)}
                         title={t("automation.markRead", "Mark as read")}
                       >
