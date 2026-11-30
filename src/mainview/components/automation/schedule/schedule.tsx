@@ -43,7 +43,7 @@ function SelectionCheckbox({
   return (
     <span
       className={cn(
-        "flex size-3 items-center justify-center rounded-lg border transition-colors",
+        "-ml-1.5 flex size-3 items-center justify-center rounded-lg border transition-colors",
         active ? "border-blue-500 bg-blue-500 text-white" : "border-foreground/40 bg-background",
       )}
     >
@@ -557,7 +557,10 @@ export function Schedule() {
               {/* List header：与右侧 FileDetail / FilePanel 的 h-10 header 齐平 */}
               <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border pr-2 pl-3">
                 {selectionMode ? (
-                  <>
+                  <div
+                    key="selection"
+                    className="flex min-w-0 flex-1 items-center gap-1 animate-in fade-in-0 duration-150 motion-reduce:animate-none"
+                  >
                     <button
                       type="button"
                       onClick={handleSelectAll}
@@ -612,9 +615,12 @@ export function Schedule() {
                         <X className="size-3.5" />
                       </Button>
                     </div>
-                  </>
+                  </div>
                 ) : (
-                  <>
+                  <div
+                    key="normal"
+                    className="flex min-w-0 flex-1 items-center gap-1 animate-in fade-in-0 duration-150 motion-reduce:animate-none"
+                  >
                     <span className="shrink-0 text-[11px] text-muted-foreground ml-4">
                       {t("automation.totalCount", "{{count}} runs", { count: tasks.length })}
                     </span>
@@ -634,23 +640,23 @@ export function Schedule() {
                         <ListChecks className="size-3.5" />
                       </Button>
                     </div>
-                  </>
+                  </div>
                 )}
               </div>
 
               <ScrollArea className="flex-1 overflow-hidden" viewportClassName="py-2">
                 {sortedTasks.map((task, index) => {
-                  const isActive = location.pathname.endsWith(`/task/${task.id}`);
+                  // 多选模式下选中项只靠复选框表示，不再加背景和边框
+                  const isActive = !selectionMode && location.pathname.endsWith(`/task/${task.id}`);
                   const selected = selectedIds.has(task.id);
-                  const highlighted = isActive || selected;
                   // 分割线画在每行底部：高亮行自身、以及它上一行的底边都要隐藏，
                   // 用透明边框保留 1px，行高不变
                   const nextTask = sortedTasks[index + 1];
-                  const nextHighlighted = nextTask
-                    ? location.pathname.endsWith(`/task/${nextTask.id}`) ||
-                      selectedIds.has(nextTask.id)
-                    : false;
-                  const hideDividers = highlighted || nextHighlighted;
+                  const nextIsActive =
+                    !selectionMode &&
+                    !!nextTask &&
+                    location.pathname.endsWith(`/task/${nextTask.id}`);
+                  const hideDividers = isActive || nextIsActive;
                   const unread = isUnread(task);
                   const primary = getTaskPrimary(task);
                   const secondary = getTaskSecondary(task);
@@ -659,29 +665,35 @@ export function Schedule() {
                       <ContextMenuTrigger
                         render={<div />}
                         className={cn(
-                          "group flex min-h-17 cursor-default items-start border-b p-3 pl-1 mx-2 select-none",
+                          "group flex min-h-17 cursor-default items-start border-b p-3 pl-1 mx-2 select-none transition-[background-color,box-shadow,border-color] duration-150 motion-reduce:transition-none",
                           hideDividers ? "border-transparent" : "border-border",
-                          highlighted && "bg-accent/70 rounded-sm ring ring-border",
+                          isActive && "bg-accent/70 rounded-sm ring ring-border",
                         )}
                         title={new Date(task.startedAt).toLocaleString(i18n.language)}
                         onClick={() => handleRowClick(task)}
                       >
                         <div className="flex min-w-0 flex-1 items-start gap-1">
-                          {/* 未读点 / 多选复选框共用同一个点位 */}
+                          {/* 未读点 / 多选复选框共用同一个点位；切换时做入场动画 */}
                           <span className="flex h-4 w-3 shrink-0 items-center justify-center">
                             {selectionMode ? (
-                              <SelectionCheckbox checked={selected} />
-                            ) : task.status === "running" ? (
-                              <span className="size-1.5 animate-pulse rounded-full bg-amber-500" />
-                            ) : unread ? (
-                              <span className="size-1.5 rounded-full bg-blue-500" />
-                            ) : null}
+                              <span className="flex animate-in items-center justify-center fade-in-0 zoom-in-50 duration-150 motion-reduce:animate-none">
+                                <SelectionCheckbox checked={selected} />
+                              </span>
+                            ) : (
+                              <span className="flex animate-in items-center justify-center fade-in-0 duration-150 motion-reduce:animate-none">
+                                {task.status === "running" ? (
+                                  <span className="size-1.5 animate-pulse rounded-full bg-amber-500" />
+                                ) : unread ? (
+                                  <span className="size-1.5 rounded-full bg-blue-500" />
+                                ) : null}
+                              </span>
+                            )}
                           </span>
                           <div className="min-w-0 flex-1">
                             {/* 摘要最多两行，固定两行高度，保证所有卡片等高 */}
                             <p
                               className={cn(
-                                "h-9 line-clamp-2 text-xs leading-normal",
+                                "h-9 line-clamp-2 text-xs leading-normal transition-colors duration-150 motion-reduce:transition-none",
                                 unread ? "font-medium text-foreground" : "text-foreground/80",
                                 isActive && "text-accent-foreground",
                               )}
