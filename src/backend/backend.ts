@@ -1,6 +1,7 @@
 import { existsSync, statfsSync } from "fs";
 import { readdir, rm, readFile } from "fs/promises";
 import { join } from "path";
+import * as qr from "qr-image";
 import type { ElectronDiagnostics, FelloIPCSchema, Schedule } from "../shared/schema";
 import type { BackendContext, SendEventFn, EventListener, BackendHandlers } from "./types";
 import { FELLO_DIR, storageOps, TEMP_DIR } from "./storage";
@@ -194,6 +195,16 @@ export function initBackend(
     },
     async stopTunnel({ provider }) {
       return tunnel.stop(provider);
+    },
+    async generateQrCode({ text }) {
+      // 只在主进程生成：qr-image 依赖 Node 的 zlib，渲染层无法直接使用。
+      if (typeof text !== "string" || text.trim() === "") {
+        throw new Error("QR code text is empty.");
+      }
+      // 注意：imageSync 的 SVG 输出是 string（PNG 才是 Buffer），
+      // 必须显式 Buffer.from 转换，否则 toString("base64") 会把 SVG 源码原样返回。
+      const svg = qr.imageSync(text, { type: "svg", size: 8, margin: 2 });
+      return { dataUrl: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}` };
     },
 
     // Settings

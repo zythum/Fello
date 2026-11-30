@@ -1092,6 +1092,8 @@ export type FelloIPCRequests = {
   startTunnel: { params: { provider: TunnelProvider }; response: TunnelStatus };
   /** 关闭指定提供方的公网隧道（其它提供方不受影响） */
   stopTunnel: { params: { provider: TunnelProvider }; response: TunnelStatus };
+  /** 把文本渲染为二维码（SVG data URL），供设置页扫码打开访问地址 */
+  generateQrCode: { params: { text: string }; response: { dataUrl: string } };
 
   /** 获取所有已安装的 Skills */
   getSkillsCatalog: {

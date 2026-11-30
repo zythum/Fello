@@ -13,9 +13,17 @@ import {
   Check,
   Copy,
   Loader2,
+  QrCode,
   RefreshCw,
   TriangleAlert,
 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   Item,
@@ -76,6 +84,87 @@ function mergeProviderStatus(prev: TunnelInfo | null, status: TunnelStatus): Tun
       info.provider === status.provider ? { ...info, ...status } : info,
     ),
   };
+}
+
+/**
+ * 地址旁的二维码按钮：点击后按需生成二维码，并在弹窗中展示。
+ * 二维码由主进程生成（qr-image 依赖 Node 运行时），渲染层只负责展示。
+ */
+function QrCodeButton({ url }: { url: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [dataUrl, setDataUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    request
+      .generateQrCode({ text: url })
+      .then((result) => {
+        if (!cancelled) setDataUrl(result.dataUrl);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(
+            extractErrorMessage(err) ||
+              t("settings.webui.qrCodeFailed", "Failed to generate the QR code."),
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, url, t]);
+
+  return (
+    <>
+      <Button
+        variant="outline"
+        size="icon"
+        className="size-8 shrink-0"
+        onClick={() => {
+          // 每次打开都重新生成，避免展示上一次的旧二维码。
+          setDataUrl(null);
+          setError(null);
+          setOpen(true);
+        }}
+        title={t("settings.webui.showQrCode", "Show QR code")}
+      >
+        <QrCode className="size-4" />
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-xs">
+          <DialogHeader>
+            <DialogTitle>{t("settings.webui.qrCodeTitle", "Scan to open")}</DialogTitle>
+            <DialogDescription>
+              {t(
+                "settings.webui.qrCodeDesc",
+                "Scan this QR code with your phone camera to open the WebUI.",
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex h-56 items-center justify-center rounded-lg bg-white p-2">
+            {error ? (
+              <p className="px-2 text-center text-xs text-destructive">{error}</p>
+            ) : dataUrl ? (
+              <img
+                src={dataUrl}
+                alt={t("settings.webui.qrCodeAlt", "WebUI QR code")}
+                className="size-full"
+              />
+            ) : (
+              <Loader2 className="size-5 animate-spin text-muted-foreground" />
+            )}
+          </div>
+          {/* 宽度跟随内容：单行时整块居中；折行时撑满可用宽度，文本左对齐。 */}
+          <p className="mx-auto w-fit max-w-full break-all text-left text-[11px] leading-snug text-muted-foreground">
+            {url}
+          </p>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
 }
 
 /**
@@ -333,6 +422,7 @@ function WebUITunnelSection() {
                           <Copy className="size-4" />
                         )}
                       </Button>
+                      <QrCodeButton url={info.url} />
                     </div>
                   </ItemFooter>
                 )}
@@ -511,6 +601,7 @@ export function SettingsWebUI() {
                       <Copy className="size-4" />
                     )}
                   </Button>
+                  <QrCodeButton url={webUIStatus.url} />
                 </div>
               </div>
             )}
