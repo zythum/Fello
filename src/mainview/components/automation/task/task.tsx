@@ -130,7 +130,7 @@ export function Task() {
 
   return (
     <ResizablePanelGroup className="h-full">
-      <ResizablePanel id="fileDetail">
+      <ResizablePanel id="fileDetail" defaultSize={500} minSize={250}>
         {selectedFile ? (
           <FileDetail
             compact={false}

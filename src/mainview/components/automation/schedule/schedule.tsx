@@ -550,19 +550,19 @@ export function Schedule() {
             id="taskList"
             groupResizeBehavior="preserve-pixel-size"
             defaultSize={260}
-            minSize={190}
-            maxSize={640}
+            minSize={260}
+            maxSize={400}
           >
             <div className="h-full flex flex-col">
               {/* List header：与右侧 FileDetail / FilePanel 的 h-10 header 齐平 */}
-              <div className="flex h-10 shrink-0 items-center gap-0.5 border-b border-border pr-2 pl-2.5">
+              <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border pr-2 pl-3">
                 {selectionMode ? (
                   <>
                     <button
                       type="button"
                       onClick={handleSelectAll}
                       title={t("automation.selectAll", "Select all")}
-                      className="flex size-4 shrink-0 items-center justify-center"
+                      className="flex size-3 shrink-0 items-center justify-center"
                     >
                       <SelectionCheckbox
                         checked={allSelected}
@@ -739,7 +739,7 @@ export function Schedule() {
           {<ResizableHandle className="bg-border/70" />}
 
           {/* Right: Task detail (Outlet) or empty placeholder */}
-          <ResizablePanel id="right">
+          <ResizablePanel id="right" defaultSize={1000} minSize={400}>
             {hasTaskRoute ? (
               <Outlet />
             ) : (
