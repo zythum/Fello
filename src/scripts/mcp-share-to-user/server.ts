@@ -49,6 +49,7 @@ async function handleShareToUser(input: ShareToUserRequest): Promise<ShareToUser
     if (result.sharePath) respond.sharePath = result.sharePath;
     if (result.projectPath) respond.projectPath = result.projectPath;
     if (result.mimeType) respond.mimeType = result.mimeType;
+    if (result.version != null) respond.version = result.version;
 
     return {
       content: [
