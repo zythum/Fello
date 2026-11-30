@@ -21,7 +21,7 @@ import {
   FileText,
   ListChecks,
   Mail,
-  MailOpen,
+  MailCheck,
   Minus,
   Play,
   Settings2,
@@ -569,7 +569,7 @@ export function Schedule() {
                         indeterminate={!allSelected && selectedCount > 0}
                       />
                     </button>
-                    <span className="min-w-0 truncate text-[11px] text-muted-foreground">
+                    <span className="min-w-0 truncate text-[11px] font-medium text-blue-500/80">
                       {t("automation.selectedCount", "{{count}} selected", {
                         count: selectedCount,
                       })}
@@ -583,17 +583,7 @@ export function Schedule() {
                         onClick={() => void applyReadState(selectedTasks, true)}
                         title={t("automation.markRead", "Mark as read")}
                       >
-                        <MailOpen className="size-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-6 text-muted-foreground hover:text-foreground"
-                        disabled={!hasFinalSelected}
-                        onClick={() => void applyReadState(selectedTasks, false)}
-                        title={t("automation.markUnread", "Mark as unread")}
-                      >
-                        <Mail className="size-3.5" />
+                        <MailCheck className="size-3.5" />
                       </Button>
                       <Button
                         variant="ghost"
@@ -625,8 +615,11 @@ export function Schedule() {
                   </>
                 ) : (
                   <>
+                    <span className="shrink-0 text-[11px] text-muted-foreground ml-4">
+                      {t("automation.totalCount", "{{count}} runs", { count: tasks.length })}
+                    </span>
                     {unreadCount > 0 && (
-                      <span className="shrink-0 text-[11px] font-medium text-blue-500 ml-1">
+                      <span className="shrink-0 text-[11px] font-medium text-blue-500 ml-1.5">
                         {t("automation.unreadCount", "{{count}} unread", { count: unreadCount })}
                       </span>
                     )}
@@ -718,7 +711,7 @@ export function Schedule() {
                         {task.status !== "running" &&
                           (unread ? (
                             <ContextMenuItem onClick={() => void applyReadState([task], true)}>
-                              <MailOpen className="size-3.5 mr-2" />
+                              <MailCheck className="size-3.5 mr-2" />
                               {t("automation.markRead", "Mark as read")}
                             </ContextMenuItem>
                           ) : (

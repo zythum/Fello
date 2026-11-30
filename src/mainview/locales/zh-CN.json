@@ -1287,6 +1287,7 @@
     "scheduleNamePlaceholder": "例如：每日站会摘要",
     "scheduleNotFound": "计划未找到",
     "schedules": "计划",
+    "totalCount": "共 {{count}} 次运行",
     "unreadCount": "{{count}} 未读",
     "select": "选择",
     "selectAll": "全选",

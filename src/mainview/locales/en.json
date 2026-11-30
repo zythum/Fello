@@ -1289,6 +1289,8 @@
     "scheduleNamePlaceholder": "e.g. Morning Standup Summary",
     "scheduleNotFound": "Schedule not found",
     "schedules": "schedules",
+    "totalCount": "{{count}} runs",
+    "totalCount_one": "{{count}} run",
     "unreadCount": "{{count}} unread",
     "select": "Select",
     "selectAll": "Select all",
