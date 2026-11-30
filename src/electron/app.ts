@@ -1349,19 +1349,38 @@ async function bootstrap() {
     if (url.host !== "web") {
       return new Response("Not Found", { status: 404 });
     }
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+        },
+      });
+    }
+
+    const isHead = request.method === "HEAD";
+    if (request.method !== "GET" && !isHead) {
+      return new Response("Method Not Allowed", { status: 405 });
+    }
+
     const route = parseFileRoute(url);
 
     if (!route) {
       return new Response("Not Found", { status: 404 });
     }
 
-    const result = await serveRoute(route, { range: request.headers.get("range") });
+    const result = await serveRoute(route, { range: request.headers.get("range"), head: isHead });
 
     const headers: Record<string, string> = {
       "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
       ...result.headers,
     };
+
+    if (isHead) {
+      return new Response(null, { status: result.status, headers });
+    }
 
     // Range 命中：分片流式返回（大视频不必整份读进内存，拖动进度条只读那一段）。
     if (result.stream) {

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import type { AssistantDiary, AssistantStatus, AssistantWorkerInfo } from "../../../shared/schema";
+import type { FilePreviewTarget } from "../../../shared/file-source";
 import { assistantProjectId } from "../../../shared/assistant";
 import { request, subscribe } from "../../backend";
 import { useAppStore } from "../../store";
@@ -44,6 +45,10 @@ export function Assistant({ assistantId }: { assistantId: string }) {
   const panelOpen = useAppStore((state) => state.panelOpen);
   const setPanelOpen = useAppStore((state) => state.setPanelOpen);
   const [status, setStatus] = useState<AssistantStatus | null>(null);
+  // Keep the source object stable so the memoized FileDetail does not re-render
+  // on every assistant stream/status update.
+  const fileSource = useMemo(() => ({ source: "project" as const, projectId }), [projectId]);
+  const closeDetailFile = useCallback(() => setDetailFile(null), []);
   useTtsAutoRead(assistantId);
 
   useEffect(() => {
@@ -95,16 +100,14 @@ export function Assistant({ assistantId }: { assistantId: string }) {
   // Tool/share bubbles dispatch this when their preview button is clicked.
   useEffect(() => {
     const handlePreviewFile = (event: Event) => {
-      const detail = (
-        event as CustomEvent<{ projectId?: string | null; relativePath?: string | null }>
-      ).detail;
-      const relativePath = detail?.relativePath ?? null;
-      if (!relativePath) return;
-      if (detail?.projectId && detail.projectId !== projectId) return;
+      const detail = (event as CustomEvent<FilePreviewTarget>).detail;
+      if (!detail?.relativePath) return;
+      if (detail.source === "share") return;
+      if (detail.projectId !== projectId) return;
       setDetailMemory(false);
       setDetailDiary(null);
       setDetailWorker(null);
-      setDetailFile(relativePath);
+      setDetailFile(detail.relativePath);
     };
     document.addEventListener("fello-preview-file", handlePreviewFile);
     return () => document.removeEventListener("fello-preview-file", handlePreviewFile);
@@ -195,9 +198,9 @@ export function Assistant({ assistantId }: { assistantId: string }) {
                   {detailFile ? (
                     <FileDetail
                       compact={compact}
-                      projectId={projectId}
+                      source={fileSource}
                       file={detailFile}
-                      onClose={() => setDetailFile(null)}
+                      onClose={closeDetailFile}
                     />
                   ) : detailDiary ? (
                     <DiaryDetail

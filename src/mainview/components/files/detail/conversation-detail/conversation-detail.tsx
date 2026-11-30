@@ -12,10 +12,11 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAppStore } from "../../../../store";
 import { Bot, CircleAlert, Clock, MessageSquareText } from "lucide-react";
 import type { SessionNotificationFelloExt, SessionInfo } from "../../../../../shared/schema";
+import type { FileSource } from "../../../../../shared/file-source";
 import type { SessionState } from "../../../../store";
 
 interface ConversationDetailProps {
-  projectId: string;
+  source: FileSource;
   file: string;
 }
 
@@ -150,10 +151,10 @@ function MetaHeader({ meta }: { meta: ConversationMeta }) {
   );
 }
 
-export function ConversationDetail({ projectId, file }: ConversationDetailProps) {
+export function ConversationDetail({ source, file }: ConversationDetailProps) {
   // Conversation snapshots can be much larger than the normal 10MB preview limit.
   const { t } = useTranslation();
-  const { content, loading, errorMsg, filePath } = useFile(projectId, file, {
+  const { content, loading, errorMsg, filePath } = useFile(source, file, {
     maxSize: 64 * 1024 * 1024,
   });
 
@@ -162,8 +163,8 @@ export function ConversationDetail({ projectId, file }: ConversationDetailProps)
    * and ToolBubble looks up terminal logs from sessionStates by session id.
    */
   const conversationSessionId = useMemo(
-    () => `conversation:${projectId}:${filePath}`,
-    [projectId, filePath],
+    () => `conversation:${source.projectId}:${filePath}`,
+    [source.projectId, filePath],
   );
 
   /** Stub session using the conversation-scoped ID so AgentTerminalOutput can find logs */

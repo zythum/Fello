@@ -171,7 +171,6 @@ sendPrompt: {
 | `readUrlAsDataUrl` | `{ url, mimeType? }` | `string` | 读取 URL 为 DataURL |
 | `getSystemFilePath` | `{ projectId, path, isAbsolute? }` | `string` | 获取系统真实路径 |
 | `getGitStatus` | `{ projectId, cwd? }` | `{ branch, files } \| null` | 获取 Git 状态 |
-| `readGitHeadFile` | `{ projectId, relativePath, encoding? }` | `string` | 读取 Git HEAD 文件 |
 
 ### 终端
 

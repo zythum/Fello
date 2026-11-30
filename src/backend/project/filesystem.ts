@@ -512,21 +512,6 @@ export function createFilesystemState(ctx: BackendContext) {
     return git.getGitStatus(targetCwd);
   }
 
-  async function readGitHeadFile({
-    projectId,
-    relativePath,
-    encoding,
-  }: {
-    projectId: string;
-    relativePath: string;
-    encoding?: string;
-  }) {
-    const project = storage.getProject(projectId);
-    if (!project) return "";
-    const targetPath = resolveSafePath(project.cwd, relativePath);
-    return git.readGitHeadFile(targetPath, encoding);
-  }
-
   async function getPlatform() {
     return process.platform;
   }
@@ -549,7 +534,6 @@ export function createFilesystemState(ctx: BackendContext) {
     getFileInfo,
     writeExternalFile,
     getGitStatus,
-    readGitHeadFile,
     getPlatform,
   };
 }

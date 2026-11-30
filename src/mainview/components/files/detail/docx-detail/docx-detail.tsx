@@ -1,14 +1,15 @@
 import { DocxView } from "../../../common/docx-view";
 import { LoadingState, ErrorState } from "../../../common/loading-state";
+import type { FileSource } from "../../../../../shared/file-source";
 import { useFile } from "../common/use-file";
 
 interface DocxDetailProps {
-  projectId: string;
+  source: FileSource;
   file: string;
 }
 
-export function DocxDetail({ projectId, file }: DocxDetailProps) {
-  const { arrayBuffer, loading, errorMsg, filePath } = useFile(projectId, file, {
+export function DocxDetail({ source, file }: DocxDetailProps) {
+  const { arrayBuffer, loading, errorMsg, filePath } = useFile(source, file, {
     encoding: "base64",
   });
 

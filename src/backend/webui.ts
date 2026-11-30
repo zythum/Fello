@@ -154,7 +154,7 @@ export function createWebUIModule(): WebUIModule {
     httpServer = createServer(async (req, res) => {
       // CORS for dev environment
       res.setHeader("Access-Control-Allow-Origin", "*");
-      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
       res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
 
       if (req.method === "GET" && req.url === "/favicon.ico") {
@@ -204,6 +204,15 @@ export function createWebUIModule(): WebUIModule {
         return;
       }
 
+      // Static assets and file routes are read-only. HEAD is used by FileDetail
+      // for size/Content-Type preflight; other methods are not part of this API.
+      const isHead = req.method === "HEAD";
+      if (req.method !== "GET" && !isHead) {
+        res.writeHead(405, { "Content-Type": "text/plain" });
+        res.end("Method Not Allowed");
+        return;
+      }
+
       // ── 统一文件服务路由 ──
       // 由 file-routes.ts 统一解析，支持:
       //   /project/<projectId>/<relativePath>
@@ -211,12 +220,14 @@ export function createWebUIModule(): WebUIModule {
       {
         const route = parseFileRoute(url);
         if (route) {
-          const result = await serveRoute(route, { range: req.headers.range });
+          const result = await serveRoute(route, { range: req.headers.range, head: isHead });
           res.writeHead(result.status, {
             "Content-Type": result.mimeType,
             ...result.headers,
           });
-          if (result.stream) {
+          if (isHead) {
+            res.end();
+          } else if (result.stream) {
             // 分片流式回传：音视频拖动进度条时只读请求的那一段，不整份进内存。
             // 流中途出错（客户端提前断开等）直接销毁响应，避免挂着一个半截连接。
             result.stream.on("error", () => res.destroy());
@@ -324,6 +335,10 @@ export function createWebUIModule(): WebUIModule {
           "Content-Length": String(servedStat.size),
         };
         res.writeHead(200, headers);
+        if (isHead) {
+          res.end();
+          return;
+        }
         // 流式回传，避免把上 MB 的 chunk 整份读进内存。
         createReadStream(actualPath)
           .on("error", () => res.destroy())

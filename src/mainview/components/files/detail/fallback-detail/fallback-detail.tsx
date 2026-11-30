@@ -2,39 +2,33 @@ import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { FolderOpen, Code } from "lucide-react";
 import { useAppStore } from "../../../../store";
-import { request, isWebUI } from "../../../../backend";
+import { isWebUI } from "../../../../backend";
 import { EDITOR_LABELS } from "../../../../../shared/constants";
 import { electron } from "../../../../electron";
+import type { FileSource } from "../../../../../shared/file-source";
+import { getFileAbsolutePath } from "../../../../lib/file-actions";
 import { parseFileReference } from "../../../common/file-reference";
 
 interface FallbackDetailProps {
-  projectId: string;
+  source: FileSource;
   file: string;
 }
 
-export function FallbackDetail({ projectId, file }: FallbackDetailProps) {
+export function FallbackDetail({ source, file }: FallbackDetailProps) {
   const { t } = useTranslation();
   const filePath = parseFileReference(file).path;
 
   const handleRevealInFinder = useCallback(async () => {
-    const absPath = await request.getSystemFilePath({
-      projectId,
-      path: filePath,
-      isAbsolute: true,
-    });
+    const absPath = await getFileAbsolutePath(source, filePath);
     electron.revealInFinder(absPath);
-  }, [projectId, filePath]);
+  }, [source, filePath]);
 
   const handleOpenInEditor = useCallback(async () => {
     if (isWebUI) return;
-    const absPath = await request.getSystemFilePath({
-      projectId,
-      path: filePath,
-      isAbsolute: true,
-    });
+    const absPath = await getFileAbsolutePath(source, filePath);
     const editorName = useAppStore.getState().editor.name;
     electron.openInEditor(absPath, editorName);
-  }, [projectId, filePath]);
+  }, [source, filePath]);
 
   return (
     <div className="flex flex-col items-center justify-center gap-3 mt-10">

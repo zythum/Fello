@@ -382,7 +382,11 @@ export function ToolItem({ session, message, readOnly }: ToolItemProps) {
                     if (!activeProjectId) return;
                     document.dispatchEvent(
                       new CustomEvent("fello-preview-file", {
-                        detail: { projectId: activeProjectId, relativePath: filePath },
+                        detail: {
+                          source: "project",
+                          projectId: activeProjectId,
+                          relativePath: filePath,
+                        },
                       }),
                     );
                   }}
@@ -525,13 +529,31 @@ function ShareToUserBubble({
   }, [session, sharePath, projectPath]);
 
   const handlePreview = useCallback(() => {
-    if (!projectPath) return;
-    document.dispatchEvent(
-      new CustomEvent("fello-preview-file", {
-        detail: { projectId: session.projectId, relativePath: projectPath },
-      }),
-    );
-  }, [session.projectId, projectPath]);
+    if (projectPath) {
+      document.dispatchEvent(
+        new CustomEvent("fello-preview-file", {
+          detail: {
+            source: "project",
+            projectId: session.projectId,
+            relativePath: projectPath,
+          },
+        }),
+      );
+      return;
+    }
+    if (sharePath) {
+      document.dispatchEvent(
+        new CustomEvent("fello-preview-file", {
+          detail: {
+            source: "share",
+            projectId: session.projectId,
+            sessionId: session.id,
+            relativePath: sharePath,
+          },
+        }),
+      );
+    }
+  }, [session.projectId, session.id, projectPath, sharePath]);
 
   const handleDownload = useCallback(() => {
     const url = projectPath
@@ -543,17 +565,18 @@ function ShareToUserBubble({
     a.click();
   }, [session, name, sharePath, projectPath]);
 
-  const previewButton = isProject ? (
-    <Button
-      variant="ghost"
-      size="icon"
-      className="size-7 shrink-0"
-      onClick={handlePreview}
-      title={t("shareToUser.preview", "Preview")}
-    >
-      <SquareChartGantt className="size-3.5" />
-    </Button>
-  ) : null;
+  const previewButton =
+    projectPath || sharePath ? (
+      <Button
+        variant="ghost"
+        size="icon"
+        className="size-7 shrink-0"
+        onClick={handlePreview}
+        title={t("shareToUser.preview", "Preview")}
+      >
+        <SquareChartGantt className="size-3.5" />
+      </Button>
+    ) : null;
 
   const menuActions = (
     <DropdownMenu>

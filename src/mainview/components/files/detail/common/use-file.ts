@@ -1,22 +1,14 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { request } from "../../../../backend";
+import { fileSourceKey, type FileSource } from "../../../../../shared/file-source";
+import { fileSourcePathname } from "../../../../lib/file-source";
+import { resolveFileUrl } from "../../../../lib/file-url";
 import { parseFileReference } from "../../../common/file-reference";
-
-function base64ToArrayBuffer(base64: string): ArrayBuffer {
-  const base64Data = base64.includes(",") ? base64.split(",")[1]! : base64;
-  const binaryStr = atob(base64Data);
-  const bytes = new Uint8Array(binaryStr.length);
-  for (let i = 0; i < binaryStr.length; i++) {
-    bytes[i] = binaryStr.charCodeAt(i);
-  }
-  return bytes.buffer;
-}
 
 interface UseFileOptions {
   encoding?: "text" | "base64";
   gitHead?: boolean;
-  /** Upper bound for text files; defaults to 10MB. */
+  /** Upper bound for file contents; defaults to 10MB. */
   maxSize?: number;
 }
 
@@ -29,22 +21,84 @@ interface UseFileResult {
   filePath: string;
   search: string;
   hash: string;
-  /** 文件大小（字节），来自 getFileInfo；加载失败时为 0 */
+  /** 文件大小（字节），来自 HEAD 的 Content-Length；加载失败时为 0 */
   fileSize: number;
-  /** 静默重新读取文件内容（保存成功后调用）：不显示 loading、不清空当前内容 */
-  reload: () => void;
+  /** 浏览器可直接消费的 URL（带 search/hash），用于 iframe / img / media */
+  url: string;
+  /** 重新读取文件内容；默认静默（保存成功后用），传 false 时显示 loading。 */
+  reload: (silent?: boolean) => void;
+}
+
+class FileTooLargeError extends Error {}
+
+function isTextContentType(contentType: string): boolean {
+  const type = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (!type) return true;
+  return (
+    type.startsWith("text/") ||
+    type === "application/json" ||
+    type === "application/xml" ||
+    type === "application/javascript" ||
+    type === "application/typescript" ||
+    type === "application/x-sh" ||
+    type === "application/toml" ||
+    type === "application/yaml" ||
+    type === "application/x-yaml" ||
+    type === "image/svg+xml" ||
+    type === "application/x-httpd-php"
+  );
+}
+
+async function readBodyWithLimit(res: Response, maxSize: number): Promise<Uint8Array> {
+  if (!res.body) return new Uint8Array(0);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxSize) {
+        await reader.cancel();
+        throw new FileTooLargeError();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
 export function useFile(
-  projectId: string,
+  source: FileSource,
   file: string,
   options: UseFileOptions = {},
 ): UseFileResult {
   const { encoding = "text", gitHead = false, maxSize = 10 * 1024 * 1024 } = options;
   const { t } = useTranslation();
   const { path: filePath, search, hash } = useMemo(() => parseFileReference(file), [file]);
+  const sourceKey = fileSourceKey(source);
+  const pathname = fileSourcePathname(source, filePath);
+  const baseUrl = resolveFileUrl(pathname);
+  const url = resolveFileUrl(`${pathname}${search}${hash}`);
+
   const [content, setContent] = useState("");
   const [gitContent, setGitContent] = useState<string | null>(null);
+  const [arrayBuffer, setArrayBuffer] = useState<ArrayBuffer>(new ArrayBuffer(0));
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
   const [fileSize, setFileSize] = useState(0);
@@ -52,77 +106,133 @@ export function useFile(
   const silentRef = useRef(false);
   const [reloadToken, setReloadToken] = useState(0);
 
-  const reload = useCallback(() => {
-    silentRef.current = true;
+  const reload = useCallback((silent = true) => {
+    silentRef.current = silent;
     setReloadToken((n) => n + 1);
   }, []);
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const silent = silentRef.current;
     silentRef.current = false;
+    const startedAt = Date.now();
+
     if (!silent) {
-      setLoading(true);
+      // eslint-disable-next-line react/set-state-in-effect
       setErrorMsg("");
+      setLoading(true);
       setContent("");
       setGitContent(null);
+      setArrayBuffer(new ArrayBuffer(0));
       setFileSize(0);
     }
 
     async function load() {
       try {
-        const info = await request.getFileInfo({ projectId, relativePath: filePath });
+        // 1. HEAD 预检：拿大小和 Content-Type，避免下载超大文件。
+        let declaredSize = 0;
+        let contentType = "";
+        try {
+          const head = await fetch(baseUrl, {
+            method: "HEAD",
+            cache: "no-store",
+            signal: controller.signal,
+          });
+          // HEAD 只是预检：405（不支持）或 404 都继续让 GET 给出最终结果，
+          // 避免自定义协议把 HEAD 处理成 GET 之外的异常时误判文件不存在。
+          if (!head.ok && head.status !== 405 && head.status !== 404) {
+            if (!active) return;
+            setErrorMsg(t("fileDetail.errorLoading"));
+            return;
+          }
+          if (head.ok) {
+            const length = Number(head.headers.get("content-length"));
+            declaredSize = Number.isFinite(length) ? length : 0;
+            contentType = head.headers.get("content-type") ?? "";
+            setFileSize(declaredSize);
+            if (declaredSize > maxSize) {
+              setErrorMsg(t("fileDetail.fileTooLarge"));
+              return;
+            }
+          }
+        } catch {
+          // HEAD 不支持或网络层拒绝时退化为直接 GET；GET 仍会再次检查大小。
+        }
+
+        // 2. GET 实际内容。
+        const res = await fetch(baseUrl, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
         if (!active) return;
-        if (!info || !info.isFile) {
-          setErrorMsg(t("fileDetail.fileNotFound"));
+        if (!res.ok) {
+          setErrorMsg(
+            res.status === 404 ? t("fileDetail.fileNotFound") : t("fileDetail.errorLoading"),
+          );
           return;
         }
-        setFileSize(info.size);
-        if (info.size > maxSize) {
+
+        const responseType = res.headers.get("content-type") || contentType;
+        const length = Number(res.headers.get("content-length"));
+        const responseSize = Number.isFinite(length) ? length : 0;
+        if (responseSize > maxSize) {
+          await res.body?.cancel();
           setErrorMsg(t("fileDetail.fileTooLarge"));
           return;
         }
-        if (encoding === "text" && info.isBinary) {
+
+        if (encoding === "text" && !isTextContentType(responseType)) {
+          await res.body?.cancel();
           setErrorMsg(t("fileDetail.fileFormatNotSupported"));
           return;
         }
 
-        const promises: Promise<unknown>[] = [
-          request.readFile({
-            projectId,
-            relativePath: filePath,
-            encoding: encoding === "base64" ? "base64" : undefined,
-          }),
-        ];
-        if (gitHead) {
-          promises.push(request.readGitHeadFile({ projectId, relativePath: filePath }));
+        const bytes = await readBodyWithLimit(res, maxSize);
+        if (!active) return;
+
+        if (encoding === "base64") {
+          setArrayBuffer(toArrayBuffer(bytes));
+        } else {
+          setContent(new TextDecoder().decode(bytes));
         }
-        // 最小加载时长避免闪烁；静默刷新跳过
-        if (!silent) {
-          promises.push(new Promise((resolve) => setTimeout(resolve, 300)));
+        setFileSize(bytes.byteLength);
+
+        if (gitHead && source.source === "project") {
+          const gitRes = await fetch(resolveFileUrl(`${pathname}?git-ref=HEAD`), {
+            cache: "no-store",
+            signal: controller.signal,
+          });
+          if (!active) return;
+          setGitContent(gitRes.ok ? await gitRes.text() : "");
         }
 
-        const results = await Promise.all(promises);
+        if (!silent) {
+          const elapsed = Date.now() - startedAt;
+          if (elapsed < 300) {
+            await new Promise((resolve) => setTimeout(resolve, 300 - elapsed));
+          }
+        }
+      } catch (err) {
         if (!active) return;
-        setContent(results[0] as string);
-        if (gitHead) setGitContent((results[1] as string) ?? null);
-      } catch {
-        if (active) setErrorMsg(t("fileDetail.errorLoading"));
+        if (err instanceof FileTooLargeError) {
+          setErrorMsg(t("fileDetail.fileTooLarge"));
+        } else if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        } else {
+          setErrorMsg(t("fileDetail.errorLoading"));
+        }
       } finally {
         if (active) setLoading(false);
       }
     }
 
-    load();
+    void load();
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [projectId, filePath, encoding, gitHead, maxSize, t, reloadToken]);
-
-  const arrayBuffer = useMemo(
-    () => (encoding === "base64" ? base64ToArrayBuffer(content) : new ArrayBuffer(0)),
-    [content, encoding],
-  );
+  }, [sourceKey, pathname, baseUrl, encoding, gitHead, maxSize, t, reloadToken, source.source]);
 
   return {
     content,
@@ -134,6 +244,7 @@ export function useFile(
     search,
     hash,
     fileSize,
+    url,
     reload,
   };
 }

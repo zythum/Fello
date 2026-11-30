@@ -11,17 +11,18 @@
 - **用途**：请求在详情视图（Detail View）中打开并预览指定的代码或图片文件。
 - **Payload (`detail`)**：
   ```ts
-  {
-    projectId: string;
-    relativePath: string;
-  }
+  type FilePreviewTarget =
+    | { source: "project"; projectId: string; relativePath: string }
+    | { source: "share"; projectId: string; sessionId: string; relativePath: string };
   ```
+  `share` 的 `relativePath` 相对会话的 `share/` 目录；`project` 的 `relativePath` 相对项目根目录。
 - **分发方 (Dispatchers)**：
-  - `file-panel.tsx`：双击文件树节点时触发。
-  - `tool-bubble.tsx`：在 Tool Call 气泡的 `summary` 区域中，点击 `locations` 标签按钮时触发。
-  - `markdown-detail.tsx`：在 Markdown 预览中点击文件链接时触发。
+  - `file-panel.tsx`：双击文件树节点时触发（project）。
+  - `tool-bubble.tsx`：Tool Call 的 `locations` 标签（project），以及 `share_to_user` 气泡的预览按钮（project / share）。
+  - `markdown-detail.tsx`：在 Markdown 预览中点击文件链接时触发（继承当前文件的 source）。
 - **监听方 (Listeners)**：
-  - `session.tsx`：统一捕获事件，校验 `projectId` 匹配后调用 `handlePreviewFile` 更新内部状态（`detailType` / `detailFile`），在左侧嵌入式详情视图中展示文件预览。
+  - `session.tsx`：校验 project 的 `projectId` 或 share 的 `projectId + sessionId` 后打开嵌入式详情。
+  - `assistant.tsx`：只处理 project，忽略 share。
 
 ## 2. `fello-add-to-chat`
 

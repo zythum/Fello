@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { FileText, FileX, LoaderCircle } from "lucide-react";
@@ -66,6 +66,13 @@ export function Task() {
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshToken, setRefreshToken] = useState(0);
+  const projectId = project?.projectId ?? null;
+  // Stable FileSource: FileDetail is memoized and should not re-render just
+  // because the task page created a fresh object literal.
+  const fileSource = useMemo(
+    () => (projectId ? { source: "project" as const, projectId } : null),
+    [projectId],
+  );
 
   const load = useCallback(async () => {
     if (!scheduleId || !taskId) return;
@@ -134,7 +141,7 @@ export function Task() {
         {selectedFile ? (
           <FileDetail
             compact={false}
-            projectId={project.projectId}
+            source={fileSource}
             file={selectedFile}
             showAddToChat={false}
             // 自动化里这是二级标题：与右侧 FilePanel 的 header 齐平，且不参与窗口拖拽

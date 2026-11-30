@@ -14,10 +14,12 @@ import {
 import { copyText } from "@/lib/clipboard";
 import { MessageSquarePlus, Copy, FolderOpen, Code } from "lucide-react";
 import { useAppStore } from "../../../../store";
-import { request, isWebUI } from "../../../../backend";
+import { isWebUI } from "../../../../backend";
 import { EDITOR_LABELS } from "../../../../../shared/constants";
+import { fileSourceKey, type FileSource } from "../../../../../shared/file-source";
 import { electron } from "../../../../electron";
-import { resolveFileUrl } from "../../../../lib/file-url";
+import { fileSourceUrl } from "../../../../lib/file-source";
+import { getFileAbsolutePath, getFileRelativePath } from "../../../../lib/file-actions";
 import type { ViewMode } from "../common/file-view-tabs";
 import { FileViewTabs } from "../common/file-view-tabs";
 import { LoadingState, ErrorState } from "../../../common/loading-state";
@@ -25,16 +27,17 @@ import { useFile } from "../common/use-file";
 import { EditPanel, MAX_EDIT_SIZE, type EditPanelHandle } from "../common/edit-panel";
 
 interface MarkdownDetailProps {
-  projectId: string;
+  source: FileSource;
   file: string;
   /** 是否显示 “Add to Chat”（任务产物等没有聊天上下文的场景传 false）。 */
   showAddToChat?: boolean;
 }
 
-export function MarkdownDetail({ projectId, file, showAddToChat = true }: MarkdownDetailProps) {
+export function MarkdownDetail({ source, file, showAddToChat = true }: MarkdownDetailProps) {
   const { t } = useTranslation();
+  const projectId = source.source === "project" ? source.projectId : null;
   const { content, gitContent, loading, errorMsg, filePath, hash, fileSize, reload } = useFile(
-    projectId,
+    source,
     file,
     { gitHead: true },
   );
@@ -64,13 +67,12 @@ export function MarkdownDetail({ projectId, file, showAddToChat = true }: Markdo
   const imageSource = useMemo(() => {
     return (src: string) => {
       if (!src || /^(https?:|data:|#|mailto:|blob:)/.test(src)) return src;
-      const resolved = resolvePath(src);
-      return resolveFileUrl(`/project/${projectId}/${resolved}`);
+      return fileSourceUrl(source, resolvePath(src));
     };
-  }, [projectId, resolvePath]);
+  }, [source, resolvePath]);
 
   // 编辑入口：加载完成、无错误且文件未超过大小上限（加载中 fileSize 为 0，避免入口闪现）
-  const canEdit = !loading && !errorMsg && fileSize <= MAX_EDIT_SIZE;
+  const canEdit = source.source === "project" && !loading && !errorMsg && fileSize <= MAX_EDIT_SIZE;
 
   const viewModes: ViewMode[] = [
     "preview",
@@ -111,35 +113,24 @@ export function MarkdownDetail({ projectId, file, showAddToChat = true }: Markdo
   }, [filePath]);
 
   const handleCopyPath = useCallback(async () => {
-    const text = await request.getSystemFilePath({ projectId, path: filePath, isAbsolute: true });
-    await copyText(text);
-  }, [projectId, filePath]);
+    await copyText(await getFileAbsolutePath(source, filePath));
+  }, [source, filePath]);
 
   const handleCopyRelativePath = useCallback(async () => {
-    const text = await request.getSystemFilePath({ projectId, path: filePath, isAbsolute: false });
-    await copyText(text);
-  }, [projectId, filePath]);
+    await copyText(await getFileRelativePath(source, filePath));
+  }, [source, filePath]);
 
   const handleRevealInFinder = useCallback(async () => {
     if (isWebUI) return;
-    const absPath = await request.getSystemFilePath({
-      projectId,
-      path: filePath,
-      isAbsolute: true,
-    });
-    electron.revealInFinder(absPath);
-  }, [projectId, filePath]);
+    electron.revealInFinder(await getFileAbsolutePath(source, filePath));
+  }, [source, filePath]);
 
   const handleOpenInEditor = useCallback(async () => {
     if (isWebUI) return;
-    const absPath = await request.getSystemFilePath({
-      projectId,
-      path: filePath,
-      isAbsolute: true,
-    });
+    const absPath = await getFileAbsolutePath(source, filePath);
     const editorName = useAppStore.getState().editor.name;
     electron.openInEditor(absPath, editorName);
-  }, [projectId, filePath]);
+  }, [source, filePath]);
 
   if (loading) return <LoadingState />;
   if (errorMsg) return <ErrorState message={errorMsg} />;
@@ -195,11 +186,11 @@ export function MarkdownDetail({ projectId, file, showAddToChat = true }: Markdo
                 <StreamMarkdown
                   initalHash={hash}
                   imageSource={imageSource}
-                  imageSourceKey={`project:${projectId}:${filePath}`}
+                  imageSourceKey={`${fileSourceKey(source)}:${filePath}`}
                   onLinkClick={(href) => {
                     document.dispatchEvent(
                       new CustomEvent("fello-preview-file", {
-                        detail: { projectId, relativePath: resolvePath(href) },
+                        detail: { ...source, relativePath: resolvePath(href) },
                       }),
                     );
                     return false;
@@ -220,7 +211,7 @@ export function MarkdownDetail({ projectId, file, showAddToChat = true }: Markdo
                 className="min-h-full"
                 content={content}
                 filename={filePath}
-                addLineToChat={true}
+                addLineToChat={showAddToChat}
               />
             </ContextMenuTrigger>
             {contextMenuItems}
@@ -235,13 +226,13 @@ export function MarkdownDetail({ projectId, file, showAddToChat = true }: Markdo
                 oldContent={gitContent ?? ""}
                 newContent={content}
                 filename={filePath}
-                addLineToChat={true}
+                addLineToChat={showAddToChat}
               />
             </ContextMenuTrigger>
             {contextMenuItems}
           </ContextMenu>
         </ScrollArea>
-      ) : (
+      ) : projectId ? (
         <EditPanel
           ref={editPanelRef}
           projectId={projectId}
@@ -251,7 +242,7 @@ export function MarkdownDetail({ projectId, file, showAddToChat = true }: Markdo
           onSaved={reload}
           onCancel={() => handleViewModeChange(editReturnMode)}
         />
-      )}
+      ) : null}
 
       {/* bottom tabs */}
       <FileViewTabs

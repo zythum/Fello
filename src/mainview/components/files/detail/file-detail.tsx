@@ -1,11 +1,13 @@
-import { useState, useEffect, useCallback } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { X, RefreshCw, Code, FolderOpen } from "lucide-react";
 import { FileIcon } from "../../common/file-icon";
-import { request, subscribe, isWebUI } from "../../../backend";
+import { subscribe, isWebUI } from "../../../backend";
 import { electron } from "../../../electron";
 import { useAppStore } from "../../../store";
 import { EDITOR_LABELS } from "../../../../shared/constants";
+import { fileSourceKey, type FileSource } from "../../../../shared/file-source";
+import { getFileAbsolutePath } from "../../../lib/file-actions";
 import { getFileKind } from "./file-types";
 import { parseFileReference } from "../../common/file-reference";
 import { CodeDetail } from "./code-detail/code-detail";
@@ -23,7 +25,7 @@ import { cn } from "@/lib/utils";
 
 export interface FileDetailProps {
   compact: boolean;
-  projectId: string | null;
+  source: FileSource | null;
   file: string | null;
   onClose?: () => void;
   /** Hide “Add to Chat” in viewers when the host page has no chat context. */
@@ -36,9 +38,9 @@ export interface FileDetailProps {
   headerLevel?: "primary" | "secondary";
 }
 
-export function FileDetail({
+function FileDetailImpl({
   compact,
-  projectId,
+  source,
   file,
   onClose,
   showAddToChat = true,
@@ -48,6 +50,8 @@ export function FileDetail({
   const editorName = useAppStore((s) => s.editor.name);
   const filePath = file ? parseFileReference(file).path : "";
   const fileKind = getFileKind(filePath);
+  const sourceKey = source ? fileSourceKey(source) : "";
+  const projectId = source?.source === "project" ? source.projectId : null;
   const [fileModified, setFileModified] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -62,9 +66,9 @@ export function FileDetail({
     // eslint-disable-next-line react/set-state-in-effect
     setFileModified(false);
     setRefreshKey(0);
-  }, [projectId, filePath]);
+  }, [sourceKey, filePath]);
 
-  // Listen for external file modifications
+  // Listen for external file modifications (project files only; shares are snapshots)
   useEffect(() => {
     if (!projectId || !filePath) return;
     const handler = (payload: { projectId: string; changes: string[]; selfChanges?: string[] }) => {
@@ -89,24 +93,17 @@ export function FileDetail({
   }, [onClose]);
 
   const handleRevealInFinder = useCallback(async () => {
-    if (isWebUI || !projectId || !filePath) return;
-    const absPath = await request.getSystemFilePath({
-      projectId,
-      path: filePath,
-      isAbsolute: true,
-    });
-    electron.revealInFinder(absPath);
-  }, [projectId, filePath]);
+    if (isWebUI || !source || !filePath) return;
+    electron.revealInFinder(await getFileAbsolutePath(source, filePath));
+  }, [source, filePath]);
 
   const handleOpenInEditor = useCallback(async () => {
-    if (isWebUI || !projectId || !filePath) return;
-    const absPath = await request.getSystemFilePath({
-      projectId,
-      path: filePath,
-      isAbsolute: true,
-    });
+    if (isWebUI || !source || !filePath) return;
+    const absPath = await getFileAbsolutePath(source, filePath);
     electron.openInEditor(absPath, editorName);
-  }, [projectId, filePath, editorName]);
+  }, [source, filePath, editorName]);
+
+  const canAddToChat = showAddToChat && source?.source === "project";
 
   return (
     <div className="flex flex-col w-full h-full min-w-0 relative overflow-hidden">
@@ -183,48 +180,40 @@ export function FileDetail({
       </div>
 
       {/* content */}
-      {projectId && filePath && file && (
+      {source && filePath && file && (
         <div className="relative flex-1 min-h-0 overflow-hidden">
           {fileKind === "conversation" ? (
-            <ConversationDetail key={refreshKey} projectId={projectId} file={file} />
+            <ConversationDetail key={refreshKey} source={source} file={file} />
           ) : fileKind === "text" ? (
-            <CodeDetail
-              key={refreshKey}
-              projectId={projectId}
-              file={file}
-              showAddToChat={showAddToChat}
-            />
+            <CodeDetail key={refreshKey} source={source} file={file} showAddToChat={canAddToChat} />
           ) : fileKind === "markdown" ? (
             <MarkdownDetail
               key={refreshKey}
-              projectId={projectId}
+              source={source}
               file={file}
-              showAddToChat={showAddToChat}
+              showAddToChat={canAddToChat}
             />
           ) : fileKind === "image" ? (
-            <ImageDetail key={refreshKey} projectId={projectId} file={file} />
+            <ImageDetail key={refreshKey} source={source} file={file} />
           ) : fileKind === "pdf" ? (
-            <PdfDetail key={refreshKey} projectId={projectId} file={file} />
+            <PdfDetail key={refreshKey} source={source} file={file} />
           ) : fileKind === "docx" ? (
-            <DocxDetail key={refreshKey} projectId={projectId} file={file} />
+            <DocxDetail key={refreshKey} source={source} file={file} />
           ) : fileKind === "pptx" ? (
-            <PptxDetail key={refreshKey} projectId={projectId} file={file} />
+            <PptxDetail key={refreshKey} source={source} file={file} />
           ) : fileKind === "xlsx" ? (
-            <XlsxDetail key={refreshKey} projectId={projectId} file={file} />
+            <XlsxDetail key={refreshKey} source={source} file={file} />
           ) : fileKind === "html" ? (
-            <HtmlDetail
-              key={refreshKey}
-              projectId={projectId}
-              file={file}
-              showAddToChat={showAddToChat}
-            />
+            <HtmlDetail key={refreshKey} source={source} file={file} showAddToChat={canAddToChat} />
           ) : fileKind === "audio" || fileKind === "video" ? (
-            <MediaDetail key={refreshKey} projectId={projectId} file={file} kind={fileKind} />
+            <MediaDetail key={refreshKey} source={source} file={file} kind={fileKind} />
           ) : (
-            <FallbackDetail projectId={projectId} file={file} />
+            <FallbackDetail source={source} file={file} />
           )}
         </div>
       )}
     </div>
   );
 }
+
+export const FileDetail = memo(FileDetailImpl);

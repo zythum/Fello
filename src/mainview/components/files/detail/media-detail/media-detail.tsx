@@ -1,13 +1,14 @@
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { resolveFileUrl } from "@/lib/file-url";
 import { FileIcon } from "../../../common/file-icon";
 import { parseFileReference } from "../../../common/file-reference";
 import { ErrorState } from "../../../common/loading-state";
+import type { FileSource } from "../../../../../shared/file-source";
+import { fileSourceUrl } from "../../../../lib/file-source";
 import type { MediaKind } from "../../../../../shared/constants";
 
 interface MediaDetailProps {
-  projectId: string;
+  source: FileSource;
   file: string;
   kind: MediaKind;
 }
@@ -15,19 +16,19 @@ interface MediaDetailProps {
 /**
  * 音频 / 视频预览。
  *
- * 与图片（base64 底座）不同，媒体直接把 `/project/...` 文件 URL 交给原生
- * `<audio>` / `<video>`：解码、播放、拖动进度条全由浏览器负责，主进程只按 Range
- * 回分片（见 `backend/serve-file.ts`），长视频不会整份读进内存。
+ * 与图片（base64 底座）不同，媒体直接把文件 URL 交给原生 `<audio>` / `<video>`：
+ * 解码、播放、拖动进度条全由浏览器负责，主进程只按 Range 回分片（见 `backend/serve-file.ts`），
+ * 长视频不会整份读进内存。
  */
-export function MediaDetail({ projectId, file, kind }: MediaDetailProps) {
+export function MediaDetail({ source, file, kind }: MediaDetailProps) {
   const { t } = useTranslation();
   // 记录「加载失败的是哪个 URL」而不是布尔值：切换文件时天然复位，不需要副作用
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
-  const filePath = useMemo(() => parseFileReference(file).path, [file]);
+  const { path: filePath, search, hash } = useMemo(() => parseFileReference(file), [file]);
   const url = useMemo(
-    () => resolveFileUrl(`/project/${projectId}/${filePath}`),
-    [projectId, filePath],
+    () => fileSourceUrl(source, filePath, `${search}${hash}`),
+    [source, filePath, search, hash],
   );
 
   const handleError = useCallback(() => setFailedUrl(url), [url]);

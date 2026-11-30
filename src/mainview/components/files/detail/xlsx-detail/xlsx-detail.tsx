@@ -1,14 +1,15 @@
 import { XlsxView } from "../../../common/xlsx-view";
 import { LoadingState, ErrorState } from "../../../common/loading-state";
+import type { FileSource } from "../../../../../shared/file-source";
 import { useFile } from "../common/use-file";
 
 interface XlsxDetailProps {
-  projectId: string;
+  source: FileSource;
   file: string;
 }
 
-export function XlsxDetail({ projectId, file }: XlsxDetailProps) {
-  const { arrayBuffer, loading, errorMsg, filePath } = useFile(projectId, file, {
+export function XlsxDetail({ source, file }: XlsxDetailProps) {
+  const { arrayBuffer, loading, errorMsg, filePath } = useFile(source, file, {
     encoding: "base64",
   });
 

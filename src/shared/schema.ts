@@ -1486,12 +1486,6 @@ export type FelloIPCRequests = {
     params: { projectId: string; cwd?: string };
     response: { branch: string; files: Record<string, string> } | null;
   };
-  /** 读取 Git HEAD 指针下的文件内容（用于对比差异） */
-  readGitHeadFile: {
-    params: { projectId: string; relativePath: string; encoding?: "utf8" | "base64" };
-    response: string;
-  };
-
   /** iLink: 获取连接状态 */
   getIlinkStatus: {
     params: void;

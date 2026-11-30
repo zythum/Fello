@@ -3,6 +3,7 @@ import { FileDetail } from "../../files/detail/file-detail";
 import { TerminalDetail } from "./terminal/terminal-detail";
 import { TokenUsageDetail } from "./token-usage/token-usage-detail";
 import type { SessionInfo } from "../../../../shared/schema";
+import type { FilePreviewTarget } from "../../../../shared/file-source";
 
 export type DetailType = "file" | "terminal" | "token-usage";
 
@@ -10,7 +11,7 @@ interface DetailProps {
   compact: boolean;
   detailType: DetailType | null;
   projectId: string | null;
-  file: string | null;
+  fileTarget: FilePreviewTarget | null;
   terminalId: string | null;
   session: SessionInfo | null;
   onClose: () => void;
@@ -20,7 +21,7 @@ export function Detail({
   compact,
   detailType,
   projectId,
-  file,
+  fileTarget,
   terminalId,
   session,
   onClose,
@@ -31,8 +32,13 @@ export function Detail({
 
   return (
     <div className="flex flex-col h-full min-h-0 overflow-hidden bg-background">
-      {detailType === "file" && projectId && file && (
-        <FileDetail compact={compact} projectId={projectId} file={file} onClose={onClose} />
+      {detailType === "file" && fileTarget && (
+        <FileDetail
+          compact={compact}
+          source={fileTarget}
+          file={fileTarget.relativePath}
+          onClose={onClose}
+        />
       )}
 
       {detailType === "terminal" && projectId && terminalId && (
@@ -50,7 +56,7 @@ export function Detail({
       )}
 
       {(!detailType ||
-        (detailType === "file" && (!projectId || !file)) ||
+        (detailType === "file" && !fileTarget) ||
         (detailType === "terminal" && (!projectId || !terminalId)) ||
         (detailType === "token-usage" && !session)) && (
         <div className="flex h-full items-center justify-center text-xs text-muted-foreground">

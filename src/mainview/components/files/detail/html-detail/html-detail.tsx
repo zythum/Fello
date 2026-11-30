@@ -1,14 +1,16 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useMemo, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { copyText } from "@/lib/clipboard";
 import { ExternalLink, RotateCcw, MessageSquarePlus, Copy, FolderOpen, Code } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useAppStore } from "../../../../store";
-import { request, isWebUI, webUIBaseUrl } from "../../../../backend";
+import { isWebUI, webUIBaseUrl } from "../../../../backend";
 import { EDITOR_LABELS } from "../../../../../shared/constants";
+import type { FileSource } from "../../../../../shared/file-source";
 import { electron } from "../../../../electron";
-import { resolveFileUrl } from "../../../../lib/file-url";
-import { ErrorState } from "../../../common/loading-state";
+import { fileSourcePathname, fileSourceUrl } from "../../../../lib/file-source";
+import { getFileAbsolutePath, getFileRelativePath } from "../../../../lib/file-actions";
+import { ErrorState, LoadingState } from "../../../common/loading-state";
 import { useFile } from "../common/use-file";
 import type { ViewMode } from "../common/file-view-tabs";
 import { FileViewTabs } from "../common/file-view-tabs";
@@ -23,83 +25,40 @@ import {
 } from "@/components/ui/context-menu";
 
 interface HtmlDetailProps {
-  projectId: string;
+  source: FileSource;
   file: string;
   /** 是否显示 “Add to Chat”（任务产物等没有聊天上下文的场景传 false）。 */
   showAddToChat?: boolean;
 }
 
-export function HtmlDetail({ projectId, file, showAddToChat = true }: HtmlDetailProps) {
+export function HtmlDetail({ source, file, showAddToChat = true }: HtmlDetailProps) {
   const { t } = useTranslation();
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const [hasError, setHasError] = useState(false);
-  const [errorMsg, setErrorMsg] = useState("");
   const [viewMode, setViewMode] = useState<ViewMode>("preview");
   const [contextSelectedText, setContextSelectedText] = useState<string | null>(null);
 
-  const {
-    content,
-    gitContent,
-    loading: fileLoading,
-    filePath,
-    search,
-    hash,
-  } = useFile(projectId, file, { gitHead: true });
+  const { content, gitContent, loading, errorMsg, filePath, search, hash, reload } = useFile(
+    source,
+    file,
+    { gitHead: true },
+  );
 
-  const pathname = `/project/${projectId}/${filePath}${search}${hash}`;
-  const iframeUrl = useMemo(() => resolveFileUrl(pathname), [pathname]);
+  // useFile already performs the HEAD/GET existence check; the iframe can use
+  // the same URL and the directory→index.html fallback is handled by serveFile.
+  const pathname = useMemo(
+    () => `${fileSourcePathname(source, filePath)}${search}${hash}`,
+    [source, filePath, search, hash],
+  );
+  const iframeUrl = useMemo(
+    () => fileSourceUrl(source, filePath, `${search}${hash}`),
+    [source, filePath, search, hash],
+  );
 
   const httpUrl = useMemo(() => {
     if (!webUIBaseUrl) return null;
     return `${webUIBaseUrl}${pathname}`;
   }, [pathname]);
 
-  // Pre-check if the file (or its index.html) exists
-  useEffect(() => {
-    let active = true;
-    // eslint-disable-next-line react/set-state-in-effect
-    setHasError(false);
-    setErrorMsg("");
-
-    (async () => {
-      try {
-        // First try the exact path
-        const info = await request.getFileInfo({ projectId, relativePath: filePath });
-        if (!active) return;
-
-        if (info && info.isFile) {
-          return; // File exists, iframe will load it
-        }
-
-        // If not a file, try with index.html (directory serving)
-        const normalizedPath = filePath.endsWith("/") ? filePath : `${filePath}/`;
-        const indexPath = `${normalizedPath}index.html`;
-        const indexInfo = await request.getFileInfo({ projectId, relativePath: indexPath });
-        if (!active) return;
-
-        if (indexInfo && indexInfo.isFile) {
-          return; // index.html exists, iframe will load the directory
-        }
-
-        // Not found anywhere
-        if (active) {
-          setHasError(true);
-          setErrorMsg(t("htmlDetail.fileNotFound", "File not found or inaccessible"));
-        }
-      } catch {
-        if (active) {
-          setHasError(true);
-          setErrorMsg(t("htmlDetail.errorLoading", "Failed to load"));
-        }
-      }
-    })();
-
-    return () => {
-      active = false;
-    };
-  }, [projectId, filePath, t]);
-
-  // Open the page in system browser via the HTTP WebUI URL, or new tab in WebUI mode
   const handleOpenExternal = useCallback(() => {
     if (!httpUrl) return;
     if (isWebUI) {
@@ -113,13 +72,15 @@ export function HtmlDetail({ projectId, file, showAddToChat = true }: HtmlDetail
   const [retryKey, setRetryKey] = useState(0);
 
   const handleRetry = useCallback(() => {
-    setHasError(false);
+    reload(false);
     setRetryKey((k) => k + 1);
-  }, []);
+  }, [reload]);
 
   // Available view modes
   const viewModes: ViewMode[] =
-    gitContent != null ? ["preview", "code", "compare"] : ["preview", "code"];
+    source.source === "project" && gitContent != null
+      ? ["preview", "code", "compare"]
+      : ["preview", "code"];
 
   // ── Context menu handlers ──
   const handleMenuOpenChange = useCallback((open: boolean) => {
@@ -144,35 +105,24 @@ export function HtmlDetail({ projectId, file, showAddToChat = true }: HtmlDetail
   }, [filePath]);
 
   const handleCopyPath = useCallback(async () => {
-    const text = await request.getSystemFilePath({ projectId, path: filePath, isAbsolute: true });
-    await copyText(text);
-  }, [projectId, filePath]);
+    await copyText(await getFileAbsolutePath(source, filePath));
+  }, [source, filePath]);
 
   const handleCopyRelativePath = useCallback(async () => {
-    const text = await request.getSystemFilePath({ projectId, path: filePath, isAbsolute: false });
-    await copyText(text);
-  }, [projectId, filePath]);
+    await copyText(await getFileRelativePath(source, filePath));
+  }, [source, filePath]);
 
   const handleRevealInFinder = useCallback(async () => {
     if (isWebUI) return;
-    const absPath = await request.getSystemFilePath({
-      projectId,
-      path: filePath,
-      isAbsolute: true,
-    });
-    electron.revealInFinder(absPath);
-  }, [projectId, filePath]);
+    electron.revealInFinder(await getFileAbsolutePath(source, filePath));
+  }, [source, filePath]);
 
   const handleOpenInEditor = useCallback(async () => {
     if (isWebUI) return;
-    const absPath = await request.getSystemFilePath({
-      projectId,
-      path: filePath,
-      isAbsolute: true,
-    });
+    const absPath = await getFileAbsolutePath(source, filePath);
     const editorName = useAppStore.getState().editor.name;
     electron.openInEditor(absPath, editorName);
-  }, [projectId, filePath]);
+  }, [source, filePath]);
 
   const contextMenuItems = (
     <ContextMenuContent>
@@ -215,7 +165,8 @@ export function HtmlDetail({ projectId, file, showAddToChat = true }: HtmlDetail
     </ContextMenuContent>
   );
 
-  if (hasError) {
+  if (loading) return <LoadingState />;
+  if (errorMsg) {
     return (
       <div className="relative h-full flex flex-col items-center justify-center gap-4 p-8">
         <ErrorState message={errorMsg} />
@@ -274,30 +225,19 @@ export function HtmlDetail({ projectId, file, showAddToChat = true }: HtmlDetail
           />
         </div>
       ) : viewMode === "code" ? (
-        fileLoading ? (
-          <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
-            {t("fileDetail.loading", "Loading...")}
-          </div>
-        ) : (
-          <ScrollArea className="w-full h-full">
-            <ContextMenu onOpenChange={handleMenuOpenChange}>
-              <ContextMenuTrigger className="h-full">
-                <CodeView
-                  className="min-h-full"
-                  content={content}
-                  filename={filePath}
-                  addLineToChat={true}
-                />
-              </ContextMenuTrigger>
-              {contextMenuItems}
-            </ContextMenu>
-          </ScrollArea>
-        )
-      ) : /* compare */
-      fileLoading ? (
-        <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
-          {t("fileDetail.loading", "Loading...")}
-        </div>
+        <ScrollArea className="w-full h-full">
+          <ContextMenu onOpenChange={handleMenuOpenChange}>
+            <ContextMenuTrigger className="h-full">
+              <CodeView
+                className="min-h-full"
+                content={content}
+                filename={filePath}
+                addLineToChat={showAddToChat}
+              />
+            </ContextMenuTrigger>
+            {contextMenuItems}
+          </ContextMenu>
+        </ScrollArea>
       ) : (
         <ScrollArea className="w-full h-full">
           <ContextMenu onOpenChange={handleMenuOpenChange}>
@@ -307,7 +247,7 @@ export function HtmlDetail({ projectId, file, showAddToChat = true }: HtmlDetail
                 oldContent={gitContent ?? ""}
                 newContent={content}
                 filename={filePath}
-                addLineToChat={true}
+                addLineToChat={showAddToChat}
               />
             </ContextMenuTrigger>
             {contextMenuItems}

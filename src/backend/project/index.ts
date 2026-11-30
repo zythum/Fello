@@ -25,7 +25,6 @@ export interface ProjectModule {
   getFileInfo: ReturnType<typeof createFilesystemState>["getFileInfo"];
   writeExternalFile: ReturnType<typeof createFilesystemState>["writeExternalFile"];
   getGitStatus: ReturnType<typeof createFilesystemState>["getGitStatus"];
-  readGitHeadFile: ReturnType<typeof createFilesystemState>["readGitHeadFile"];
   getPlatform: ReturnType<typeof createFilesystemState>["getPlatform"];
 }
 

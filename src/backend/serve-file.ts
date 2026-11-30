@@ -1,6 +1,6 @@
 import { createReadStream } from "fs";
-import { stat, readFile } from "fs/promises";
-import { resolve, relative, isAbsolute } from "path";
+import { open, readFile, stat } from "fs/promises";
+import { extname, isAbsolute, relative, resolve } from "path";
 import * as mimeTypes from "mime-types";
 import type { Readable } from "stream";
 
@@ -10,6 +10,8 @@ import type { Readable } from "stream";
  * 成功时 `body` 与 `stream` 二选一：
  * - 整份内容（含错误页）走 `body`
  * - 命中 `Range` 的分片走 `stream`（音视频拖动进度条 / 长视频不必整份读进内存）
+ *
+ * HEAD 请求只返回 headers，由上层（Electron protocol / WebUI）负责不写 body。
  */
 export interface ServeFileResult {
   status: number;
@@ -24,10 +26,144 @@ export interface ServeFileResult {
 export interface ServeFileOptions {
   /** 请求的 `Range` 头原文（如 `bytes=0-1023`）；缺省或不可解析时回整份内容 */
   range?: string | null;
+  /** HEAD 请求：只解析元信息，不读取文件内容。 */
+  head?: boolean;
 }
 
 /** 只支持单段 Range：`bytes=start-end` / `bytes=start-` / `bytes=-suffix`。 */
 const RANGE_RE = /^bytes=(\d*)-(\d*)$/;
+
+/**
+ * 常见代码 / 配置扩展名，mime-types 可能返回 false、octet-stream，或者
+ * 返回一个完全错误的类型（如 .rs → application/rls-services+xml）。
+ * 这些扩展名直接按 UTF-8 文本提供。
+ */
+const TEXT_EXTENSIONS = new Set([
+  "py",
+  "pyi",
+  "go",
+  "tsx",
+  "jsx",
+  "vue",
+  "svelte",
+  "dart",
+  "bat",
+  "cmd",
+  "pl",
+  "pm",
+  "json5",
+  "jsonc",
+  "toml",
+  "sh",
+  "bash",
+  "zsh",
+  "fish",
+  "sql",
+  "graphql",
+  "gql",
+  "proto",
+  "ini",
+  "cfg",
+  "conf",
+  "env",
+  "properties",
+  "cmake",
+  "mk",
+  "dockerfile",
+  "makefile",
+  "gradle",
+  "lock",
+  "gitignore",
+  "editorconfig",
+]);
+
+/**
+ * 扩展名同时对应两种真实格式，需读内容再决定：
+ * .ts 既是 TypeScript 也是 MPEG-TS，.rs 的 MIME 映射也不可靠。
+ */
+const AMBIGUOUS_TEXT_EXTENSIONS = new Set(["ts", "mts", "cts", "rs"]);
+
+/** 这些扩展名的 MIME 已经正确，不要被文本探测覆盖。 */
+const NATIVE_TEXT_EXTENSIONS = new Set([
+  "md",
+  "markdown",
+  "html",
+  "htm",
+  "svg",
+  "css",
+  "js",
+  "jsx",
+  "mjs",
+  "cjs",
+  "json",
+  "xml",
+  "yaml",
+  "yml",
+  "txt",
+]);
+
+function extOf(filePath: string): string {
+  return extname(filePath).slice(1).toLowerCase();
+}
+
+/** 与 getFileInfo().isBinary 相同的判断：前 512 字节出现 NUL 即视为二进制。 */
+async function isProbablyText(filePath: string): Promise<boolean> {
+  try {
+    const fd = await open(filePath, "r");
+    try {
+      const buffer = Buffer.alloc(512);
+      const { bytesRead } = await fd.read(buffer, 0, buffer.length, 0);
+      for (let i = 0; i < bytesRead; i++) {
+        if (buffer[i] === 0) return false;
+      }
+      return true;
+    } finally {
+      await fd.close();
+    }
+  } catch {
+    // 读不到内容时按文本兜底，让渲染层有机会展示具体错误。
+    return true;
+  }
+}
+
+/**
+ * 统一文件服务的 MIME 解析。
+ *
+ * 目标不是完整的 magic 检测，而是保证 FileDetail 能区分「文本」和「二进制」：
+ * - 已知代码扩展名 → text/plain
+ * - mime-types 无映射 / octet-stream / 已知冲突扩展名 → 512 字节 NUL 探测
+ * - 其余保持 mime-types 的结果
+ */
+async function resolveMimeType(filePath: string): Promise<string> {
+  const ext = extOf(filePath);
+  const looked = mimeTypes.lookup(filePath) || null;
+
+  if (NATIVE_TEXT_EXTENSIONS.has(ext)) {
+    // 扩展名正确不代表内容一定是文本：.txt / .md 也可能被塞入二进制。
+    // 保持原 MIME（text/markdown、text/html 等），只在内容含 NUL 时降级。
+    return (await isProbablyText(filePath))
+      ? looked || "text/plain; charset=utf-8"
+      : "application/octet-stream";
+  }
+
+  if (TEXT_EXTENSIONS.has(ext)) {
+    return "text/plain; charset=utf-8";
+  }
+
+  if (AMBIGUOUS_TEXT_EXTENSIONS.has(ext)) {
+    return (await isProbablyText(filePath))
+      ? "text/plain; charset=utf-8"
+      : looked || "application/octet-stream";
+  }
+
+  if (!looked || looked === "application/octet-stream") {
+    return (await isProbablyText(filePath))
+      ? "text/plain; charset=utf-8"
+      : "application/octet-stream";
+  }
+
+  return looked;
+}
 
 /**
  * 解析单段 Range。
@@ -116,11 +252,26 @@ export async function serveFile(
     try {
       const indexStat = await stat(indexPath);
       if (indexStat.isFile()) {
+        const mimeType = await resolveMimeType(indexPath);
+        if (options.head) {
+          return {
+            status: 200,
+            mimeType,
+            headers: {
+              "Accept-Ranges": "bytes",
+              "Content-Length": String(indexStat.size),
+            },
+          };
+        }
         const content = await readFile(indexPath);
         return {
           status: 200,
           body: new Uint8Array(content),
-          mimeType: mimeTypes.lookup(indexPath) || "text/html",
+          mimeType,
+          headers: {
+            "Accept-Ranges": "bytes",
+            "Content-Length": String(indexStat.size),
+          },
         };
       }
     } catch {
@@ -136,8 +287,18 @@ export async function serveFile(
   }
 
   // 4. Read and return the file（或按 Range 回分片）
-  const mimeType = mimeTypes.lookup(fullPath) || "application/octet-stream";
+  const mimeType = await resolveMimeType(fullPath);
   const size = fileStat.size;
+
+  // HEAD 忽略 Range，只返回完整文件的元信息。
+  if (options.head) {
+    return {
+      status: 200,
+      mimeType,
+      headers: { "Accept-Ranges": "bytes", "Content-Length": String(size) },
+    };
+  }
+
   // 空文件不做 Range：否则每个探测请求都会吃一个 416
   const range = size > 0 ? parseRange(options.range, size) : null;
 

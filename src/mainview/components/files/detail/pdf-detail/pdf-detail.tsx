@@ -1,14 +1,15 @@
 import { PdfView } from "../../../common/pdf-view";
 import { LoadingState, ErrorState } from "../../../common/loading-state";
+import type { FileSource } from "../../../../../shared/file-source";
 import { useFile } from "../common/use-file";
 
 interface PdfDetailProps {
-  projectId: string;
+  source: FileSource;
   file: string;
 }
 
-export function PdfDetail({ projectId, file }: PdfDetailProps) {
-  const { arrayBuffer, loading, errorMsg, filePath } = useFile(projectId, file, {
+export function PdfDetail({ source, file }: PdfDetailProps) {
+  const { arrayBuffer, loading, errorMsg, filePath } = useFile(source, file, {
     encoding: "base64",
   });
 

@@ -613,9 +613,6 @@ export function initBackend(
     async getGitStatus(params) {
       return project.getGitStatus(params);
     },
-    async readGitHeadFile(params) {
-      return project.readGitHeadFile(params);
-    },
 
     // iLink
     async getIlinkStatus() {

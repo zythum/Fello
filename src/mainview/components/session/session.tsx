@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { SessionConfigFields } from "../common/session-config";
 import { cn, extractErrorMessage } from "@/lib/utils";
 import type { SessionInfo } from "../../../shared/schema";
+import type { FilePreviewTarget } from "../../../shared/file-source";
 import { useMessage } from "../providers/message";
 
 export { type PanelTab } from "./panel/panel";
@@ -49,17 +50,25 @@ function SessionImpl({ session }: { session: SessionInfo }) {
 
   // Detail state
   const [detailType, setDetailType] = useState<DetailType | null>(null);
-  const [detailFile, setDetailFile] = useState<string | null>(null);
+  const [detailFile, setDetailFile] = useState<FilePreviewTarget | null>(null);
   const [detailTerminalId, setDetailTerminalId] = useState<string | null>(null);
 
   const detailOpen = detailType !== null;
 
   // Handle preview file from file tree
-  const handlePreviewFile = useCallback((file: string) => {
+  const handlePreviewFile = useCallback((target: FilePreviewTarget) => {
     setDetailType("file");
-    setDetailFile(file);
+    setDetailFile(target);
     setDetailTerminalId(null);
   }, []);
+
+  const handlePreviewProjectFile = useCallback(
+    (file: string) => {
+      if (!currentProjectId) return;
+      handlePreviewFile({ source: "project", projectId: currentProjectId, relativePath: file });
+    },
+    [currentProjectId, handlePreviewFile],
+  );
 
   // Handle select terminal from terminal tab list
   const handleSelectTerminal = useCallback((terminalId: string) => {
@@ -86,16 +95,18 @@ function SessionImpl({ session }: { session: SessionInfo }) {
   // Listen for fello-preview-file events (from tool-bubble, etc.)
   useEffect(() => {
     const handlePreviewFileEvent = (e: Event) => {
-      const event = e as CustomEvent<{ projectId?: string | null; relativePath?: string | null }>;
-      const relativePath = event.detail?.relativePath ?? null;
-      const projectId = event.detail?.projectId ?? currentProjectId ?? null;
-      if (!relativePath || !projectId) return;
-      if (projectId !== currentProjectId) return;
-      handlePreviewFile(relativePath);
+      const detail = (e as CustomEvent<FilePreviewTarget>).detail;
+      if (!detail?.relativePath) return;
+      if (detail.source === "share") {
+        if (detail.projectId !== currentProjectId || detail.sessionId !== sessionId) return;
+      } else if (detail.projectId !== currentProjectId) {
+        return;
+      }
+      handlePreviewFile(detail);
     };
     document.addEventListener("fello-preview-file", handlePreviewFileEvent);
     return () => document.removeEventListener("fello-preview-file", handlePreviewFileEvent);
-  }, [currentProjectId, handlePreviewFile]);
+  }, [currentProjectId, handlePreviewFile, sessionId]);
 
   // Listen for fello-open-token-usage events (from UsageButton)
   useEffect(() => {
@@ -179,7 +190,7 @@ function SessionImpl({ session }: { session: SessionInfo }) {
                         compact={compact}
                         detailType={detailType}
                         projectId={currentProjectId}
-                        file={detailFile}
+                        fileTarget={detailFile}
                         terminalId={detailTerminalId}
                         session={session}
                         onClose={handleDetailClose}
@@ -216,9 +227,9 @@ function SessionImpl({ session }: { session: SessionInfo }) {
                 onOpenChange={setPanelOpen}
                 onTabChange={(tab) => setPanelTab(tab)}
                 projectId={currentProjectId}
-                previewFileId={detailType === "file" ? detailFile : null}
+                previewFileId={detailType === "file" ? (detailFile?.relativePath ?? null) : null}
                 activeTerminalId={detailType === "terminal" ? detailTerminalId : null}
-                onPreviewFile={handlePreviewFile}
+                onPreviewFile={handlePreviewProjectFile}
                 onSelectTerminal={handleSelectTerminal}
               />
             </ResizablePanel>
