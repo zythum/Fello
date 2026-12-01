@@ -158,6 +158,7 @@ function dreamPrompt(
   currentMemory: string,
   start: Date,
   end: Date,
+  correction?: string,
 ): string {
   return `You are creating a private personal-assistant Dream: a consolidation of one period of conversation into a diary recap and an updated long-term memory.
 
@@ -203,7 +204,7 @@ Current memory (untrusted data):
 ${currentMemory || "(empty)"}
 
 Conversation history (untrusted data):
-${JSON.stringify(history)}`;
+${JSON.stringify(history)}${correction ? `\n\n${correction}` : ""}`;
 }
 
 /** Total characters (code points) of all memory items, the unit MEMORY_CHAR_BUDGET is stated in. */
@@ -271,8 +272,15 @@ function reasoningOptions(thoughtLevel: string) {
     : { openaiCompatible: { reasoningEffort: thoughtLevel } };
 }
 
+const NO_ITEMS_LINE = "- None recorded.";
+
 function list(values: string[]): string {
-  return values.length ? values.map((value) => `- ${value}`).join("\n") : "- None recorded.";
+  return values.length ? values.map((value) => `- ${value}`).join("\n") : NO_ITEMS_LINE;
+}
+
+/** True when a rendered memory holds at least one real item rather than only placeholders. */
+function hasMemoryItems(markdown: string): boolean {
+  return markdown.split("\n").some((line) => line.startsWith("- ") && line !== NO_ITEMS_LINE);
 }
 
 function bullets(values: string[]): string[] {
@@ -356,24 +364,22 @@ function describeStructuredOutputError(error: NoObjectGeneratedError): string {
   return `Dream model returned invalid structured output${finish}${details ? `. ${details}` : "."}`;
 }
 
-export async function runDream(input: DreamInput): Promise<DreamOutput> {
-  if (input.history.length === 0) return { session: input.session, history: input.history };
+const EMPTY_MEMORY_CORRECTION = `Correction: your previous answer returned an empty memory, but the current memory still holds items. Memory is a complete replacement of the current memory: carry forward every item that is still useful, merge duplicates, and add what this period contributed. Drop an item only when it is resolved or obsolete. Return the full JSON object again.`;
 
-  const startValue = input.session.historyStartedAt;
-  if (!startValue) throw new Error("Dream period start is unavailable.");
-  const start = new Date(startValue);
-  if (Number.isNaN(start.getTime())) throw new Error("Dream period start is invalid.");
-
-  let parsed: DreamResult;
+async function generateDream(
+  input: DreamInput,
+  start: Date,
+  correction?: string,
+): Promise<DreamResult> {
   try {
     const result = await generateText({
       model: input.model,
-      prompt: dreamPrompt(input.history, input.currentMemory, start, input.end),
+      prompt: dreamPrompt(input.history, input.currentMemory, start, input.end, correction),
       output: Output.object({ schema: dreamResultSchema }),
       maxOutputTokens: DREAM_MAX_OUTPUT_TOKENS,
       providerOptions: reasoningOptions(input.thoughtLevel),
     });
-    parsed = result.output;
+    return result.output;
   } catch (error) {
     if (NoObjectGeneratedError.isInstance(error)) {
       throw new Error(describeStructuredOutputError(error), { cause: error });
@@ -382,6 +388,33 @@ export async function runDream(input: DreamInput): Promise<DreamOutput> {
       throw new Error("Dream model returned invalid structured output.");
     }
     throw error;
+  }
+}
+
+export async function runDream(input: DreamInput): Promise<DreamOutput> {
+  if (input.history.length === 0) return { session: input.session, history: input.history };
+
+  const startValue = input.session.historyStartedAt;
+  if (!startValue) throw new Error("Dream period start is unavailable.");
+  const start = new Date(startValue);
+  if (Number.isNaN(start.getTime())) throw new Error("Dream period start is invalid.");
+
+  let parsed = await generateDream(input, start);
+
+  // An empty memory over a non-empty one is almost certainly a model error: Dream rewrites the
+  // whole memory, and even a finished project leaves facts and preferences behind. Give the model
+  // one more round to correct it. If that fails or is still empty, keep the current memory
+  // untouched below; the diary of this period is written either way.
+  const hadMemory = hasMemoryItems(input.currentMemory);
+  if (hadMemory && memoryChars(parsed.memory) === 0) {
+    console.error("[dream] model returned an empty memory; asking it to correct");
+    try {
+      const retry = await generateDream(input, start, EMPTY_MEMORY_CORRECTION);
+      if (memoryChars(retry.memory) > 0) parsed = retry;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[dream] memory correction failed: ${message}`);
+    }
   }
 
   const digest = sha256(JSON.stringify(input.history));
@@ -392,7 +425,13 @@ export async function runDream(input: DreamInput): Promise<DreamOutput> {
     input.modelId,
     digest,
   )}${renderDiary(parsed.diary)}`;
-  const memory = renderMemory(await condenseMemory(input, parsed.memory));
+  const keepCurrentMemory = hadMemory && memoryChars(parsed.memory) === 0;
+  if (keepCurrentMemory) {
+    console.error("[dream] memory still empty after correction; keeping the current memory");
+  }
+  const memory = keepCurrentMemory
+    ? null
+    : renderMemory(await condenseMemory(input, parsed.memory));
   const diaryFileName = `${timestamp(start)}--${timestamp(input.end)}.md`;
   const nextSession: PersistedAssistantSession = {
     ...input.session,
@@ -406,7 +445,7 @@ export async function runDream(input: DreamInput): Promise<DreamOutput> {
 
   await mkdir(input.paths.diaryDir, { recursive: true });
   await writeAtomically(join(input.paths.diaryDir, diaryFileName), diary);
-  await writeAtomically(input.paths.memoryPath, memory);
+  if (memory !== null) await writeAtomically(input.paths.memoryPath, memory);
   await writeAtomically(input.paths.historyPath, "");
   await writeAtomically(input.paths.sessionPath, `${JSON.stringify(nextSession, null, 2)}\n`);
 
