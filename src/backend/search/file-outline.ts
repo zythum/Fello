@@ -619,7 +619,13 @@ export function outlineToSummary(outline: FileOutline, maxSymbols = 128): string
   const l: string[] = [];
   l.push(`File: ${outline.filename}`);
   l.push(`Language: ${outline.language}`);
-  l.push(`Total lines: ${outline.totalLines}`);
+  // totalLines is only computed for parsed files. For unsupported or failed files it is a
+  // placeholder 0, so show "unknown" instead of a number that looks like an empty file.
+  if (outline.supported) {
+    l.push(`Total lines: ${outline.totalLines}`);
+  } else {
+    l.push("Total lines: unknown (file was not parsed)");
+  }
 
   if (!outline.supported && outline.symbols.length === 0) {
     l.push(
