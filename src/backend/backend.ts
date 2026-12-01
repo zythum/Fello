@@ -11,7 +11,7 @@ import {
   getDataRootInfo,
   setDataRoot as applyDataRoot,
 } from "./config/config";
-import { samePath } from "./utils";
+import { samePath } from "../shared/node/path-utils";
 import { setLanguage } from "./i18n";
 import {
   deleteAgentPersistedStorage,
@@ -24,7 +24,8 @@ import { createWebUIModule } from "./webui";
 import { createTunnelModule } from "./tunnel";
 import { createWatcherModule } from "./watcher";
 import { createSkillsModule, SKILL_FILENAME } from "./skills";
-import { createSearchModule, glob, grep } from "./search";
+import { createSearchModule } from "./search";
+import { assistantProtectedRoots, createFilesystemModule } from "./filesystem";
 import { createAskUserModule } from "./ask-user";
 import { createShareToUserModule } from "./share-to-user";
 import { createBridgeConnectModule } from "./bridge-connect";
@@ -42,7 +43,6 @@ import { createAsrManager } from "./speech/asr-manager";
 import { createTtsManager } from "./speech/tts-manager";
 import { createAssistantManager } from "./assistant";
 import { assistantPaths } from "../assistant/config";
-import { assistantProtectedRoots } from "../assistant/fs/path";
 import { taskProjectId } from "../shared/task-project";
 
 // ── Init ─────────────────────────────────────────────────────────────
@@ -91,14 +91,19 @@ export function initBackend(
   const shareToUser = createShareToUserModule(ctx, { ilink: ilink.state });
   const skills = createSkillsModule(ctx);
   const search = createSearchModule(ctx);
+  const filesystem = createFilesystemModule({
+    // 受保护目录在这里算一次：数据根只有宿主知道，assistant 侧不再 import backend。
+    protectedRoots: assistantProtectedRoots(),
+    trashItem: native?.trashItem,
+  });
   const watcher = createWatcherModule(ctx);
   const toolbox = createToolboxModule(ctx);
 
   // ── Layer 2: bridge connect (needs askUser) ──
-  const bridgeConnect = createBridgeConnectModule(ctx, { askUser });
+  const bridgeConnect = createBridgeConnectModule(ctx, { askUser, filesystem });
 
   // ── Layer 3: inference + memory (inference standalone, memory needs inference) ──
-  const _inference = createInferenceModule(ctx, { skills, search, toolbox });
+  const _inference = createInferenceModule(ctx, { skills, search, toolbox, filesystem });
   const memory = createMemoryModule(ctx, { inference: _inference });
   const imageGeneration = createImageGenerationModule(ctx, { ilink: ilink.state });
   const asr = createAsrManager(ctx);
@@ -108,14 +113,13 @@ export function initBackend(
   // Assistants are pseudo sessions; session I/O dispatches to them by id, so they must exist first.
   const assistant = createAssistantManager(ctx, {
     askUser,
-    filesystem: {
-      grep,
-      glob,
-      trashItem: native?.trashItem,
-      // 受保护目录在这里算一次：数据根只有宿主知道，assistant 侧不再 import backend。
-      protectedWriteRoots: assistantProtectedRoots(FELLO_DIR),
-    },
-    mcpDeps: { skills, askUser, shareToUser, search, memory, imageGeneration, toolbox },
+    shareToUser,
+    skills,
+    search,
+    memory,
+    imageGeneration,
+    toolbox,
+    filesystem,
     ilink: ilink.state,
   });
   const session = createSessionModule(ctx, {

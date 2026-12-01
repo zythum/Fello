@@ -5,7 +5,7 @@ import { chmod, stat } from "fs/promises";
 import { dirname, join } from "path";
 import { createRequire } from "module";
 import type { BackendContext } from "./types";
-import { resolveSafePath } from "./utils";
+import { resolveSafePath } from "../shared/node/path-utils";
 import type { ACPBridge } from "./agent/agent-bridge";
 
 const nodeRequire = createRequire(import.meta.url);

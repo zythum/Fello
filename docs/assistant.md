@@ -10,7 +10,7 @@
 - **单会话**：每个助理只有一个模型会话（`session/history.jsonl`），没有「新建会话」，也没有向量检索。记忆与日记都是人类可读的 Markdown。
 - **进程内 ACP Agent**：`AssistantAgent` 实现 ACP Agent 接口，由 `backend/assistant/index.ts` 通过 `ACPBridge` 挂在主进程内，不额外 spawn 子进程。
 - **来源 Agent 限制**：`sourceAgentId` 必须指向一个已启用、`provider: "openai-compatible"` 的 API Agent；Stdio Agent 不能作为助理来源。
-- **工具面按需扩张**：当前包含时间、日记检索、提醒、文件系统、ask_user、分享、MCP 和 worker；没有通用终端、项目记忆或会话层 subagent 工具。
+- **工具面按需扩张**：当前包含时间、日记检索、提醒、文件系统、搜索、ask_user、分享、MCP 和 worker；没有通用终端、项目记忆或会话层 subagent 工具。
 - **文件边界不是沙箱**：助理可读取本机任意文件；写入只硬性禁止助理运行时目录（`~/.fello/assistants/**` 及旧版目录），删除只允许 workspace 内路径。workspace 外写入依赖系统提示词要求模型先 `ask_user` 征得同意，不是强制拦截。
 
 ## 模块分层
@@ -22,11 +22,14 @@
 | `src/assistant/assistant-agent.ts` | 进程内 ACP Agent：模型 / 思考等级、prompt 循环、系统提示词、工具装配、Dream 调度 |
 | `src/assistant/dream.ts` | 记忆沉淀：结构化输出日记与长期记忆，清空模型历史 |
 | `src/assistant/reminders/` | 提醒存储、定时器、`reminder_*` 工具 |
-| `src/assistant/fs/` | `fs_*` 工具与路径保护 |
+| `src/assistant/filesystem-tool.ts` | `fs_*` 工具，含 `fs_delete` 的 workspace 范围检查 |
+| `src/shared/node/path-utils.ts` | 全部路径工具：`resolveUserPath`（`~` 展开，相对路径按给定目录解析）、`resolveSafePath`（防路径穿越）、`isInsidePath`、`samePath` / `realpathOrSelf`、`toPosixPath`。`shared/node/` 放依赖 Node 的共享代码，渲染端不得导入；助理和后端从这里共用，不必互相引用 |
 | `src/assistant/worker/` | 暴露给助理的 `worker_*` 工具与类型 |
 | `src/assistant/diary-query.ts` | 日记检索子代理与 `diary_query` 工具 |
 | `src/assistant/mcp-tools.ts` | 按助理配置懒连接 MCP Server |
+| `src/assistant/search-tool.ts` | `grep` / `glob` / `file_outline` 工具 |
 | `src/assistant/ask-user-tool.ts` / `share-to-user-tool.ts` / `current-time-tool.ts` / `tool-updates.ts` | 其余内置工具与工具调用事件 |
+| `src/assistant/output-limits.ts` | 工具输出的 300 KB 预算（`fs_read`、`grep` / `glob` / `file_outline` 和界面默认摘要共用），超出按行截断，单行超长时连这一行也截断 |
 | `src/backend/assistant/index.ts` | `AssistantManager` / 每助理 runtime：启动、状态广播、通知持久化、唤醒队列、iLink |
 | `src/backend/assistant/worker/` | WorkerManager 与 worker 记录 / 转写存储 |
 | `src/mainview/components/assistant/` | 助理页面：聊天列、详情、右侧面板 |
@@ -88,7 +91,8 @@
 | `current_time` | 当前时间，可指定 IANA 时区 |
 | `diary_query` | 由一个只读子代理检索日记（`list_diaries` / `grep_diaries` / `read_diary`）并回答 |
 | `reminder_create` / `reminder_list` / `reminder_occurrences` / `reminder_update` / `reminder_delete` | 用户提醒 |
-| `fs_list` / `fs_read` / `fs_write` / `fs_edit` / `fs_move` / `fs_delete` / `fs_glob` / `fs_grep` | 文件读写、编辑、移动、删除与搜索 |
+| `fs_list` / `fs_stat` / `fs_read` / `fs_write` / `fs_edit` / `fs_move` / `fs_delete` | 文件列出、查看状态、读写、编辑、移动、删除 |
+| `grep` / `glob` / `file_outline` | 搜索与文件结构预览。参数、描述和返回文本与会话的 search MCP 完全一致（共用 `mcp-search-schema.ts`，其中也放结果文本的格式化函数），实现是 `SearchModule` 的进程内方法 |
 | `ask_user` | 阻塞式提问，直接复用会话的 Ask User 通道（`sessionId = assistantId`） |
 | `share_to_user` | 进程内直接执行的分享工具（不经 socket server / MCP 子进程），只允许分享 workspace 内已存在的文件（`type="project"`），不支持 link / base64 |
 | `mcp_<server>__<tool>` | 用户在助理配置中勾选的 MCP Server |
@@ -99,10 +103,14 @@
 - `fs_read`：单文件最多 4 MB；每次最多 400 行，返回内容按 300 KB 预算保留前面的行，单行超过 1024 字符会截断并标注；二进制拒绝。不带 `line` / `limit` 的整文件读取另有 100 KB 门槛，`force: true` 同时放开 100 KB 与 400 行上限、返回整个文件（与 ACP `ReadFile` 一致，仍受 4 MB 与 300 KB 约束）。
 - `fs_write`：单次最多 256 KB，支持 `overwrite` / `append`，自动建父目录。
 - `fs_edit`：按 `oldText` 精确替换（StrReplace），文件上限 4 MB；`oldText` 必须唯一命中，多命中要先加长上下文或传 `replaceAll: true`，未命中直接报错且不改文件。`fs_write` / `fs_edit` 完成时会给界面发 `diff` 内容块，文件超过 300 KB 时只发文本摘要。
-- `fs_list`：最多 200 项；`fs_glob` 最多 500 条；`fs_grep` 每个文件最多 500 条匹配（ripgrep `-m`），超长匹配行默认按 1024 字节截断，`maxColumns: 0` 关闭截断。
+- `fs_stat`：不读内容，返回是否存在、类型（file / dir / other）、字节数和修改时间（ISO 8601）；路径是符号链接时加 `symlink: true`，路径不存在返回 `exists: false` 而不是报错。
+- `fs_list`：最多 200 项。`glob` 默认 200 条、最多 500 条；`grep` 每个文件默认 100 条匹配（`maxResults` 上限 500，ripgrep `-m`），超长匹配行默认按 1024 字节截断，`maxColumns: 0` 关闭截断，整次输出最多 300KB（与 `fs_read` 的输出预算一致，超出按行截断并提示缩小范围，单行超长时连这一行也截断）；ripgrep 报错（正则或 glob 写错、路径不存在、文件或目录读不了等）不再被当成「无匹配」：错误行（最多 20 行）会附在结果里，没有匹配时写明「ripgrep reported errors and found no matches」；界面里显示的工具结果也受同一预算约束；`file_outline` 返回文件的结构大纲，不含函数体。
 - `fs_move`：目标已存在且未传 `force: true` 时拒绝；跨卷回退为复制后删除。
 - `fs_delete`：只允许 workspace 内路径，拒绝 workspace 根。桌面端进系统废纸篓（`shell.trashItem`），无头服务器回退永久删除。
-- 写入 / 移动 / 删除都会经过 `assertWritablePath`，拒绝 `~/.fello/assistants/**` 与旧版 `~/.fello/assistant/{agent,session,diary}`。
+- 文件访问统一由后端 `FilesystemModule`（`src/backend/filesystem.ts`）实现，助理的 `fs_*` 工具、ACP 客户端的 `fs/read_text_file` / `fs/write_text_file`、API agent 的 `EditFile`（经扩展请求 `_fello/fs/edit_text_file`）共用它。工具层只加面向模型的限制、提示和界面更新。
+- 写入 / 编辑 / 移动 / 删除都由 `FilesystemModule` 内部拒绝 `~/.fello/assistants/**` 与旧版 `~/.fello/assistant/{agent,session,diary}`（`protectedRoots` 构造时必填），所以经 ACP 写文件的 agent 同样受限。终端命令、外部 agent 自带的文件工具和 MCP 子进程不经过它，这是护栏而不是沙箱。`fs_delete` 另有「只能删 workspace 内」的范围限制，留在工具层。
+- ACP `fs/read_text_file` 遵守 `line` / `limit`，单文件上限 4 MB，起始行越过文件末尾时返回空内容（`fs_read` 工具仍会报错）。
+- 界面里的工具结果：`runWithToolUpdates` 的 `summarize` 是可选的，缺省时界面显示模型拿到的结果（文本原样，其他结果为缩进 JSON），超过 300 KB 按行截断，这份内容会随消息持久化。`fs_read` 只显示读取范围（文件通过 `locations` 打开），`fs_write` / `fs_edit` 显示 diff，`ask_user`、`worker_run` 等动作类工具显示一行确认。
 
 助理自身的 ACP 权限请求默认 `deny`；内置工具由 `AssistantAgent` 直接执行，不会弹出工具授权框。MCP 工具是否可用完全由助理配置里的勾选决定。
 
@@ -278,7 +286,7 @@ Worker 是助理驱动的普通 ACP 会话，不是 Fello 的 session 记录，�
 | `assistant-worker-update` | 某个 worker 的实时 ACP 通知 |
 | `open-assistant-requested` | 系统通知点击后打开助理页 |
 
-通知持久化顺序：`backend/assistant/index.ts` 富化 → 写 `chat/messages*.jsonl` → 广播 `session-update`。`tool_call_update` 会先合并进行中的状态，完成时去掉 `rawInput` / `rawOutput` 再落盘。`fs_read` / `fs_write` / `fs_edit` 的 `tool_call` 带 `locations`（绝对路径，读取含起始行），与 ACP 的 `ReadFile` / `WriteFile` / `EditFile` 一致，气泡里显示可点击的文件标记。前端复用 `reduceSessionNotification` / `ChatArea` / 气泡 / 用量条，历史加载与 `isLoading` / `pendingNotifications` 语义也直接复用 `session-lifecycle`。
+通知持久化顺序：`backend/assistant/index.ts` 富化 → 写 `chat/messages*.jsonl` → 广播 `session-update`。`tool_call_update` 会先合并进行中的状态，完成时去掉 `rawInput` / `rawOutput` 再落盘。`fs_read` / `fs_stat` / `fs_write` / `fs_edit` / `fs_move` / `fs_delete` 的 `tool_call` 带 `locations`（绝对路径，读取含起始行，`fs_move` 含源与目标），与 ACP 的 `ReadFile` / `WriteFile` / `EditFile` 一致，气泡里显示可点击的文件标记。前端复用 `reduceSessionNotification` / `ChatArea` / 气泡 / 用量条，历史加载与 `isLoading` / `pendingNotifications` 语义也直接复用 `session-lifecycle`。
 
 ### 页面
 

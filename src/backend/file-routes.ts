@@ -2,7 +2,7 @@ import { storageOps } from "./storage";
 import { serveFile } from "./serve-file";
 import type { ServeFileResult } from "./serve-file";
 import { readGitHeadFile } from "./project/git-utils";
-import { resolveSafePath } from "./utils";
+import { resolveSafePath } from "../shared/node/path-utils";
 
 // ── Route Types ──────────────────────────────────────────────────────
 

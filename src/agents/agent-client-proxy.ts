@@ -22,6 +22,16 @@ import {
   type KillTerminalResponse,
   type ReleaseTerminalResponse,
 } from "@agentclientprotocol/sdk";
+import {
+  FS_EDIT_TEXT_FILE_METHOD,
+  type FsEditTextFileRequest,
+  type FsEditTextFileResponse,
+} from "../shared/filesystem";
+import { normalizeAcpError } from "../shared/acp-error";
+
+function rethrowReadable(error: unknown): never {
+  throw normalizeAcpError(error);
+}
 
 /**
  * A terminal handle that wraps raw ACP terminal requests.
@@ -78,12 +88,25 @@ export class AgentClientProxy {
     return this.ctx.request(methods.client.session.requestPermission, params);
   }
 
+  // The SDK reports a throwing client handler as "Internal error" and moves the real text to
+  // `error.data.details`. The model needs that text (protected path, binary file, too large),
+  // so the file requests unwrap it.
   async readTextFile(params: ReadTextFileRequest): Promise<ReadTextFileResponse> {
-    return this.ctx.request(methods.client.fs.readTextFile, params);
+    return this.ctx.request(methods.client.fs.readTextFile, params).catch(rethrowReadable);
   }
 
   async writeTextFile(params: WriteTextFileRequest): Promise<WriteTextFileResponse> {
-    return this.ctx.request(methods.client.fs.writeTextFile, params);
+    return this.ctx.request(methods.client.fs.writeTextFile, params).catch(rethrowReadable);
+  }
+
+  /**
+   * Fello extension: the client reads, matches and writes the file in one request, with the
+   * same matching rules as the assistant's fs_edit (see FS_EDIT_TEXT_FILE_METHOD).
+   */
+  async editTextFile(params: FsEditTextFileRequest): Promise<FsEditTextFileResponse> {
+    return this.ctx
+      .request<FsEditTextFileResponse, FsEditTextFileRequest>(FS_EDIT_TEXT_FILE_METHOD, params)
+      .catch(rethrowReadable);
   }
 
   async createTerminal(params: CreateTerminalRequest): Promise<TerminalHandle> {

@@ -71,12 +71,14 @@
 - **`src/backend/backend.ts`**：IPC 总入口，创建 BackendContext 与事件总线，按层级实例化各工厂模块，组装统一的 `backendHandlers` 对象并返回 `{ backendHandlers, closeBackend }`
 - **`src/backend/types.ts`**：共享类型定义（`BackendContext`、`SendEventFn`、`EventListener`、`BackendRequestContext`）
 - **`src/backend/session/index.ts`**：会话生命周期管理（new/load/sendPrompt/cancel/delete）、Socket Server 生命周期
-- **`src/backend/session/mcp-config.ts`**：会话 MCP Server 配置构建（按 features 注入内置 MCP：skills/search/memory/image-generation/ask-user/share-to-user + 始终加载 toolbox）
+- **`src/backend/session/mcp-config.ts`**：会话 MCP Server 配置构建（接收 `FeatureModules`，按 features 注入内置 MCP：skills/search/memory/image-generation/ask-user/share-to-user + 始终加载 toolbox）
 - **`src/backend/session/notifications.ts`**：通知合并、广播、iLink 转发与 tool_call 状态追踪
 - **`src/backend/assistant/index.ts`**：个人助理管理器（`AssistantManager` + 每助理 runtime），负责启动 / 重启 / 删除、状态广播、通知持久化、提醒与 Worker 唤醒队列、iLink 转发
 - **`src/backend/assistant/worker/manager.ts`**：Worker 管理器（ACP 子会话、轮次、权限请求、只读转写、崩溃后 `interrupted` 标记）
 - **`src/backend/bridge-connect.ts`**：Agent Bridge 连接管理（`ensureBridge`/`rekeyBridge`/`killBridge`/`killBridgesByAgent`/`clearAll`/`setBroadcast`），会话级 Bridge 生命周期、连接状态广播、权限路由
 - **`src/backend/ask-user.ts`**：askUser 通用请求/响应机制、超时管理、Socket 路由注册
+- **`src/backend/filesystem.ts`**：`FilesystemModule`，文件读写编辑移动删除的唯一实现，并负责助理运行时目录的写保护（`protectedRoots` 构造时必填）。助理的 `fs_*` 工具、ACP 客户端的 `fs/read_text_file` / `fs/write_text_file`、API agent 的 `EditFile`（扩展请求 `_fello/fs/edit_text_file`）和 WorkerManager 的 cwd 检查都用它
+- **`src/backend/feature-modules.ts`**：`FeatureModules`，与 `Feature` 标志一一对应的内置模块实例（skills / askUser / shareToUser / search / memory / imageGeneration，另有始终加载的 toolbox），供会话与助理（含 worker）组装 MCP Server 与 Socket 路由
 - **`src/backend/share-to-user.ts`**：shareToUser 文件分享机制、iLink 媒体队列
 - **`src/backend/terminal.ts`**：PTY 终端管理（创建/销毁/resize/输入输出）
 - **`src/backend/ilink/index.ts`**：iLink 微信集成（连接管理、状态、命令路由、消息转发），通过 `setHandlers` 延迟绑定解决与 session 的循环依赖
@@ -84,7 +86,7 @@
 - **`src/backend/project/filesystem.ts`**：文件系统操作（搜索/读写/目录遍历/文件信息）
 - **`src/backend/project/git.ts`**：Git 状态查询与 HEAD 文件读取
 - **`src/backend/inference.ts`**：无头一次性推理原语（spawn 临时 Agent session → prompt → 收集结果 → 销毁），供 automation 使用
-- **`src/backend/search/index.ts`**：搜索模块入口（ripgrep + file-outline），Socket 路由注册（`search/search`、`search/rg`、`search/file_outline`）与 MCP Server 构建
+- **`src/backend/search/index.ts`**：搜索模块入口（ripgrep + file-outline），Socket 路由注册（`search/grep`、`search/glob`、`search/file_outline`）与 MCP Server 构建；同时提供进程内的 `grep` / `glob` / `fileOutline`，供助理的搜索工具直接调用
 - **`src/backend/search/ripgrep.ts`**：基于 ripgrep worker 子进程的代码搜索
 - **`src/backend/search/file-outline.ts`**：基于 tree-sitter WASM 的文件大纲提取
 - **`src/backend/serve-file.ts`**：安全文件服务（路径穿越防护、MIME 检测、index.html fallback、单段 `Range` 解析 → 206 分片流式返回 / 416；音视频拖动进度条与大文件播放依赖它）
@@ -116,9 +118,12 @@
 - **`src/backend/file-routes.ts`**：统一文件 URL 路由解析与执行（`parseFileRoute`/`serveRoute`），支持项目文件、会话共享文件、自动化任务文件三种路由类型，同时服务于 Electron 自定义协议（`fello://web/`）和 WebUI HTTP 请求；请求的 `Range` 头透传给 `serveFile`，媒体分片由两个入口各自流式回传
 - **`src/backend/socket-server.ts`**：Unix Domain Socket HTTP 服务器 + `generateSocketPath()` 路径生成，用于 MCP 子进程与主进程间的 IPC（每个 session 独立实例）。详见 [`docs/socket-server.md`](./socket-server.md)
 - **`src/shared/schema.ts`**：主进程与渲染进程请求/事件的统一契约
+- **`src/shared/filesystem.ts`**：`FilesystemModule` 的接口、选项与结果类型，以及 EditFile 的 ACP 扩展请求（`_fello/fs/edit_text_file`）
+- **`src/shared/acp-error.ts`**：`normalizeAcpError`，还原 SDK 包装成 "Internal error" 的真实错误文本
+- **`src/shared/node/path-utils.ts`**：依赖 Node 的共享路径工具（`resolveUserPath`、`isInsidePath`、`resolveSafePath`、`samePath`、`realpathOrSelf`、`toPosixPath`）。`shared/node/` 只放依赖 Node 的代码，渲染端不得导入
 - **`src/shared/zod/mcp-ask-user-schema.ts`**：Shared Zod schema，用于校验 MCP ask-user 请求与响应的数据结构
 - **`src/shared/zod/mcp-skills-schema.ts`**：Shared Zod schema，用于校验 Skills MCP 工具的请求与响应数据结构
-- **`src/shared/zod/mcp-search-schema.ts`**：Search MCP 工具请求与响应数据结构
+- **`src/shared/zod/mcp-search-schema.ts`**：Search MCP 工具请求与响应数据结构、工具描述，以及 grep / glob 结果文本的格式化函数（Search MCP 与助理的搜索工具共用）
 - **`src/shared/zod/mcp-share-to-user-schema.ts`**：Share-to-User MCP 工具请求与响应数据结构
 - **`src/shared/zod/mcp-memory-schema.ts`**：Memory MCP 工具请求与响应数据结构
 - **`src/shared/zod/mcp-memo-schema.ts`**：Memo MCP 工具请求与响应数据结构
@@ -153,7 +158,7 @@
 - **`assistant-agent.ts`**：实现 ACP Agent 接口，使用 AI SDK `streamText` 驱动来源 API Agent；管理模型 / 思考等级、系统提示词、工具集与 Dream 调度
 - **`storage.ts` / `config.ts`**：每助理的 `config.json`、`session/`、`chat/`、`memory/` 持久化与配置管理
 - **`dream.ts`**：结构化输出日记与长期记忆，随后清空模型可见历史
-- **`fs/`、`reminders/`、`worker/`、`diary-query.ts`**：文件工具、提醒服务、Worker 工具与日记检索子代理
+- **`filesystem-tool.ts`、`search-tool.ts`、`reminders/`、`worker/`、`diary-query.ts`**：文件工具、搜索工具、提醒服务、Worker 工具与日记检索子代理。文件访问与写保护由后端 `FilesystemModule` 统一实现
 - **`mcp-tools.ts`**：按助理配置懒连接 MCP Server
 
 完整机制见 [`docs/assistant.md`](./assistant.md)。
@@ -193,7 +198,7 @@ Agent 启动时可以挂载多个 MCP Server，作为独立子进程运行（`EL
 
 - **`src/scripts/mcp-skills/server.ts`**：Skills MCP server，提供 `list_skills` 和 `activate_skill` 工具。通过 Unix Domain Socket 回调主进程的 `SocketServer`（路由 `/skills/catalog`、`/skills/detail`）。Skills 本身是会话级 feature flag，可以通过 `features` 参数开关
 - **`src/scripts/mcp-ask-user/server.ts`**：Ask User MCP server，提供 `ask_user` 工具。通过 Unix Domain Socket 回调主进程的 `SocketServer`（路由 `/ask-user/ask`），将 Agent 的询问请求转发到 `askUser()` 函数
-- **`src/scripts/mcp-search/server.ts`**：Search MCP server，提供 `search`、`rg` 和 `file_outline` 工具。通过 Unix Domain Socket 回调主进程的 `SocketServer`（路由 `/search/search`、`/search/rg`、`/search/file_outline`）
+- **`src/scripts/mcp-search/server.ts`**：Search MCP server，提供 `grep`、`glob` 和 `file_outline` 工具。通过 Unix Domain Socket 回调主进程的 `SocketServer`（路由 `/search/grep`、`/search/glob`、`/search/file_outline`）
 - **`src/scripts/mcp-share-to-user/server.ts`**：Share-to-User MCP server，提供 `share_to_user` 工具。通过 Unix Domain Socket 回调主进程的 `SocketServer`（路由 `/share-to-user/share`），将 Agent 的文件分享请求转发到 `shareToUser()` 函数
 - **`src/scripts/mcp-memory/server.ts`**：Memory MCP server，提供 `memory_query` 和 `memory_store` 工具。通过 Unix Domain Socket 回调主进程的 `SocketServer`（路由 `/memory/query`、`/memory/store`），用于项目级持久记忆的语义检索与存储
 - **`src/scripts/mcp-memo/server.ts`**：Memo MCP server，提供 `memo_get_current`、`memo_touch`、`memo_add`、`memo_delete`、`memo_set_weight` 工具。通过 Unix Domain Socket 回调主进程的 `SocketServer`（路由 `/memo/read`、`/memo/touch`、`/memo/add`、`/memo/delete`、`/memo/set-weight`），用于项目记忆条目的事务性管理
@@ -420,8 +425,8 @@ Agent 调用 list_skills / activate_skill MCP tool
 #### Search
 
 ```
-Agent 调用 search / rg / file_outline MCP tool
-  → MCP search server: HTTP POST over Unix Socket（/search/search、/search/rg、/search/file_outline）
+Agent 调用 grep / glob / file_outline MCP tool
+  → MCP search server: HTTP POST over Unix Socket（/search/grep、/search/glob、/search/file_outline）
   → Main SocketServer: 查询 ripgrep worker 或 file-outline worker
   → 返回结果给 MCP server
   → Agent: 收到 tool call 结果

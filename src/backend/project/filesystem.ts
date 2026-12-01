@@ -13,7 +13,7 @@ import {
 import * as mimeTypes from "mime-types";
 import { dirname, join, relative, extname, basename } from "path";
 import type { BackendContext } from "../types";
-import { resolveSafePath, toPosixPath } from "../utils";
+import { resolveSafePath, toPosixPath } from "../../shared/node/path-utils";
 import { recordSelfWrite } from "../self-write";
 import * as git from "./git-utils";
 

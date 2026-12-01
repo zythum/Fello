@@ -1,12 +1,17 @@
 import { appendFileSync } from "fs";
 import type { ReminderService } from "../../assistant/reminders/service";
 import type { AskUserFn } from "../../assistant/ask-user-tool";
-import type { FileSystemTools } from "../../assistant/fs/tools";
+import type { SearchFns } from "../../assistant/search-tool";
+import { normalizeAcpError } from "../../shared/acp-error";
+import type { ShareToUserFn } from "../../assistant/share-to-user-tool";
+import {
+  FS_EDIT_TEXT_FILE_METHOD,
+  fsEditTextFileRequestSchema,
+  type FilesystemModule,
+} from "../../shared/filesystem";
 import type { AssistantStorage } from "../../assistant/storage";
 import type { WorkerService } from "../../assistant/worker/types";
-import type { ShareToUserFn } from "../../assistant/share-to-user-tool";
 import type { McpServer } from "@agentclientprotocol/sdk/unstable";
-import { writeFile, readFile } from "fs/promises";
 import {
   ndJsonStream,
   client,
@@ -95,37 +100,6 @@ export interface PromptResult extends PromptResponse {
 }
 
 /**
- * Flatten an ACP request error into an Error whose message is the agent's own
- * failure text.
- *
- * ACP agents that throw inside a handler are serialized by the SDK as
- * JSON-RPC `-32603 "Internal error"`, with the thrown `Error.message` moved to
- * `error.data.details` (see the SDK's errorToResult). Keeping only `.message`
- * turns every agent-side failure into "Internal error", so both the UI toast
- * and the iLink reply lose the actual cause.
- */
-export function normalizeAcpError(error: unknown): Error {
-  if (!(error instanceof Error)) {
-    return new Error(error === undefined ? "Request failed" : String(error));
-  }
-
-  const data = (error as { data?: unknown }).data;
-  // { details } is the common shape (the thrown message isn't JSON); the SDK
-  // parses JSON-looking messages instead, in which case data itself is the
-  // value and the original text would be lost.
-  const details =
-    typeof data === "string"
-      ? data
-      : data && typeof data === "object"
-        ? (data as Record<string, unknown>).details
-        : undefined;
-  if (typeof details === "string" && details.trim() && details.trim() !== error.message) {
-    return new Error(details.trim(), { cause: error });
-  }
-  return error;
-}
-
-/**
  * Declares an agent-specific ext notification for ACPBridge to register on
  * the ACP client. The `parse` function is called by the SDK before the
  * handler runs, providing a hook for type validation/narrowing.
@@ -149,7 +123,7 @@ export type AssistantAgentInfo = {
   worker: WorkerService;
   askUser: AskUserFn;
   shareToUser: ShareToUserFn;
-  filesystem: FileSystemTools;
+  search: SearchFns;
   onDreamStatus?: (status: { dreaming: boolean; error?: string }) => void;
 };
 
@@ -158,6 +132,8 @@ export type ACPBridgeAgentInfo = AgentInfo | AssistantAgentInfo;
 export interface ACPBridgeOptions {
   agentInfo: ACPBridgeAgentInfo;
   cwd: string;
+  /** Serves the agent's file requests (read, write, edit) and enforces the write protection. */
+  filesystem: FilesystemModule;
   onSessionConnect: SessionConnectCallback;
   onSessionUpdate: SessionUpdateCallback;
   onExtNotification: SessionExtNotificationCallback;
@@ -384,7 +360,8 @@ export class ACPBridge {
             worker: this.options.agentInfo.worker,
             askUser: this.options.agentInfo.askUser,
             shareToUser: this.options.agentInfo.shareToUser,
-            filesystem: this.options.agentInfo.filesystem,
+            filesystem: this.options.filesystem,
+            search: this.options.agentInfo.search,
             onDreamStatus: this.options.agentInfo.onDreamStatus,
           })
         : this.options.agentInfo.type === "stdio"
@@ -446,6 +423,7 @@ export class ACPBridge {
     const applyConfigOptions = this.applyConfigOptions.bind(this);
     const terminalManager = this.terminalManager;
     const sessionsCwdMap = this._sessionsCwdMap;
+    const filesystem = this.options.filesystem;
 
     let clientApp = client({ name: "Fello" })
       .onRequest(methods.client.session.requestPermission, (ctx) => {
@@ -459,13 +437,27 @@ export class ACPBridge {
         onUpdate(params);
       })
       .onRequest(methods.client.fs.writeTextFile, async (ctx) => {
-        await writeFile(ctx.params.path, ctx.params.content, "utf8");
+        await filesystem.writeText({ path: ctx.params.path, content: ctx.params.content });
         return {};
       })
       .onRequest(methods.client.fs.readTextFile, async (ctx) => {
-        const content = await readFile(ctx.params.path, "utf8");
+        const { path, line, limit } = ctx.params;
+        const { content } = await filesystem.readText({
+          path,
+          line: line ?? undefined,
+          limit: limit ?? undefined,
+        });
         return { content };
       })
+      // Fello extension, sent only by the in-process API agent (ACP has no edit method).
+      .onRequest(FS_EDIT_TEXT_FILE_METHOD, fsEditTextFileRequestSchema, (ctx) =>
+        filesystem.editText({
+          path: ctx.params.path,
+          oldText: ctx.params.oldText,
+          newText: ctx.params.newText,
+          replaceAll: ctx.params.replaceAll,
+        }),
+      )
       .onRequest(methods.client.terminal.create, (ctx) => {
         const params = ctx.params;
         const id = terminalManager.create(

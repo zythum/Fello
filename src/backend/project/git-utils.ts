@@ -1,7 +1,7 @@
 import { execFile, spawn } from "child_process";
 import { dirname, relative } from "path";
 import { promisify } from "util";
-import { toPosixPath } from "../utils";
+import { toPosixPath } from "../../shared/node/path-utils";
 
 const execFileAsync = promisify(execFile);
 

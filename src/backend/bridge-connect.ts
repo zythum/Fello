@@ -9,6 +9,7 @@ import { adapters, extNotificationSpecs, agentEnv } from "./acp-adapters/adapter
 import { resolveAgentInfo } from "./agent/resolve-agent-info";
 import type { BackendContext } from "./types";
 import type { AskUserModule } from "./ask-user";
+import type { FilesystemModule } from "../shared/filesystem";
 import { normalizeSessionTitle } from "../shared/session-title";
 import { t } from "./i18n";
 
@@ -33,7 +34,7 @@ export interface BridgeConnectModule {
 
 export function createBridgeConnectModule(
   ctx: BackendContext,
-  deps: { askUser: AskUserModule },
+  deps: { askUser: AskUserModule; filesystem: FilesystemModule },
 ): BridgeConnectModule {
   const { sendEvent, storage } = ctx;
   const bridges = new Map<string, Promise<ACPBridge>>();
@@ -191,6 +192,7 @@ export function createBridgeConnectModule(
     const bridge = new ACPBridge(agentId, {
       agentInfo,
       cwd,
+      filesystem: deps.filesystem,
       extNotificationSpecs,
       agentEnv,
       onSessionConnect: (connection) => {

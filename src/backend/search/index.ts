@@ -21,6 +21,10 @@ export { grep, glob, fileOutline };
 // ── Types ────────────────────────────────────────────────────────────
 
 export interface SearchModule {
+  /** In-process search for callers that do not go through the MCP server (the assistant). */
+  grep: typeof grep;
+  glob: typeof glob;
+  fileOutline: typeof fileOutline;
   registerSearchRoute: (server: SocketServer, projectDir: string) => void;
   buildSearchMcpServer: (options: { projectDir: string; socketPath: string }) => {
     name: string;
@@ -33,7 +37,7 @@ export interface SearchModule {
 // ── Factory ──────────────────────────────────────────────────────────
 
 export function createSearchModule(_ctx: BackendContext): SearchModule {
-  return { registerSearchRoute, buildSearchMcpServer };
+  return { grep, glob, fileOutline, registerSearchRoute, buildSearchMcpServer };
 }
 
 // ── Implementation ───────────────────────────────────────────────────

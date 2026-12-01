@@ -5,7 +5,7 @@ import { randomUUID } from "crypto";
 import { fileURLToPath } from "url";
 import type { SkillInfo } from "../shared/schema";
 import { FELLO_DIR, TEMP_DIR } from "./storage";
-import { toPosixPath } from "./utils";
+import { toPosixPath } from "../shared/node/path-utils";
 import type { BackendContext } from "./types";
 
 export const SKILL_FILENAME = "SKILL.md";

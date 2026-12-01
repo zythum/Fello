@@ -162,8 +162,6 @@ export function createWorkerTools({
             rawInput: input,
           },
           () => worker.status(input),
-          (result) =>
-            `${result.name || result.id}: ${result.status}${result.currentTurnId ? ` (turn ${result.currentTurnId})` : ""}`,
         ),
     }),
 
@@ -176,7 +174,6 @@ export function createWorkerTools({
           sendUpdate,
           { toolCallId, title: "List workers", kind: "read", rawInput: {} },
           async () => ({ workers: await worker.list() }),
-          (result) => `${result.workers.length} worker(s)`,
         ),
     }),
 
@@ -219,10 +216,6 @@ export function createWorkerTools({
             rawInput: input,
           },
           () => worker.read(input),
-          (result) =>
-            result.turn
-              ? `${result.turn.entries.length} entr${result.turn.entries.length === 1 ? "y" : "ies"} from turn ${result.turn.id}`
-              : "No turns yet",
         ),
     }),
 

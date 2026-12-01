@@ -10,7 +10,7 @@
 |---|---|---|
 | `mcp-ask-user` | `ask_user` | `ask-user/ask` |
 | `mcp-skills` | `list_skills`、`activate_skill` | `skills/catalog`、`skills/detail` |
-| `mcp-search` | `search`、`rg`、`file_outline` | `search/search`、`search/rg`、`search/file_outline` |
+| `mcp-search` | `grep`、`glob`、`file_outline` | `search/grep`、`search/glob`、`search/file_outline` |
 | `mcp-share-to-user` | `share_to_user` | `share-to-user/share` |
 | `mcp-memory` | `memory_query`、`memory_store` | `memory/query`、`memory/store` |
 | `mcp-image-generation` | `image_generation` | `image-generation/generate` |
@@ -121,8 +121,8 @@ stopSessionSocketServer(sessionId)                              → 停止并清
 | `ask-user/ask` | Agent 向用户提问 | `ask_user` |
 | `skills/catalog` | 获取 Skills 目录列表 | `skills` |
 | `skills/detail` | 获取指定 Skill 的详细信息 | `skills` |
-| `search/search` | 代码搜索（ripgrep） | `search` |
-| `search/rg` | 原始 ripgrep 搜索 | `search` |
+| `search/grep` | 内容搜索（ripgrep） | `search` |
+| `search/glob` | 按 glob 查找文件 | `search` |
 | `search/file_outline` | 文件大纲（tree-sitter） | `search` |
 | `share-to-user/share` | 文件分享给用户 | `share_to_user` |
 | `memory/query` | 项目记忆语义检索 | `memory` |

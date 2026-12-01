@@ -31,7 +31,8 @@ import {
 import { startSocketServer, generateSocketPath, type SocketServer } from "../socket-server";
 import { writeActiveSessionId } from "../ilink/ilink-bridge";
 import { t } from "../i18n";
-import { buildMcpServersConfig, type McpConfigDeps } from "./mcp-config";
+import { buildMcpServersConfig } from "./mcp-config";
+import type { FeatureModules } from "../feature-modules";
 import {
   createNotificationHandler,
   flushIlinkMedia,
@@ -128,7 +129,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     assistant,
   } = deps;
 
-  const mcpDeps: McpConfigDeps = {
+  const featureModules: FeatureModules = {
     skills,
     askUser,
     shareToUser,
@@ -214,7 +215,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
       sessionMcpIds,
       { project, socketPath, features: effectiveFeatures },
       ctx,
-      mcpDeps,
+      featureModules,
     );
 
     const {
@@ -326,7 +327,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
       session.mcpServers,
       { project, socketPath, features: session.features },
       ctx,
-      mcpDeps,
+      featureModules,
     );
 
     notif.addRestoring(session.id);
@@ -651,7 +652,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
         session.mcpServers,
         { project, socketPath, features: session.features },
         ctx,
-        mcpDeps,
+        featureModules,
       );
       // Suppress replayed history notifications during lazy load —
       // without this, the agent's replayed messages get stored and

@@ -39,7 +39,8 @@ Fello 为 API Agent 内置了一套文件系统和执行工具，定义在 `src/
 ### 行为说明
 
 - **大小限制**：完整读取（未指定 `line`/`limit`）时，文件内容超过 100KB 会拒绝读取，错误提示建议先使用 Search MCP 的 `file_outline` 获取结构，再通过 `line`/`limit` 分段读取，或设置 `force=true`
-- **部分读取**：指定 `line`/`limit` 时不受大小限制，因为只读取文件的部分内容
+- **部分读取**：指定 `line`/`limit` 时只返回对应行，不受 100KB 门槛限制。实际读取由客户端 `FilesystemModule` 完成，遵守 `line`/`limit`
+- **硬上限**：任何读取都拒绝超过 4MB 的文件；起始行超过文件末尾时，客户端返回空内容，`ReadFile` 向模型回复 `(no lines in the requested range)`
 - **编码**：默认 UTF-8
 
 ---
@@ -60,6 +61,7 @@ Fello 为 API Agent 内置了一套文件系统和执行工具，定义在 `src/
 
 - 写入操作需要权限确认（`permissionMode` 为 `ask` 时）
 - 会覆盖已有文件
+- 拒绝写入助理运行时目录（`~/.fello/assistants/**` 及旧版 `~/.fello/assistant/{agent,session,diary}`），路径写法（`..`、相对路径、大小写）不影响判断；错误原因会回传给模型
 
 ---
 
@@ -83,6 +85,8 @@ Fello 为 API Agent 内置了一套文件系统和执行工具，定义在 `src/
 - 建议 `oldText` 带上前后唯一的上下文代码来确保匹配唯一
 - 匹配到多个位置时，如果没设 `replaceAll=true` 会报错
 - 编辑操作需要权限确认
+- 通过一次扩展请求 `_fello/fs/edit_text_file` 交给客户端完成读取、匹配、写回，匹配规则与助理的 `fs_edit` 一致；替换文本里的 `$&` 等按字面处理。响应里带编辑前后的全文，用于界面 diff
+- 同样受 4MB 上限和助理运行时目录写保护约束
 
 ---
 
@@ -106,7 +110,7 @@ Fello 为 API Agent 内置了一套文件系统和执行工具，定义在 `src/
 - 存在命令执行权限检查（`permissionMode`）
 - 超时可选：仅在指定 `timeoutSeconds` 时才启用超时自动终止，未指定则等待进程退出
 - 输出截断（`truncated` 字段标识）
-- 优先使用可用的 Search MCP 工具（`search`、`rg`、`file_outline`）替代 Shell 进行文件检索和结构分析
+- 优先使用可用的 Search MCP 工具（`grep`、`glob`、`file_outline`）替代 Shell 进行文件检索和结构分析
 
 ---
 

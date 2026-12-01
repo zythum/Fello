@@ -36,9 +36,11 @@ fello/
 │   │   ├── diary-query.ts           # 日记检索子代理与 diary_query 工具
 │   │   ├── current-time-tool.ts     # current_time 工具
 │   │   ├── ask-user-tool.ts         # ask_user 工具
+│   │   ├── search-tool.ts           # grep / glob / file_outline 工具
 │   │   ├── mcp-tools.ts             # 按助理配置懒连接 MCP
 │   │   ├── tool-updates.ts          # 工具调用状态回传
-│   │   ├── fs/                      # fs_* 工具与路径保护
+│   │   ├── output-limits.ts         # 工具输出的 300KB 预算与按行/按字节截断
+│   │   ├── filesystem-tool.ts       # fs_* 工具
 │   │   ├── reminders/               # 提醒存储、定时器与工具
 │   │   └── worker/                  # worker_* 工具与类型
 │   │
@@ -63,6 +65,8 @@ fello/
 │   │   │   ├── index.ts              # 项目 CRUD + 组合 filesystem/git
 │   │   │   ├── filesystem.ts         # 文件系统操作（搜索/读写/目录遍历）
 │   │   │   └── git.ts                # Git 状态查询与 HEAD 文件读取
+│   │   ├── filesystem.ts             # FilesystemModule：文件访问的唯一实现与助理运行时目录的写保护，供助理 fs_*、ACP 读写、EditFile 共用
+│   │   ├── feature-modules.ts        # FeatureModules：与 Feature 标志一一对应的内置模块实例
 │   │   ├── search/                   # 搜索模块
 │   │   │   ├── index.ts              # 搜索入口 + Socket 路由注册
 │   │   │   ├── ripgrep.ts            # 基于 ripgrep worker 的代码搜索
@@ -89,7 +93,7 @@ fello/
 │   │   │   ├── settings.ts           # 全局设置读写（agents/mcpServers/theme/i18n/ilink/snippets）
 │   │   │   └── project-session.ts    # 项目与会话元数据 CRUD + 内存缓存
 │   │   ├── file-routes.ts            # 统一文件 URL 路由（project/share/automation 三种类型）
-│   │   ├── utils.ts                  # 后端工具函数（toPosixPath、resolveSafePath、samePath 等）
+│   │   ├── utils.ts                  # 后端工具函数（extractErrorMessage）
 │   │   ├── watcher.ts                # 文件系统监控（@parcel/watcher 封装）
 │   │   ├── webui.ts                  # WebUI WebSocket 与 HTTP 服务端实现
 │   │   ├── skills.ts                 # Skills 目录扫描、skills.sh 市场集成、路由注册
@@ -132,7 +136,7 @@ fello/
 │   │   ├── mcp-ask-user/
 │   │   │   └── server.ts             # Ask User MCP server
 │   │   ├── mcp-search/
-│   │   │   └── server.ts             # Search MCP server（search/rg/file_outline）
+│   │   │   └── server.ts             # Search MCP server（grep/glob/file_outline）
 │   │   ├── mcp-share-to-user/
 │   │   │   └── server.ts             # Share-to-User MCP server
 │   │   ├── mcp-memory/
@@ -152,6 +156,9 @@ fello/
 │   │   ├── schema.ts                 # 主渲染通信协议（请求/事件类型）与持久化接口定义
 │   │   ├── constants.ts              # 共享常量（Feature 列表、i18n key 映射等）
 │   │   ├── assistant.ts              # 助理 workspace 的虚拟 project id
+│   │   ├── filesystem.ts             # FilesystemModule 接口、选项与结果类型，EditFile 扩展请求（_fello/fs/edit_text_file）
+│   │   ├── acp-error.ts              # normalizeAcpError：还原 SDK 包装后的错误文本
+│   │   ├── node/                     # 依赖 Node 模块的共享代码（渲染端不得导入）：path-utils.ts（resolveUserPath、toPosixPath、isInsidePath、samePath、realpathOrSelf、resolveSafePath）
 │   │   ├── reminder.ts               # 提醒触发时间与 cron 工具
 │   │   ├── model-id.ts               # modelIdTemplate 的 {field} 占位符替换
 │   │   ├── session-title.ts          # 会话标题规范化 + resolveSessionTitle（用户标题优先）
@@ -436,7 +443,8 @@ fello/
   - `terminal.ts` — PTY 终端创建/销毁/resize
   - `ilink/index.ts` — iLink 微信连接、状态、命令路由与消息转发
   - `project/` — 项目 CRUD + 文件搜索/读写 + Git 状态
-  - `search/` — ripgrep 搜索 + file-outline
+  - `search/` — ripgrep 搜索 + file-outline，并提供进程内的 grep / glob / fileOutline
+  - `filesystem.ts` — FilesystemModule：文件读写编辑移动删除的统一实现与写保护
   - `speech/` — 语音（识别 + 合成）：`asr-manager.ts` 实时识别会话、`tts-manager.ts` 无状态合成转发，两个方向分别用 `asr-config.ts` / `tts-config.ts` 做 Provider 配置映射（共用 `util.ts` 的凭证与报错工具）；音频文件转写在 `transcribe.ts`，音频解码走系统 `ffmpeg`（`ffmpeg.ts`）
   - `inference.ts` — 无头推理原语（供 automation 使用）
   - `automation/` — 定时任务调度与执行

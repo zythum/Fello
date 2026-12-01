@@ -18,9 +18,11 @@ import type {
   SessionNotificationFelloExt,
 } from "../../../shared/schema";
 import { HISTORY_PAGE_SIZE, WORKER_FEATURES } from "../../../shared/constants";
-import { assertWritablePath, resolveAssistantPath } from "../../../assistant/fs/path";
+import { resolveUserPath } from "../../../shared/node/path-utils";
 import { generateSocketPath, startSocketServer, type SocketServer } from "../../socket-server";
-import { buildMcpServersConfig, type McpConfigDeps } from "../../session/mcp-config";
+import { buildMcpServersConfig } from "../../session/mcp-config";
+import type { FeatureModules } from "../../feature-modules";
+import type { FilesystemModule } from "../../../shared/filesystem";
 import {
   buildConversationTurns,
   truncateConversationTurn,
@@ -105,19 +107,16 @@ type SegmentCacheEntry = {
 
 export type WorkerManagerOptions = {
   ctx: BackendContext;
-  /** Feature MCP builders shared with the session layer. */
-  mcpDeps: McpConfigDeps;
+  /** Feature modules shared with the session layer and the assistant. */
+  featureModules: FeatureModules;
   /** Pseudo session id of the owning assistant (used by ask_user / share routes). */
   assistantSessionId: string;
   /** Directory holding all worker records for this assistant. */
   workersDir: string;
   /** Default root for relative workspaces, i.e. the assistant's own workspace. */
   workspaceRoot: string;
-  /**
-   * Assistant runtime directories a worker must not write to. Comes from the host
-   * (`assistantProtectedRoots(FELLO_DIR)`), same value the fs tools use.
-   */
-  protectedWriteRoots: readonly string[];
+  /** Serves the workers' ACP file requests and guards their working directory. */
+  filesystem: FilesystemModule;
   /** Queues a message for the assistant's next turn. */
   notify: (text: string) => void;
   /** Called after any worker state or connection change, for the UI panel. */
@@ -255,8 +254,8 @@ export class WorkerManager implements WorkerService {
       );
     }
 
-    const cwd = resolveAssistantPath(input.workspace, this.options.workspaceRoot);
-    assertWritablePath(cwd, this.options.protectedWriteRoots);
+    const cwd = resolveUserPath(input.workspace, this.options.workspaceRoot);
+    this.options.filesystem.assertWritable(cwd);
     await mkdir(cwd, { recursive: true });
 
     const now = Date.now();
@@ -731,6 +730,7 @@ export class WorkerManager implements WorkerService {
         cwd: handle.record.cwd,
         extNotificationSpecs,
         agentEnv,
+        filesystem: this.options.filesystem,
         onSessionConnect: () => {},
         onSessionUpdate: (notification) => {
           this.handleNotification(handle, notification);
@@ -805,7 +805,7 @@ export class WorkerManager implements WorkerService {
       record.mcpServers ?? [],
       { project, socketPath: socketServer.socketPath, features },
       this.options.ctx,
-      this.options.mcpDeps,
+      this.options.featureModules,
     );
   }
 
@@ -818,20 +818,24 @@ export class WorkerManager implements WorkerService {
     const server = await startSocketServer(socketPath);
     try {
       const shareDir = join(handle.record.cwd, "share");
-      this.options.mcpDeps.toolbox.registerToolboxRoute(server, handle.record.cwd);
+      this.options.featureModules.toolbox.registerToolboxRoute(server, handle.record.cwd);
       if (features.includes("skills")) {
-        this.options.mcpDeps.skills.registerSkillsRoute(server, handle.record.cwd);
+        this.options.featureModules.skills.registerSkillsRoute(server, handle.record.cwd);
       }
       if (features.includes("search")) {
-        this.options.mcpDeps.search.registerSearchRoute(server, handle.record.cwd);
+        this.options.featureModules.search.registerSearchRoute(server, handle.record.cwd);
       }
       if (features.includes("ask_user")) {
-        this.options.mcpDeps.askUser.registerAskUserRoute(server, this.options.assistantSessionId, {
-          titlePrefix: `[${handle.record.name}] `,
-        });
+        this.options.featureModules.askUser.registerAskUserRoute(
+          server,
+          this.options.assistantSessionId,
+          {
+            titlePrefix: `[${handle.record.name}] `,
+          },
+        );
       }
       if (features.includes("share_to_user")) {
-        this.options.mcpDeps.shareToUser.registerShareToUserRoute(
+        this.options.featureModules.shareToUser.registerShareToUserRoute(
           server,
           this.options.assistantSessionId,
           {
@@ -841,7 +845,7 @@ export class WorkerManager implements WorkerService {
         );
       }
       if (features.includes("image_generation")) {
-        this.options.mcpDeps.imageGeneration.registerImageGenerationRoute(
+        this.options.featureModules.imageGeneration.registerImageGenerationRoute(
           server,
           this.options.assistantSessionId,
           { shareDir },

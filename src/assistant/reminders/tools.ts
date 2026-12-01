@@ -154,12 +154,6 @@ export function createReminderTools({
               .map(toToolResult);
             return { reminders };
           },
-          (result) => {
-            const filter = input.status ?? "upcoming";
-            if (result.reminders.length === 0) return `No ${filter} reminders found.`;
-            const texts = result.reminders.map((reminder) => reminder.text).join("; ");
-            return `Found ${result.reminders.length} ${filter} reminder(s): ${texts}`;
-          },
         ),
     }),
 
@@ -233,8 +227,6 @@ export function createReminderTools({
               truncated: times.length > MAX_OCCURRENCES_RESULT,
             };
           },
-          (result) =>
-            `${result.text}: ${result.occurrences.length} trigger time(s)${result.truncated ? ", more not shown" : ""}`,
         ),
     }),
 

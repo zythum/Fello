@@ -177,6 +177,8 @@ Always prefer using line/limit to read specific sections, or use the Search MCP'
               ...toolCallCompleteUpdate,
             },
           });
+          // A range past the end of the file comes back empty; say so instead of returning "".
+          if (output.content === "" && (line || limit)) return "(no lines in the requested range)";
           return output.content;
         } catch (error) {
           const errorText = error instanceof Error ? error.message : String(error);
@@ -335,44 +337,22 @@ Use exact string matching for oldText and set replaceAll=true when needed.`,
             throw new Error("oldText must not be empty.");
           }
 
-          const currentFile = await connection.readTextFile({
-            sessionId: params.sessionId,
+          // The client edits the file in one step (shared with fs_edit), instead of this tool
+          // reading, matching and writing it back through two separate requests.
+          const edit = await connection.editTextFile({
             path: filename,
+            oldText,
+            newText,
+            replaceAll,
           });
-          const currentContent = currentFile.content;
-          const shouldReplaceAll = replaceAll ?? false;
-
-          let matchCount = 0;
-          let searchIndex = 0;
-          while (searchIndex <= currentContent.length) {
-            const foundAt = currentContent.indexOf(oldText, searchIndex);
-            if (foundAt < 0) {
-              break;
-            }
-            matchCount += 1;
-            searchIndex = foundAt + oldText.length;
-          }
-
-          if (matchCount === 0) {
-            throw new Error("oldText was not found in the file.");
-          }
-          if (!shouldReplaceAll && matchCount > 1) {
+          if (!edit.ok) {
+            if (edit.reason === "not_found") throw new Error("oldText was not found in the file.");
             throw new Error(
               "oldText matched multiple locations. Provide a more specific oldText or set replaceAll=true.",
             );
           }
 
-          const updatedContent = shouldReplaceAll
-            ? currentContent.split(oldText).join(newText)
-            : currentContent.replace(oldText, newText);
-
-          await connection.writeTextFile({
-            sessionId: params.sessionId,
-            path: filename,
-            content: updatedContent,
-          });
-
-          const output = { ok: true, matches: matchCount, replacedAll: shouldReplaceAll };
+          const output = { ok: true, matches: edit.matches, replacedAll: edit.replacedAll };
           const toolCallCompleteUpdate: ToolCallUpdate = {
             toolCallId,
             status: "completed",
@@ -381,8 +361,8 @@ Use exact string matching for oldText and set replaceAll=true when needed.`,
               {
                 type: "diff",
                 path: filename,
-                oldText: currentContent,
-                newText: updatedContent,
+                oldText: edit.previous,
+                newText: edit.updated,
               },
             ],
           };

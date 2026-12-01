@@ -2,7 +2,7 @@ import { statSync } from "fs";
 import watcher from "@parcel/watcher";
 import { join, relative } from "path";
 import type { BackendContext } from "./types";
-import { toPosixPath } from "./utils";
+import { toPosixPath } from "../shared/node/path-utils";
 import { isSelfWrite } from "./self-write";
 import { assistantProjectId } from "../shared/assistant";
 import { assistantWorkspacePath, listAssistantConfigs } from "../assistant/config";

@@ -38,9 +38,15 @@ import { ReminderService } from "../../assistant/reminders/service";
 import { ReminderStore } from "../../assistant/reminders/store";
 import { adapters, agentEnv, extNotificationSpecs } from "../acp-adapters/adapters";
 import type { BackendContext } from "../types";
+import type { FilesystemModule } from "../../shared/filesystem";
+import type { FeatureModules } from "../feature-modules";
 import type { AskUserModule } from "../ask-user";
-import type { FileSystemTools } from "../../assistant/fs/tools";
-import type { McpConfigDeps } from "../session/mcp-config";
+import type { ShareToUserModule } from "../share-to-user";
+import type { SkillsModule } from "../skills";
+import type { SearchModule } from "../search";
+import type { MemoryModule } from "../memory";
+import type { ImageGenerationModule } from "../image-generation";
+import type { ToolboxModule } from "../toolbox";
 import type { IlinkState } from "../ilink";
 import {
   bufferAgentChunkForIlink,
@@ -136,8 +142,13 @@ export interface AssistantManager {
 
 export type AssistantModuleDeps = {
   askUser: AskUserModule;
-  filesystem: FileSystemTools;
-  mcpDeps: McpConfigDeps;
+  shareToUser: ShareToUserModule;
+  skills: SkillsModule;
+  search: SearchModule;
+  memory: MemoryModule;
+  imageGeneration: ImageGenerationModule;
+  toolbox: ToolboxModule;
+  filesystem: FilesystemModule;
   ilink: IlinkState;
 };
 
@@ -324,13 +335,23 @@ function createAssistantRuntime(
     }
   }
 
+  // Workers build their MCP servers from the same modules a session uses.
+  const featureModules: FeatureModules = {
+    skills: deps.skills,
+    askUser: deps.askUser,
+    shareToUser: deps.shareToUser,
+    search: deps.search,
+    memory: deps.memory,
+    imageGeneration: deps.imageGeneration,
+    toolbox: deps.toolbox,
+  };
   const workerManager = new WorkerManager({
     ctx,
-    mcpDeps: deps.mcpDeps,
+    featureModules,
     assistantSessionId: assistantId,
     workersDir: paths.workersDir,
     workspaceRoot: paths.workspace,
-    protectedWriteRoots: deps.filesystem.protectedWriteRoots,
+    filesystem: deps.filesystem,
     notify: (text) => {
       enqueueWake({ key: `worker:${randomUUID()}`, render: () => text, at: Date.now() });
     },
@@ -599,19 +620,24 @@ function createAssistantRuntime(
           askUser: (options) => deps.askUser.askUser({ ...options, sessionId: assistantId }),
           // 助理 agent 在进程内运行，share 工具直接调用实现：不再起 socket server 和 MCP 子进程。
           shareToUser: (request) =>
-            deps.mcpDeps.shareToUser.shareToUser({
+            deps.shareToUser.shareToUser({
               ...request,
               // 宿主字段后写：即使请求里带了同名字段，也覆盖不了 projectOnly / sessionId。
               sessionId: assistantId,
               context: { cwd: paths.workspace, projectOnly: true },
             }),
-          filesystem: deps.filesystem,
+          search: {
+            grep: deps.search.grep,
+            glob: deps.search.glob,
+            fileOutline: deps.search.fileOutline,
+          },
           onDreamStatus: ({ dreaming, error }) => {
             updateStatus({ dreaming, dreamError: error });
             if (!dreaming) void drainWakes();
           },
         },
         cwd: paths.workspace,
+        filesystem: deps.filesystem,
         extNotificationSpecs,
         agentEnv,
         onSessionConnect: () => {},

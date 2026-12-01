@@ -3,6 +3,7 @@ import type {
   ToolCallContent,
   ToolCallLocation,
 } from "@agentclientprotocol/sdk";
+import { truncateToByteBudget } from "./output-limits";
 
 /** Sends a tool_call or tool_call_update to the assistant's UI. */
 export type ToolUpdateSender = (update: SessionNotification["update"]) => Promise<void>;
@@ -27,19 +28,34 @@ export function toolText(text: string): ToolCallContent {
   return { type: "content", content: { type: "text", text } };
 }
 
+/**
+ * What the UI shows when a tool gives no summary: the result the model receives, as the
+ * search and other MCP servers report it. Text stays as it is, anything else becomes
+ * indented JSON.
+ */
+function defaultSummary(result: unknown): ToolSummary {
+  // The message is persisted with the chat, so the UI copy is bounded by the same budget a
+  // file read has. The model's own result is not touched here.
+  if (typeof result === "string") return truncateToByteBudget(result);
+  return truncateToByteBudget(JSON.stringify(result, null, 2) ?? "");
+}
+
 function toContent(summary: ToolSummary): ToolCallContent[] {
   return typeof summary === "string" ? [toolText(summary)] : summary;
 }
 
 /**
  * Runs a tool and reports it to the UI: in progress at the start, then completed with the
- * summary, or failed with the error message. A failure is also rethrown so the model sees it.
+ * result, or failed with the error message. A failure is also rethrown so the model sees it.
+ *
+ * Without `summarize` the UI shows the result itself. Pass one only when the UI needs
+ * something other than the model's result, such as a diff or a one-line confirmation.
  */
 export async function runWithToolUpdates<T>(
   sendUpdate: ToolUpdateSender,
   start: ToolCallStart,
   run: () => Promise<T>,
-  summarize: (result: T) => ToolSummary,
+  summarize?: (result: T) => ToolSummary,
 ): Promise<T> {
   await sendUpdate({
     sessionUpdate: "tool_call",
@@ -56,7 +72,7 @@ export async function runWithToolUpdates<T>(
       sessionUpdate: "tool_call_update",
       toolCallId: start.toolCallId,
       status: "completed",
-      content: toContent(summarize(result)),
+      content: toContent((summarize ?? defaultSummary)(result)),
     });
     return result;
   } catch (error) {

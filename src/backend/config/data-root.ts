@@ -3,7 +3,7 @@ import { homedir } from "os";
 import { dirname, isAbsolute, join, parse, resolve, sep } from "path";
 
 import type { DataRootProblem, DataRootSetResult, DataRootSource } from "../../shared/schema";
-import { realpathOrSelf, samePath } from "../utils";
+import { realpathOrSelf, samePath } from "../../shared/node/path-utils";
 import { FELLO_RC_PATH, readFelloRc, writeFelloRc } from "./fello-rc";
 
 /** Historical default. Kept so existing installs never move on upgrade. */

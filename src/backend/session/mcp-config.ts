@@ -2,29 +2,13 @@ import type { McpServer } from "@agentclientprotocol/sdk";
 import type { BackendContext } from "../types";
 import type { Feature, ProjectInfo } from "../../shared/schema";
 import { ALL_FEATURES } from "../../shared/constants";
-import type { SkillsModule } from "../skills";
-import type { AskUserModule } from "../ask-user";
-import type { ShareToUserModule } from "../share-to-user";
-import type { SearchModule } from "../search";
-import type { MemoryModule } from "../memory";
-import type { ImageGenerationModule } from "../image-generation";
-import type { ToolboxModule } from "../toolbox";
-
-export interface McpConfigDeps {
-  skills: SkillsModule;
-  askUser: AskUserModule;
-  shareToUser: ShareToUserModule;
-  search: SearchModule;
-  memory: MemoryModule;
-  imageGeneration: ImageGenerationModule;
-  toolbox: ToolboxModule;
-}
+import type { FeatureModules } from "../feature-modules";
 
 export function buildMcpServersConfig(
   sessionMcpIds: string[],
   options: { project: ProjectInfo; socketPath: string | null; features?: Feature[] },
   ctx: BackendContext,
-  deps: McpConfigDeps,
+  deps: FeatureModules,
 ): McpServer[] {
   const { project, socketPath, features = ALL_FEATURES } = options;
   const servers: McpServer[] = [];

@@ -20,6 +20,7 @@ import { resolveAgentInfo } from "./agent/resolve-agent-info";
 import { startSocketServer, generateSocketPath, type SocketServer } from "./socket-server";
 import type { SkillsModule } from "./skills";
 import type { SearchModule } from "./search";
+import type { FilesystemModule } from "../shared/filesystem";
 import type { ToolboxModule } from "./toolbox";
 import type { BackendContext } from "./types";
 import type { Feature } from "../shared/schema";
@@ -62,7 +63,12 @@ export interface InferenceModule {
 
 export function createInferenceModule(
   _ctx: BackendContext,
-  deps: { skills: SkillsModule; search: SearchModule; toolbox: ToolboxModule },
+  deps: {
+    skills: SkillsModule;
+    search: SearchModule;
+    toolbox: ToolboxModule;
+    filesystem: FilesystemModule;
+  },
 ): InferenceModule {
   async function runInference(req: InferenceRequest): Promise<InferenceResult> {
     const {
@@ -119,6 +125,7 @@ export function createInferenceModule(
     const bridge = new ACPBridge(agentId, {
       agentInfo,
       cwd,
+      filesystem: deps.filesystem,
       extNotificationSpecs,
       agentEnv,
       onSessionConnect: (connection) => {

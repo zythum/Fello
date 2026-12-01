@@ -19,6 +19,7 @@ The path parameter accepts:
 export const grepRequestSchema = z.object({
   pattern: z
     .string()
+    .min(1)
     .describe("Search pattern (literal text by default, set regex=true for regex)."),
   path: z
     .string()
@@ -117,13 +118,33 @@ export const globRespondSchema = z.object({
 
 export type GlobRespond = z.infer<typeof globRespondSchema>;
 
+// ── Result text ──────────────────────────────────────────────────────
+
+/**
+ * How grep and glob results are worded for the model. The search MCP server and the
+ * assistant's own search tools both call these, so the two stay identical.
+ */
+
+export const NO_MATCHES_TEXT = "(no matches)";
+
+export function formatGrepResult(result: GrepRespond): string {
+  return result.output || NO_MATCHES_TEXT;
+}
+
+export function formatGlobResult(result: GlobRespond): string {
+  const header = result.truncated
+    ? `Found ${result.totalFiles} matches (showing first ${result.filePaths.length}):\n`
+    : "";
+  return header + result.filePaths.join("\n") || NO_MATCHES_TEXT;
+}
+
 // ── File Outline ─────────────────────────────────────────────────────
 
 export const FILE_OUTLINE_TOOL_DESCRIPTION = `Get a structural outline of a file WITHOUT reading its full content.
 Use this to understand a file's structure before reading it.
 Uses tree-sitter WASM parsing to extract function/class/interface/type/property signatures with line ranges and JSDoc comments.
 Returns tree-structured metadata only - no code body is included.
-Use this first before ReadFile to understand a file's structure.
+Use this first, before reading the file, to understand its structure.
 
 Supports: TypeScript (.ts), JavaScript/JSX (.js/.jsx/.mjs/.cjs), TSX (.tsx), Python (.py), Go (.go), C (.c/.h), C++ (.cpp/.cc/.cxx/.hpp/.hxx/.hh), Swift (.swift), Kotlin (.kt/.kts), Dart (.dart), Markdown (.md/.mdx/.markdown).
 

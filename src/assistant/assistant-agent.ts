@@ -45,19 +45,21 @@ import { MODEL_LIST_CACHE_TTL_MS, MODEL_LIST_TIMEOUT_MS } from "../shared/consta
 import { ASSISTANT_AGENT_ID } from "./constants";
 import { AssistantStorage, type PersistedAssistantSession } from "./storage";
 import { runDream } from "./dream";
-import { createCurrentTimeTool } from "./current-time-tool";
 import type { ToolUpdateSender } from "./tool-updates";
 import {
   closeAssistantMcpTools,
   createAssistantMcpTools,
   type AssistantMcpTools,
 } from "./mcp-tools";
+import { createCurrentTimeTool } from "./current-time-tool";
 import { createShareToUserTool, type ShareToUserFn } from "./share-to-user-tool";
+import { createAskUserTool, type AskUserFn } from "./ask-user-tool";
+import { createFilesystemTools } from "./filesystem-tool";
+import { createSearchTools, type SearchFns } from "./search-tool";
 import { createDiaryQueryTool } from "./diary-query";
 import { createReminderTools } from "./reminders/tools";
 import type { ReminderService } from "./reminders/service";
-import { createAskUserTool, type AskUserFn } from "./ask-user-tool";
-import { createFileSystemTools, type FileSystemTools } from "./fs/tools";
+import type { FilesystemModule } from "../shared/filesystem";
 import { createWorkerTools } from "./worker/tools";
 import type { WorkerService } from "./worker/types";
 
@@ -106,7 +108,8 @@ export type AssistantAgentOptions = {
   reminders: ReminderService;
   worker: WorkerService;
   askUser: AskUserFn;
-  filesystem: FileSystemTools;
+  filesystem: FilesystemModule;
+  search: SearchFns;
   onDreamStatus?: (status: { dreaming: boolean; error?: string }) => void;
 };
 
@@ -281,7 +284,8 @@ Tools
 - current_time: current date and time, optionally in another IANA time zone.
 - diary_query: answer a question about the user's past diary entries.
 - reminder_create / reminder_list / reminder_occurrences / reminder_update / reminder_delete: the user's reminders. Create, change or delete one only when the user asks.
-- fs_list / fs_read / fs_write / fs_edit / fs_move / fs_delete / fs_glob / fs_grep: list, read, write, edit, move, delete and search files. Prefer fs_edit to change part of an existing file: fs_write replaces the whole file. fs_delete only accepts paths inside your workspace; in the desktop app it moves the target to the system trash, where the user can restore it, while on a headless server the deletion is permanent. Never delete something the user may still want. fs_move keeps an existing destination unless force is true. Confirm with ask_user before writing or moving things outside your workspace unless the user already asked for that exact change. Never modify the assistant runtime data (session/, chat/, memory/, workers/, reminders/).
+- fs_list / fs_stat / fs_read / fs_write / fs_edit / fs_move / fs_delete: list, inspect (existence, type, size, modified time), read, write, edit, move and delete files. Prefer fs_edit to change part of an existing file: fs_write replaces the whole file. fs_delete only accepts paths inside your workspace; in the desktop app it moves the target to the system trash, where the user can restore it, while on a headless server the deletion is permanent. Never delete something the user may still want. fs_move keeps an existing destination unless force is true. Confirm with ask_user before writing or moving things outside your workspace unless the user already asked for that exact change. Never modify the assistant runtime data (session/, chat/, memory/, workers/, reminders/).
+- grep / glob / file_outline: search file contents, find paths, and preview a file's structure (symbols or headings with line ranges) so you can read only the part you need with fs_read.
 - ask_user: ask the user when a decision or missing information blocks you. Offer short, concrete options.
 - share_to_user: share a file that already exists in your workspace with the user. Write it with fs_write first, then pass type="project" and its workspace-relative path. Link/base64 sharing is unavailable.
 - Tools named mcp_<server>__<tool> come from the MCP servers selected in Settings. Use them when relevant, especially for web search and fetching pages.
@@ -781,10 +785,15 @@ export class AssistantAgent {
             service: this.options.reminders,
             sendUpdate: this.sendToolUpdate,
           }),
-          ...createFileSystemTools({
+          ...createFilesystemTools({
             workspace: this.options.workspace,
             sendUpdate: this.sendToolUpdate,
-            ...this.options.filesystem,
+            filesystem: this.options.filesystem,
+          }),
+          ...createSearchTools({
+            workspace: this.options.workspace,
+            sendUpdate: this.sendToolUpdate,
+            ...this.options.search,
           }),
           ask_user: createAskUserTool({
             askUser: this.options.askUser,

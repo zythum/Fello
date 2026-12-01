@@ -11,6 +11,8 @@ import {
   fileOutlineRespondSchema,
   globRequestSchema,
   globRespondSchema,
+  formatGlobResult,
+  formatGrepResult,
 } from "../../shared/zod/mcp-search-schema";
 import * as http from "http";
 
@@ -55,7 +57,7 @@ server.registerTool(
         content: [
           {
             type: "text",
-            text: result.output || "(no matches)",
+            text: formatGrepResult(result),
           },
         ],
       };
@@ -82,14 +84,11 @@ server.registerTool(
   async (input) => {
     try {
       const result = globRespondSchema.parse(await postToSocket("/search/glob", input));
-      const header = result.truncated
-        ? `Found ${result.totalFiles} matches (showing first ${result.filePaths.length}):\n`
-        : "";
       return {
         content: [
           {
             type: "text",
-            text: header + result.filePaths.join("\n") || "(no matches)",
+            text: formatGlobResult(result),
           },
         ],
       };
