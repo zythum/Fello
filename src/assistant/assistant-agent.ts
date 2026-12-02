@@ -317,9 +317,27 @@ async function countTokens(text: string): Promise<number> {
   return countTokens(text);
 }
 
+/** Message parts that carry file or image data. */
+const MEDIA_PART_TYPES = new Set(["file", "file-data", "image", "image-data", "reasoning-file"]);
+
+/**
+ * The history as text for the token count. File and image parts keep their type, media type and
+ * name but not their data: base64 would count as hundreds of thousands of tokens and is not
+ * what the limit is meant to measure.
+ */
 function serializeHistoryForCounting(messages: ModelMessage[]): string {
   try {
-    return JSON.stringify(messages);
+    return JSON.stringify(messages, (_key, value: unknown) => {
+      if (
+        value &&
+        typeof value === "object" &&
+        MEDIA_PART_TYPES.has((value as { type?: string }).type ?? "")
+      ) {
+        const { data: _data, image: _image, ...rest } = value as Record<string, unknown>;
+        return rest;
+      }
+      return value;
+    });
   } catch {
     return "";
   }
