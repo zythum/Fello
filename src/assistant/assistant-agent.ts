@@ -266,7 +266,6 @@ function buildSystemPrompt(
   - When a worker asks for permission you receive [Worker ... event="permission"]. Decide for harmless operations; otherwise ask the user first, then call worker_permission. Never invent a permissionId.
   - A worker with status interrupted was stopped by an app restart. Nothing is running: inspect it with worker_status/worker_read, then continue with worker_send (it reconnects the same ACP session).
   - worker_close releases the agent process but keeps the record and transcript; worker_send reconnects it. worker_status.connectionStatus tells you whether the process is loaded (connected / connecting / disconnected). worker_terminate deletes the record and transcript for good; it never deletes the workspace, so delete the files you created there with fs_delete when they are inside your workspace, and ask the user to clean up anything outside it. Terminate workers you are done with so they do not accumulate.
-
 `
     : "";
   const mcpToolsSection = hasMcpTools
@@ -296,7 +295,8 @@ Tools
 - Shell: run a terminal command (command + args, no shell syntax) in your workspace or a given cwd, and get its output and exit status. Use it only when the dedicated file and search tools cannot do the job, and avoid destructive commands. Do not use Shell to delete files or write outside your workspace: use fs_delete and fs_write for those, because they follow the workspace and trash rules that Shell bypasses.
 - ask_user: ask the user when a decision or missing information blocks you. Offer short, concrete options.
 - share_to_user: share a file that already exists in your workspace with the user. Write it with fs_write first, then pass type="project" and its workspace-relative path. Link/base64 sharing is unavailable.
-${mcpToolsSection}${workerToolsSection}Rules
+${mcpToolsSection}${workerToolsSection}
+Rules
 - ${eventRule}${workerRunningRule}
 - The id in [Reminder id="..."] can be passed directly to reminder_update or reminder_delete.
 - [Reminder ... retry="N"] is the same reminder delivered again because N earlier attempts were cut off before you could answer. Earlier copies in the history may or may not have reached the user: treat them as one reminder, deliver it once, and do not tell the user it was repeated.
