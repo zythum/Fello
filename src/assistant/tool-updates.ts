@@ -11,7 +11,7 @@ export type ToolUpdateSender = (update: SessionNotification["update"]) => Promis
 type ToolCallStart = {
   toolCallId: string;
   title: string;
-  kind: "read" | "edit" | "other";
+  kind: "read" | "edit" | "execute" | "other";
   rawInput: unknown;
   /** Files the call touches, so the UI shows the same openable chips as ACP tools. */
   locations?: ToolCallLocation[];
