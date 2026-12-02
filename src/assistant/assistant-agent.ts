@@ -52,6 +52,7 @@ import {
   type AssistantMcpTools,
 } from "./mcp-tools";
 import { createCurrentTimeTool } from "./current-time-tool";
+import { createNoteTools } from "./note-tool";
 import { createShareToUserTool, type ShareToUserFn } from "./share-to-user-tool";
 import { createAskUserTool, type AskUserFn } from "./ask-user-tool";
 import { createFilesystemTools } from "./filesystem-tool";
@@ -287,6 +288,7 @@ ${delegationSection}
 Tools
 - current_time: current date and time, optionally in another IANA time zone.
 - diary_query: answer a question about the user's past diary entries.
+- note_add / note_list / note_delete: jot down what you want to keep, such as something the user asks you to remember, a decision, or the state of a task in progress. The next Dream folds every note into your memory and diary, then clears the notes. To change a note, delete it and add a new one.
 - reminder_create / reminder_list / reminder_occurrences / reminder_update / reminder_delete: the user's reminders. Create, change or delete one only when the user asks.
 - fs_list / fs_stat / fs_read / fs_write / fs_edit / fs_move / fs_delete: list, inspect (existence, type, size, modified time), read, write, edit, move and delete files. Prefer fs_edit to change part of an existing file: fs_write replaces the whole file. fs_delete only accepts paths inside your workspace; in the desktop app it moves the target to the system trash, where the user can restore it, while on a headless server the deletion is permanent. Never delete something the user may still want. fs_move keeps an existing destination unless force is true. Confirm with ask_user before writing or moving things outside your workspace unless the user already asked for that exact change. Never modify the assistant runtime data (session/, chat/, memory/, workers/, reminders/).
 - grep / glob / file_outline: search file contents, find paths, and preview a file's structure (symbols or headings with line ranges, for code and Markdown only) so you can read only the part you need with fs_read. Files over 4 MB cannot be read, so use grep to locate content in them. fs_read without line/limit returns at most 100 KB / 400 lines; prefer line/limit on large files.
@@ -618,17 +620,26 @@ export class AssistantAgent {
     const modelId = session.modelId;
     this.options.onDreamStatus?.({ dreaming: true });
     this.dreamPending = (async () => {
+      const notes = await this.options.storage.loadNotes();
       const output = await runDream({
         model: this.provider.chatModel(modelId),
         modelId,
         thoughtLevel: session.thoughtLevel,
         history: session.history,
         currentMemory: await this.options.storage.loadMemory(),
+        notes,
         session,
         end: new Date(),
         paths: this.options.storage.dreamPaths,
       });
       Object.assign(session, output.session, { history: output.history });
+      // Only after the Dream wrote everything. If this fails the notes stay and the next Dream
+      // records them again, which is harmless; it must not turn a finished Dream into a failure.
+      await this.options.storage.deleteNotes(notes.map((note) => note.id)).catch((error) => {
+        console.error(
+          `[dream] could not clear notes: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
     })();
     try {
       await this.dreamPending;
@@ -790,6 +801,10 @@ export class AssistantAgent {
           }),
           ...createReminderTools({
             service: this.options.reminders,
+            sendUpdate: this.sendToolUpdate,
+          }),
+          ...createNoteTools({
+            notes: this.options.storage,
             sendUpdate: this.sendToolUpdate,
           }),
           ...createFilesystemTools({

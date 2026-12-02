@@ -231,6 +231,7 @@ FELLO_DATA_ROOT=.fello-data
 | `config.json` | 助理身份与配置（来源 Agent、MCP、Dream 设置等） |
 | `session/state.json` | 助理自身运行时状态：模型、思考等级、token 用量、Dream 调度 |
 | `session/history.jsonl` | 模型可见的 `ModelMessage` 历史，用于恢复助理自己的上下文 |
+| `session/notes.json` | 助理的笔记，Dream 并入记忆和日记后清空 |
 | `chat/messages*.jsonl` | UI 通知流分段，用于渲染聊天界面 |
 | `memory/memory.md` | Dream 压缩后的长期记忆，注入助理 system prompt |
 | `memory/diary/` | Dream 生成的日记条目，供日历与 `diary_query` 使用 |

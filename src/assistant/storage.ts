@@ -1,4 +1,5 @@
 import { appendFile, mkdir, readFile, readdir, rename, stat, writeFile } from "fs/promises";
+import { randomUUID } from "crypto";
 import { join } from "path";
 import type { ModelMessage } from "ai";
 import type { SessionNotificationFelloExt } from "../shared/schema";
@@ -26,6 +27,14 @@ export type PersistedAssistantSession = {
    * closed or asleep through can be caught up instead of silently skipped.
    */
   dreamScheduledFor: string | null;
+};
+
+/** A scratch note the assistant keeps until the next Dream folds it into memory and the diary. */
+export type AssistantNote = {
+  id: string;
+  text: string;
+  /** ISO 8601 time the note was written. */
+  createdAt: string;
 };
 
 const MAX_MESSAGE_SEGMENT_BYTES = 16 * 1024 * 1024;
@@ -61,6 +70,25 @@ function parseMessages(content: string): SessionNotificationFelloExt[] {
         return [];
       }
     });
+}
+
+function parseNotes(raw: string | null): AssistantNote[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((value): AssistantNote[] => {
+      const note = value as Partial<AssistantNote> | null;
+      return note &&
+        typeof note.id === "string" &&
+        typeof note.text === "string" &&
+        typeof note.createdAt === "string"
+        ? [{ id: note.id, text: note.text, createdAt: note.createdAt }]
+        : [];
+    });
+  } catch {
+    return [];
+  }
 }
 
 function parseAssistantSession(raw: string): PersistedAssistantSession | null {
@@ -117,6 +145,14 @@ export class AssistantStorage {
   private get memoryPath(): string {
     return join(this.paths.memoryDir, "memory.md");
   }
+
+  /** Notes live with the session: they accumulate between Dreams and are cleared by one. */
+  private get notesPath(): string {
+    return join(this.paths.sessionDir, "notes.json");
+  }
+
+  /** Serialises note read-modify-write cycles, since tool calls of one turn may run in parallel. */
+  private notesQueue: Promise<unknown> = Promise.resolve();
 
   private async ensureSessionDirectory(): Promise<void> {
     await mkdir(this.paths.sessionDir, { recursive: true });
@@ -281,6 +317,61 @@ export class AssistantStorage {
 
   async loadMemory(): Promise<string> {
     return (await readFileIfExists(this.memoryPath)) ?? "";
+  }
+
+  private withNotes<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.notesQueue.then(run, run);
+    this.notesQueue = next.catch(() => {});
+    return next;
+  }
+
+  private async readNotes(): Promise<AssistantNote[]> {
+    return parseNotes(await readFileIfExists(this.notesPath));
+  }
+
+  private async writeNotes(notes: AssistantNote[]): Promise<void> {
+    await this.ensureSessionDirectory();
+    const temporaryPath = `${this.notesPath}.tmp`;
+    await writeFile(temporaryPath, `${JSON.stringify(notes, null, 2)}\n`, "utf8");
+    await rename(temporaryPath, this.notesPath);
+  }
+
+  /** Notes from oldest to newest. */
+  loadNotes(): Promise<AssistantNote[]> {
+    return this.withNotes(() => this.readNotes());
+  }
+
+  addNote(text: string): Promise<AssistantNote> {
+    return this.withNotes(async () => {
+      const notes = await this.readNotes();
+      let id: string;
+      do {
+        id = randomUUID().replace(/-/g, "").slice(0, 8);
+      } while (notes.some((note) => note.id === id));
+      const note: AssistantNote = { id, text, createdAt: new Date().toISOString() };
+      await this.writeNotes([...notes, note]);
+      return note;
+    });
+  }
+
+  /** Returns the deleted note, or null when no note has this id. */
+  deleteNote(id: string): Promise<AssistantNote | null> {
+    return this.withNotes(async () => {
+      const notes = await this.readNotes();
+      const removed = notes.find((note) => note.id === id);
+      if (!removed) return null;
+      await this.writeNotes(notes.filter((note) => note.id !== id));
+      return removed;
+    });
+  }
+
+  /** Deletes the notes with these ids and leaves any others. Used after a Dream consumed them. */
+  deleteNotes(ids: string[]): Promise<void> {
+    return this.withNotes(async () => {
+      const notes = await this.readNotes();
+      const remaining = notes.filter((note) => !ids.includes(note.id));
+      if (remaining.length !== notes.length) await this.writeNotes(remaining);
+    });
   }
 
   /** Paths used by Dream, which replaces whole files instead of appending. */

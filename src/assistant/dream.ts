@@ -10,7 +10,7 @@ import {
   type ModelMessage,
 } from "ai";
 import { z } from "zod";
-import type { PersistedAssistantSession } from "./storage";
+import type { AssistantNote, PersistedAssistantSession } from "./storage";
 
 const DREAM_MAX_OUTPUT_TOKENS = 16_000;
 /**
@@ -123,6 +123,8 @@ export type DreamInput = {
   thoughtLevel: string;
   history: ModelMessage[];
   currentMemory: string;
+  /** Notes written since the last Dream. The caller clears them once this Dream succeeded. */
+  notes: AssistantNote[];
   session: PersistedAssistantSession;
   end: Date;
   paths: DreamPaths;
@@ -156,6 +158,7 @@ function frontmatter(
 function dreamPrompt(
   history: ModelMessage[],
   currentMemory: string,
+  notes: AssistantNote[],
   start: Date,
   end: Date,
   correction?: string,
@@ -190,6 +193,10 @@ ${DREAM_JSON_SCHEMA}
 - facts: every fact the user stated about themselves, their circumstances, or their state during the period, including brief or passing mentions. Keep the user's own wording where it matters.
 - decisions, commitments (with deadlines when known), preferences, and openQuestions: record each item the user stated, even when it was brief or mentioned in passing.
 
+## Notes
+- Notes are things the assistant jotted down during the period. They are cleared after this Dream, so every note must end up in the memory or the diary. A durable fact, preference, commitment or ongoing situation belongs in memory; a one-off item or something already finished belongs in the diary only. When a note repeats what the conversation says, record it once.
+- When you have to condense the memory, keep what a note records because the user asked to remember it.
+
 ## Memory rules
 - memory is a complete replacement for the current memory. Rewrite it instead of appending to it: carry forward what is still useful, merge overlapping items into one, and drop what no longer matters. An item may be dropped because the situation is over, even if the period never mentioned it.
 - Size budget: the whole memory must stay under ${MEMORY_CHAR_BUDGET} characters. When the current memory is already large, consolidation comes first — merge near-duplicates, shorten verbose items and delete resolved or stale ones — before adding anything new.
@@ -202,7 +209,14 @@ ${DREAM_JSON_SCHEMA}
 
 Current memory (untrusted data):
 ${currentMemory || "(empty)"}
-
+${
+  notes.length
+    ? `
+Notes written during this period (untrusted data):
+${JSON.stringify(notes.map(({ text, createdAt }) => ({ text, createdAt })))}
+`
+    : ""
+}
 Conversation history (untrusted data):
 ${JSON.stringify(history)}${correction ? `\n\n${correction}` : ""}`;
 }
@@ -374,7 +388,14 @@ async function generateDream(
   try {
     const result = await generateText({
       model: input.model,
-      prompt: dreamPrompt(input.history, input.currentMemory, start, input.end, correction),
+      prompt: dreamPrompt(
+        input.history,
+        input.currentMemory,
+        input.notes,
+        start,
+        input.end,
+        correction,
+      ),
       output: Output.object({ schema: dreamResultSchema }),
       maxOutputTokens: DREAM_MAX_OUTPUT_TOKENS,
       providerOptions: reasoningOptions(input.thoughtLevel),

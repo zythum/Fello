@@ -18,9 +18,10 @@
 | 位置 | 职责 |
 | :--- | :--- |
 | `src/assistant/config.ts` | 助理配置、目录布局、创建 / 更新 / 删除（含 workspace） |
-| `src/assistant/storage.ts` | 每助理持久化：`state.json`、`history.jsonl`、`memory.md`、`chat/messages*.jsonl` 分段 |
+| `src/assistant/storage.ts` | 每助理持久化：`state.json`、`history.jsonl`、`notes.json`、`memory.md`、`chat/messages*.jsonl` 分段 |
 | `src/assistant/assistant-agent.ts` | 进程内 ACP Agent：模型 / 思考等级、prompt 循环、系统提示词、工具装配、Dream 调度 |
 | `src/assistant/dream.ts` | 记忆沉淀：结构化输出日记与长期记忆，清空模型历史 |
+| `src/assistant/note-tool.ts` | `note_*` 工具，读写 `session/notes.json`，Dream 时被并入记忆后清空 |
 | `src/assistant/reminders/` | 提醒存储、定时器、`reminder_*` 工具 |
 | `src/assistant/filesystem-tool.ts` | `fs_*` 工具，含 `fs_delete` 的 workspace 范围检查 |
 | `src/shared/node/path-utils.ts` | 全部路径工具：`resolveUserPath`（`~` 展开，相对路径按给定目录解析）、`resolveSafePath`（防路径穿越）、`isInsidePath`、`samePath` / `realpathOrSelf`、`toPosixPath`。`shared/node/` 放依赖 Node 的共享代码，渲染端不得导入；助理和后端从这里共用，不必互相引用 |
@@ -90,6 +91,7 @@
 | :--- | :--- |
 | `current_time` | 当前时间，可指定 IANA 时区 |
 | `diary_query` | 由一个只读子代理检索日记（`list_diaries` / `grep_diaries` / `read_diary`）并回答 |
+| `note_add` / `note_list` / `note_delete` | 随手记笔记，详见「笔记」一节。`note_add` 返回 `{ id, createdAt }`，`note_delete` 返回 `{ deleted }`；修改笔记用「删除再新增」，没有 update |
 | `reminder_create` / `reminder_list` / `reminder_occurrences` / `reminder_update` / `reminder_delete` | 用户提醒 |
 | `fs_list` / `fs_stat` / `fs_read` / `fs_write` / `fs_edit` / `fs_move` / `fs_delete` | 文件列出、查看状态、读写、编辑、移动、删除 |
 | `grep` / `glob` / `file_outline` | 搜索与文件结构预览。参数、描述和返回文本与会话的 search MCP 完全一致（共用 `mcp-search-schema.ts`，其中也放结果文本的格式化函数），实现是 `SearchModule` 的进程内方法 |
@@ -144,14 +146,32 @@ Dream 是助理唯一的上下文整理机制，与会话层的「上下文压�
 
 - 日记：`memory/diary/<start>--<end>.md`，frontmatter 含 `startTime` / `endTime` / `tags` / `model` / `sourceDigest`，正文分节：Summary / Timeline / Facts / Decisions / Commitments / Preferences / Open questions。
 - 长期记忆：`memory/memory.md`，分节 Facts / Preferences / Commitments / Ongoing context，整体预算 6,000 字符。
+- 笔记：Dream 的输入除对话历史和当前记忆外，还有 `session/notes.json` 里的笔记。提示词要求每条笔记都体现在记忆或日记里，Dream 落盘成功后再清空它读到的那些 id；清空失败只记日志，笔记留到下一次 Dream 再记录一遍，不会让 Dream 失败。
 - 清空 `session/history.jsonl`，并把 `historyStartedAt` / `historyTokens` / `needsDream` / `dreamUrgency` / `dreamScheduledFor` 重置；`lastDreamAt` 记录结束时间。
 - `chat/messages*.jsonl` 不删除，界面上的对话记录仍然保留。
 
 Dream 采用整体重写而不是追加；如果模型返回不符合 schema 的结构化输出，会生成可读错误（含字段路径）并显示在聊天头部下方。关闭提示会调用 `dismissAssistantDreamError` 清空后端状态，离开页面再回来不会重现。
 
+### 记忆保护
+
+整份重写的风险是模型一次异常输出就覆盖掉已有记忆，所以落盘前有两道检查，都在 `dream.ts`，都不会让 Dream 失败：
+
+- **空记忆保护**：当前 `memory.md` 有真实条目而新记忆四节全空时，在提示词末尾追加纠正说明，让模型重来一次；重试结果非空则整份采用（日记也取自这次输出）。重试失败或仍为空，则保留旧 `memory.md` 不覆盖，日记、历史清空和 session 更新照常进行。旧记忆本身为空时不触发。
+- **超预算精简**：6,000 字符是目标而不是硬上限。新记忆超过预算的 1.5 倍（9,000 字符）时，再调用一次模型精简，只传记忆、不带对话历史，要求回到约 6,000 字符并尽量保留信息。结果必须比精简前短，且不低于预算的 75%（4,500 字符），否则丢弃并保留精简前的版本；调用失败同样保留原版。只精简一次。
+
 ### 手动触发
 
 用量 Popover 的「立即沉淀」→ `runAssistantDream`。只要求：已连接、非流式、非 Dream 中、有模型、有历史；**不检查 8k token 门槛，也不检查是否超限**。返回 `{ started: true }` 或原因（`not-connected` / `busy` / `empty` / `no-model`），前端据此提示。
+
+## 笔记（Notes）
+
+笔记是助理两次 Dream 之间的「待处理收件箱」：随手记，Dream 时并入长期记忆和日记，然后清空。它不是第二份长期记忆，需要长期保留的内容由 Dream 写进 `memory.md`。
+
+- 存储：`session/notes.json`，数组，每条 `{ id, text, createdAt }`。`id` 为 8 位十六进制；单条 `text` 最多 4,000 字符，仅用于防止一次写入失控，不限制笔记数量。放在 `session/` 是因为生命周期与 `history.jsonl` 相同：Dream 后清空。
+- 写入：临时文件加 `rename` 原子替换；读改写通过 `AssistantStorage` 内的队列串行化，同一轮里并行的工具调用不会互相覆盖。文件损坏时按空列表处理。
+- 不注入系统提示词：笔记每次变化都会改变系统提示词，破坏前缀缓存。系统提示词里只有一行静态的工具说明；助理需要时调用 `note_list`。
+- 工具卡片展示完整内容（id、本地时间、全文），返回给模型的结果保持精简，不回传笔记全文。
+- 与 Dream 的衔接见「产出」：只清空 Dream 开始时读到的 id，之后新增的笔记不受影响。
 
 ## 提醒（Reminders）
 
@@ -215,7 +235,8 @@ Worker 是助理驱动的普通 ACP 会话，不是 Fello 的 session 记录，�
 │   ├── config.json                 # 身份、来源 Agent、MCP、Dream 配置
 │   ├── session/
 │   │   ├── state.json              # 模型、思考等级、usage、Dream 状态
-│   │   └── history.jsonl           # 模型可见历史（NDJSON ModelMessage）
+│   │   ├── history.jsonl           # 模型可见历史（NDJSON ModelMessage）
+│   │   └── notes.json              # 笔记（Dream 并入记忆后清空）
 │   ├── chat/
 │   │   └── messages*.jsonl         # UI 通知流分段
 │   ├── memory/

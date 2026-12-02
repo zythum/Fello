@@ -35,6 +35,7 @@ fello/
 │   │   ├── dream.ts                 # 记忆沉淀：结构化日记 + 长期记忆
 │   │   ├── diary-query.ts           # 日记检索子代理与 diary_query 工具
 │   │   ├── current-time-tool.ts     # current_time 工具
+│   │   ├── note-tool.ts             # note_add / note_list / note_delete 工具
 │   │   ├── ask-user-tool.ts         # ask_user 工具
 │   │   ├── search-tool.ts           # grep / glob / file_outline 工具
 │   │   ├── mcp-tools.ts             # 按助理配置懒连接 MCP
