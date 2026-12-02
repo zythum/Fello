@@ -22,7 +22,7 @@ fello/
 │   │   ├── mcp-tools.ts                  # MCP 会话工具集工厂
 │   │   ├── agent-client-proxy.ts         # ACP Client 能力代理
 │   │   ├── subagent-tool.ts              # 子代理工具与执行协调
-│   │   ├── image-tools.ts                # 图片输入与相关工具处理
+│   │   ├── image-tools.ts                # ImageRead / ImageAnalysis（共用逻辑在 shared/node/image-vision.ts）
 │   │   ├── session-title-tool.ts         # SetSessionTitle 工具与标题 system prompt
 │   │   ├── permission.ts                 # 权限记忆系统（"始终允许"）
 │   │   ├── system-prompts.ts            # 基础系统提示词
@@ -39,6 +39,7 @@ fello/
 │   │   ├── ask-user-tool.ts         # ask_user 工具
 │   │   ├── search-tool.ts           # grep / glob / file_outline 工具
 │   │   ├── mcp-tools.ts             # 按助理配置懒连接 MCP
+│   │   ├── image-tool.ts            # image_read / image_analysis 工具
 │   │   ├── tool-updates.ts          # 工具调用状态回传
 │   │   ├── output-limits.ts         # 工具输出的 300KB 预算与按行/按字节截断
 │   │   ├── filesystem-tool.ts       # fs_* 工具
@@ -159,7 +160,7 @@ fello/
 │   │   ├── assistant.ts              # 助理 workspace 的虚拟 project id
 │   │   ├── filesystem.ts             # FilesystemModule 接口、选项与结果类型，EditFile 扩展请求（_fello/fs/edit_text_file）
 │   │   ├── acp-error.ts              # normalizeAcpError：还原 SDK 包装后的错误文本
-│   │   ├── node/                     # 依赖 Node 模块的共享代码（渲染端不得导入）：path-utils.ts（resolveUserPath、toPosixPath、isInsidePath、samePath、realpathOrSelf、resolveSafePath）
+│   │   ├── node/                     # 依赖 Node 模块的共享代码（渲染端不得导入）：path-utils.ts（resolveUserPath、toPosixPath、isInsidePath、samePath、realpathOrSelf、resolveSafePath）、image-vision.ts（读图共用逻辑）、mcp-media.ts（MCP 媒体存盘）
 │   │   ├── reminder.ts               # 提醒触发时间与 cron 工具
 │   │   ├── model-id.ts               # modelIdTemplate 的 {field} 占位符替换
 │   │   ├── session-title.ts          # 会话标题规范化 + resolveSessionTitle（用户标题优先）

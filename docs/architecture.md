@@ -121,6 +121,8 @@
 - **`src/shared/filesystem.ts`**：`FilesystemModule` 的接口、选项与结果类型，以及 EditFile 的 ACP 扩展请求（`_fello/fs/edit_text_file`）
 - **`src/shared/acp-error.ts`**：`normalizeAcpError`，还原 SDK 包装成 "Internal error" 的真实错误文本
 - **`src/shared/node/path-utils.ts`**：依赖 Node 的共享路径工具（`resolveUserPath`、`isInsidePath`、`resolveSafePath`、`samePath`、`realpathOrSelf`、`toPosixPath`）。`shared/node/` 只放依赖 Node 的代码，渲染端不得导入
+- **`src/shared/node/image-vision.ts`**：读图共用逻辑（`sharp` 解码缩放、批量预算、视觉能力探测、工具输入 schema 与说明文字），API Agent 的 `ImageRead` / `ImageAnalysis` 与助理的 `image_read` / `image_analysis` 共用
+- **`src/shared/node/mcp-media.ts`**：`saveMcpMedia`，把 MCP 工具结果里的 image / audio / blob 存成工作目录下的文件并换成路径说明，助理与 API Agent 的 MCP 包装共用
 - **`src/shared/zod/mcp-ask-user-schema.ts`**：Shared Zod schema，用于校验 MCP ask-user 请求与响应的数据结构
 - **`src/shared/zod/mcp-skills-schema.ts`**：Shared Zod schema，用于校验 Skills MCP 工具的请求与响应数据结构
 - **`src/shared/zod/mcp-search-schema.ts`**：Search MCP 工具请求与响应数据结构、工具描述，以及 grep / glob 结果文本的格式化函数（Search MCP 与助理的搜索工具共用）
@@ -142,10 +144,10 @@
 - **`session-state.ts`**：创建会话状态（SessionState），组装 ACP client tools + MCP session tools + 权限记忆。新增 `contextUsedTokens` 字段追踪当前上下文窗口已用 Token 数
 - **`storage.ts`**：API Agent 会话持久化（session.json + history.jsonl），存储于 `~/.fello/api-agents/`。session.json 新增 `contextUsedTokens` 字段，支持跨会话持久化上下文用量
 - **`acp-client-tools.ts`**：创建 ACP 客户端工具集（文件读写、终端、搜索等）
-- **`mcp-tools.ts`**：创建 MCP 会话工具集（动态加载 MCP Server 提供的工具）
+- **`mcp-tools.ts`**：创建 MCP 会话工具集（动态加载 MCP Server 提供的工具）；返回模型的结果经 `saveMcpMedia` 把 image / audio / blob 存成会话工作目录下的文件，界面仍显示原始结果
 - **`agent-client-proxy.ts`**：将 ACP Client 能力代理为 API Agent 可调用的客户端接口
 - **`subagent-tool.ts`**：API Agent 的子代理工具与执行协调
-- **`image-tools.ts`**：API Agent 图片输入与图片相关工具处理
+- **`image-tools.ts`**：API Agent 的 `ImageRead` / `ImageAnalysis`（加载与缩放逻辑在 `shared/node/image-vision.ts`）
 - **`session-title-tool.ts`**：API Agent 的会话标题工具（`SetSessionTitle`）及其 system prompt 片段，通过标准 ACP `session_info_update` 申请改标题
 - **`permission.ts`**：权限记忆系统，支持"始终允许"（Always Allow），持久化到会话状态
 - **`system-prompts.ts`**：基础系统提示词
@@ -159,7 +161,8 @@
 - **`storage.ts` / `config.ts`**：每助理的 `config.json`、`session/`、`chat/`、`memory/` 持久化与配置管理
 - **`dream.ts`**：结构化输出日记与长期记忆，随后清空模型可见历史
 - **`filesystem-tool.ts`、`search-tool.ts`、`reminders/`、`worker/`、`diary-query.ts`**：文件工具、搜索工具、提醒服务、Worker 工具与日记检索子代理。文件访问与写保护由后端 `FilesystemModule` 统一实现
-- **`mcp-tools.ts`**：按助理配置懒连接 MCP Server
+- **`mcp-tools.ts`**：按助理配置懒连接 MCP Server；结果里的 image / audio / blob 经 `saveMcpMedia` 存成 workspace 文件
+- **`image-tool.ts`**：`image_read` / `image_analysis`，读图逻辑来自 `shared/node/image-vision.ts`
 
 完整机制见 [`docs/assistant.md`](./assistant.md)。
 

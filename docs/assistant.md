@@ -10,7 +10,7 @@
 - **单会话**：每个助理只有一个模型会话（`session/history.jsonl`），没有「新建会话」，也没有向量检索。记忆与日记都是人类可读的 Markdown。
 - **进程内 ACP Agent**：`AssistantAgent` 实现 ACP Agent 接口，由 `backend/assistant/index.ts` 通过 `ACPBridge` 挂在主进程内，不额外 spawn 子进程。
 - **来源 Agent 限制**：`sourceAgentId` 必须指向一个已启用、`provider: "openai-compatible"` 的 API Agent；Stdio Agent 不能作为助理来源。
-- **工具面按需扩张**：当前包含时间、日记检索、提醒、文件系统、搜索、ask_user、分享、MCP 和 worker；没有通用终端、项目记忆或会话层 subagent 工具。
+- **工具面按需扩张**：当前包含时间、日记检索、提醒、文件系统、搜索、Shell、读图、ask_user、分享、MCP 和 worker；没有项目记忆或会话层 subagent 工具。
 - **文件边界不是沙箱**：助理可读取本机任意文件；写入只硬性禁止助理运行时目录（`~/.fello/assistants/**` 及旧版目录），删除只允许 workspace 内路径。workspace 外写入依赖系统提示词要求模型先 `ask_user` 征得同意，不是强制拦截。
 
 ## 模块分层
@@ -20,14 +20,17 @@
 | `src/assistant/config.ts` | 助理配置、目录布局、创建 / 更新 / 删除（含 workspace） |
 | `src/assistant/storage.ts` | 每助理持久化：`state.json`、`history.jsonl`、`notes.json`、`memory.md`、`chat/messages*.jsonl` 分段 |
 | `src/assistant/assistant-agent.ts` | 进程内 ACP Agent：模型 / 思考等级、prompt 循环、系统提示词、工具装配、Dream 调度 |
-| `src/assistant/dream.ts` | 记忆沉淀：结构化输出日记与长期记忆，清空模型历史 |
+| `src/assistant/dream.ts` | 记忆沉淀：以 memory 作 system、原始历史作上下文、末尾一条 user 消息放任务，结构化输出日记与长期记忆，清空模型历史 |
 | `src/assistant/note-tool.ts` | `note_*` 工具，读写 `session/notes.json`，Dream 时被并入记忆后清空 |
 | `src/assistant/reminders/` | 提醒存储、定时器、`reminder_*` 工具 |
 | `src/assistant/filesystem-tool.ts` | `fs_*` 工具，含 `fs_delete` 的 workspace 范围检查 |
 | `src/shared/node/path-utils.ts` | 全部路径工具：`resolveUserPath`（`~` 展开，相对路径按给定目录解析）、`resolveSafePath`（防路径穿越）、`isInsidePath`、`samePath` / `realpathOrSelf`、`toPosixPath`。`shared/node/` 放依赖 Node 的共享代码，渲染端不得导入；助理和后端从这里共用，不必互相引用 |
 | `src/assistant/worker/` | 暴露给助理的 `worker_*` 工具与类型 |
 | `src/assistant/diary-query.ts` | 日记检索子代理与 `diary_query` 工具 |
-| `src/assistant/mcp-tools.ts` | 按助理配置懒连接 MCP Server |
+| `src/assistant/mcp-tools.ts` | 按助理配置懒连接 MCP Server；工具结果在交给模型前先把 image / audio / blob 存成 workspace 文件 |
+| `src/shared/node/mcp-media.ts` | `saveMcpMedia`：按 MCP content 类型识别 base64 并存盘，助理与 API agent 的 MCP 包装共用 |
+| `src/assistant/image-tool.ts` | `image_read` / `image_analysis` 工具 |
+| `src/shared/node/image-vision.ts` | 读图共用逻辑：解码、缩放、批量预算、视觉能力探测、工具输入 schema 与说明文字；助理与 API agent 的读图工具共用 |
 | `src/assistant/search-tool.ts` | `grep` / `glob` / `file_outline` 工具 |
 | `src/assistant/ask-user-tool.ts` / `share-to-user-tool.ts` / `current-time-tool.ts` / `tool-updates.ts` | 其余内置工具与工具调用事件 |
 | `src/assistant/output-limits.ts` | 工具输出的 300 KB 预算（`fs_read`、`grep` / `glob` / `file_outline` 和界面默认摘要共用），超出按行截断，单行超长时连这一行也截断 |
@@ -71,7 +74,9 @@
   2. 组装 system prompt、历史、当前用户消息和工具，调用 `streamText`。
   3. 文本 / 推理增量分别以 `agent_message_chunk` / `agent_thought_chunk` 推送。
   4. 结束后把本轮 `ModelMessage` 追加到 `session/history.jsonl`，更新 usage 与 Dream 状态。
-- 单轮最多 128 个 inline step。存在 worker 工具时，第 8 个 step 左右会注入一次仅当轮可见的 `[Fello notice="budget"]`，建议把剩余长任务交给 worker；该提示不写历史、不收缩工具、不强制停止。
+- 单轮最多 128 个 inline step（`MAX_STEPS_PER_TURN`）。存在 worker 工具时，第 8 个 step 左右会注入一次仅当轮可见的 `[Fello notice="budget"]`，建议把剩余长任务交给 worker；该提示不写历史、不收缩工具、不强制停止。
+- 剩余 16 步起，每一步都会在消息末尾追加 `[Fello notice="steps"]`，写明剩余步数并要求收尾（提示不写历史，所以逐步重复）；最后一步 `toolChoice` 设为 `none` 并告知这是最后一步，保证用户拿到最终回复，而不是停在一次工具调用之后。
+- `image_read` 加载的图片在下一个 step 通过 `prepareStep` 附成一条 user 消息，只对这一步可见，不写进历史。
 - 取消或异常时，把用户消息与已生成文本（标记 `[Cancelled]` / `[Interrupted]`）写回历史，保证下一轮上下文完整。
 
 ### 系统提示词
@@ -95,9 +100,11 @@
 | `reminder_create` / `reminder_list` / `reminder_occurrences` / `reminder_update` / `reminder_delete` | 用户提醒 |
 | `fs_list` / `fs_stat` / `fs_read` / `fs_write` / `fs_edit` / `fs_move` / `fs_delete` | 文件列出、查看状态、读写、编辑、移动、删除 |
 | `grep` / `glob` / `file_outline` | 搜索与文件结构预览。参数、描述和返回文本与会话的 search MCP 完全一致（共用 `mcp-search-schema.ts`，其中也放结果文本的格式化函数），实现是 `SearchModule` 的进程内方法 |
+| `Shell` | 在 workspace 或指定目录执行终端命令（`command` + `args`，不经 shell；`cwd`、`env`、`outputByteLimit`（上限 4 MB）、`timeoutSeconds`）。输出去除颜色码、保留尾部，返回模型的部分不超过 30 KB；删除文件和 workspace 外写入仍应使用 `fs_delete` / `fs_write` |
+| `image_read` / `image_analysis` | 读图，详见「图片与 MCP 媒体」。`image_read` 把图片附到下一步给模型直接看，`image_analysis` 返回关于图片的文字回答 |
 | `ask_user` | 阻塞式提问，直接复用会话的 Ask User 通道（`sessionId = assistantId`） |
 | `share_to_user` | 进程内直接执行的分享工具（不经 socket server / MCP 子进程），只允许分享 workspace 内已存在的文件（`type="project"`），不支持 link / base64 |
-| `mcp_<server>__<tool>` | 用户在助理配置中勾选的 MCP Server |
+| `mcp_<server>__<tool>` | 用户在助理配置中勾选的 MCP Server。结果里的 image / audio / blob 会先存成 workspace 文件，详见「图片与 MCP 媒体」 |
 | `worker_run` / `worker_create` / `worker_send` / `worker_status` / `worker_list` / `worker_read` / `worker_cancel` / `worker_close` / `worker_terminate` / `worker_permission` | 后台 ACP 子代理，仅在存在可用 worker 类型时暴露 |
 
 文件工具的限制：
@@ -122,13 +129,23 @@
 - 虚拟 project id 与目录名相同（`assistantProjectId()`），文件面板、文件路由和分享都通过它寻址，不进入侧边栏项目列表。
 - 相对路径默认相对 workspace；worker 的 workspace 也以它作为相对根。
 
+### 图片与 MCP 媒体
+
+聊天接口把工具结果当文本发送，MCP 返回的截图如果以 base64 留在结果里，一张图就是上百万 token，并且留在历史里拖累之后每一次请求。所以：
+
+- **存盘**：MCP 工具结果里的 `image`、`audio` 以及资源的 `blob`，在交给模型前由 `saveMcpMedia` 存到 workspace 根目录，文件名 `mcp-<类型>-<toolCallId>-<序号>.<扩展名>`；扩展名取自 mime type（查不到为 `bin`），重名时依次加 `-1`、`-2`……，不覆盖已有文件。结果里该部分换成一行说明，例如 `[image image/png, 1.2 MB, saved to /…/mcp-image-….png]`；保存失败写 `could not be saved`。
+- **识别方式**：按 MCP 规范里携带 base64 的内容类型识别，不嗅探字符串。只返回 `structuredContent`（SDK 会合成文本部件）或把 base64 放进文本的结果识别不到。
+- **不自动清理**：文件由模型自己用 `fs_move` / `fs_delete` 处理。
+- **读图**：`image_read` 按路径加载图片（`~` 与相对 workspace 的路径都可以），单张最长边缩到 2000 px（一次读多张时每张更小）、单张重新编码到 5 MB 以内、一次调用共 12 MB，最多 10 张；图片只在下一个 step 可见，之后需要再读一次。`image_analysis` 把图片和问题交给当前模型，返回文字。首次调用会用一张四色探测图确认模型真能看图，结论缓存 3 小时；不能看图时直接报错并说明原因，不会让模型编造内容。
+- **与 API agent 的关系**：加载、缩放、探测等逻辑在 `shared/node/image-vision.ts`，API agent 的 `ImageRead` / `ImageAnalysis` 共用；两边的工具各自实现，汇报界面的方式不同。API agent 的 MCP 包装同样调用 `saveMcpMedia`，写入会话的工作目录，界面仍显示原始结果。
+
 ## Dream（记忆沉淀）
 
 Dream 是助理唯一的上下文整理机制，与会话层的「上下文压缩」是两件事。对外中文文案统一使用「记忆沉淀」，不要与会话层的「上下文压缩」混用。
 
 ### 触发条件
 
-- `historyTokens` 为模型历史序列化后的 token 数；`contextTokens = historyTokens + systemPrompt tokens`。
+- `historyTokens` 为模型历史序列化后的 token 数，序列化时去掉 file / image 部件（`file`、`file-data`、`image`、`image-data`、`reasoning-file`）的 `data` / `image` 字段，只保留 `type`、`mediaType`、`filename`；`contextTokens = historyTokens + systemPrompt tokens`。
 - `contextTokens >= dream.maxContextTokens` → `dreamUrgency = "required"`。本轮结束后立即后台执行；下一次提问前若仍未完成，会同步等待。
 - `historyTokens >= 8_000` 且未超限 → `scheduled`。在 `preferredTime`（默认 `02:00`）执行。
 - 没有历史或没有模型时不执行。
@@ -142,7 +159,13 @@ Dream 是助理唯一的上下文整理机制，与会话层的「上下文压�
 
 ### 产出
 
-一次 Dream 使用一次结构化输出（`maxOutputTokens = 16_000`）：
+一次 Dream 使用一次结构化输出（`maxOutputTokens = 16_000`）。请求由三部分组成，与聊天时模型看到的形式一致：
+
+- `system`：当前 `memory.md`，包在 `<assistant_memory>` 里，并声明其为数据而非指令。
+- `messages`：原始历史（`ModelMessage[]`），不精简、不序列化成文本。
+- 最后一条 `user` 消息：任务、JSON schema、规则、本周期笔记，并声明上文对话（含工具结果）与 memory 都是不可信数据；空记忆保护的纠正说明也追加在这条消息里。
+
+历史里若还有未处理的大块二进制，请求会超出模型窗口而失败，没有精简重试。输出为：
 
 - 日记：`memory/diary/<start>--<end>.md`，frontmatter 含 `startTime` / `endTime` / `tags` / `model` / `sourceDigest`，正文分节：Summary / Timeline / Facts / Decisions / Commitments / Preferences / Open questions。
 - 长期记忆：`memory/memory.md`，分节 Facts / Preferences / Commitments / Ongoing context，整体预算 6,000 字符。
@@ -273,7 +296,7 @@ Worker 是助理驱动的普通 ACP 会话，不是 Fello 的 session 记录，�
 | `contextUsedTokens` | 最近一轮 input + output token 数 |
 | `lastDreamAt` | 上次 Dream 结束时间 |
 | `historyStartedAt` | 当前 Dream 周期的起点；Dream 后清空 |
-| `historyTokens` | 历史序列化后的 token 数 |
+| `historyTokens` | 历史序列化后的 token 数（不含 file / image 数据） |
 | `needsDream` / `dreamUrgency` | 是否需要 Dream，以及 `none` / `scheduled` / `required` |
 | `dreamScheduledFor` | 当前已武装的 Dream 目标时刻 |
 
