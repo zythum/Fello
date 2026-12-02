@@ -59,6 +59,7 @@ import { createFilesystemTools } from "./filesystem-tool";
 import { createSearchTools, type SearchFns } from "./search-tool";
 import { createShellTool } from "./shell-tool";
 import { createDiaryQueryTool } from "./diary-query";
+import { createImageTools } from "./image-tool";
 import { createReminderTools } from "./reminders/tools";
 import type { ReminderService } from "./reminders/service";
 import type { FilesystemModule } from "../shared/filesystem";
@@ -302,6 +303,7 @@ Tools
 - grep / glob / file_outline: search file contents, find paths, and preview a file's structure (symbols or headings with line ranges, for code and Markdown only) so you can read only the part you need with fs_read. Files over 4 MB cannot be read, so use grep to locate content in them. fs_read without line/limit returns at most 100 KB / 400 lines; prefer line/limit on large files.
 - Shell: run a terminal command (command + args, no shell syntax) in your workspace or a given cwd, and get its output and exit status. Use it only when the dedicated file and search tools cannot do the job, and avoid destructive commands. Do not use Shell to delete files or write outside your workspace: use fs_delete and fs_write for those, because they follow the workspace and trash rules that Shell bypasses.
 - ask_user: ask the user when a decision or missing information blocks you. Offer short, concrete options.
+- image_read / image_analysis: look at image files (png, jpg, webp, gif). image_read attaches the pixels to your next step so you can see them; image_analysis answers a question about the image in text. fs_read cannot read images.
 - share_to_user: share a file that already exists in your workspace with the user. Write it with fs_write first, then pass type="project" and its workspace-relative path. Link/base64 sharing is unavailable.
 ${mcpToolsSection}${workerToolsSection}
 Rules
@@ -814,6 +816,12 @@ export class AssistantAgent {
         hasWorkerTools,
         Object.keys(mcpTools).length > 0,
       );
+      const imageTools = createImageTools({
+        workspace: this.options.workspace,
+        sendUpdate: this.sendToolUpdate,
+        getModel: () => this.provider.chatModel(modelId),
+        signal: abortController.signal,
+      });
       let budgetNoticeSent = false;
       const result = streamText({
         model: this.provider.chatModel(modelId),
@@ -857,10 +865,14 @@ export class AssistantAgent {
             shareToUser: this.options.shareToUser,
             sendUpdate: this.sendToolUpdate,
           }),
+          ...imageTools.tools,
           ...workerTools,
         },
         stopWhen: isStepCount(MAX_STEPS_PER_TURN),
-        prepareStep: ({ stepNumber, steps, messages }) => {
+        prepareStep: ({ stepNumber, steps, messages: stepMessages }) => {
+          // Images asked for with image_read are attached to this one step only.
+          const attached = imageTools.injectPendingImages(stepMessages);
+          const messages = attached ?? stepMessages;
           const notices: string[] = [];
           if (hasWorkerTools && !budgetNoticeSent && stepNumber >= INLINE_BUDGET_NOTICE_STEP) {
             budgetNoticeSent = true;
@@ -887,7 +899,7 @@ export class AssistantAgent {
               `[Fello notice="steps"] ${stepsLeft} steps are left in this turn, and tools are disabled on the last one, where you must reply. Stop exploring and wrap up now. If the task is not nearly done, ${hasWorkerTools ? "hand the rest to a worker with worker_run, or " : ""}write down what is done and what remains, and tell the user they can ask you to continue.`,
             );
           }
-          if (!notices.length) return {};
+          if (!notices.length) return attached ? { messages: attached } : {};
           return {
             messages: [...messages, { role: "user", content: notices.join("\n\n") }],
             ...(lastStep ? { toolChoice: "none" as const } : {}),
