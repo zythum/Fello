@@ -889,7 +889,9 @@ export function ChatTextarea({
         <div
           className={cn(
             "flex cursor-text items-center justify-between",
-            compact ? "absolute bottom-1.5 left-1.5 right-1.5" : "gap-2 -mt-3 overflow-hidden",
+            // chat 预设：输入区内边距下沿 8px，上移 8px 让工具栏顶边正好贴住文本区底部，
+            // 再多（-mt-3 = 12px）就会压进最后一行文字。
+            compact ? "absolute bottom-1.5 left-1.5 right-1.5" : "gap-2 -mt-2 overflow-hidden",
           )}
           onClick={(event) => {
             // 点击行空白处聚焦输入框；按钮与下拉交给各自的交互
