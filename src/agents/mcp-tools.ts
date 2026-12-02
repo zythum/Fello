@@ -6,6 +6,7 @@ import type { ContentBlock, ToolCall, ToolCallUpdate, ToolKind } from "@agentcli
 import type { McpServer } from "@agentclientprotocol/sdk/unstable";
 import type { AgentClientProxy } from "./agent-client-proxy";
 import { ensureToolPermission, type ToolPermissionMemory } from "./permission";
+import { saveMcpMedia } from "../shared/node/mcp-media";
 import { readProxyEnv } from "../shared/proxy-env";
 
 export type MCPSessionTools = {
@@ -253,7 +254,9 @@ export async function createMCPSessionTools(
                   },
                 });
               }
-              return output;
+              // The UI above shows the original result. What goes back to the model keeps no
+              // base64: the media is saved to a file and the result names its path.
+              return await saveMcpMedia(output, { cwd: params.cwd, toolCallId });
             } catch (error) {
               if (connection && toolCallId) {
                 const errorText = error instanceof Error ? error.message : String(error);

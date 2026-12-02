@@ -3,6 +3,7 @@ import { createMCPClient, type MCPClient } from "@ai-sdk/mcp";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { ToolKind } from "@agentclientprotocol/sdk";
 import type { McpServer } from "@agentclientprotocol/sdk/unstable";
+import { saveMcpMedia } from "../shared/node/mcp-media";
 import { readProxyEnv } from "../shared/proxy-env";
 import type { ToolUpdateSender } from "./tool-updates";
 
@@ -188,7 +189,10 @@ export async function createAssistantMcpTools(
               rawInput: input,
             });
             try {
-              const output = await execute(input, options);
+              const output = await saveMcpMedia(await execute(input, options), {
+                cwd: params.cwd,
+                toolCallId,
+              });
               const failed =
                 !!output &&
                 typeof output === "object" &&
