@@ -47,7 +47,7 @@
     "pathCannotBeEmpty": "路径不能为空",
     "webuiEnabled": "已启用 WebUI",
     "deleteProject": "删除项目",
-    "deleteProjectConfirm": "是否删除项目“{{title}}”及其所有会话？\n此操作无法撤销。",
+    "deleteProjectConfirm": "是否删除项目“{{title}}”及其所有会话？\n此操作无法撤销，但不会删除项目目录中的文件。",
     "deleteSessionConfirm": "是否删除会话“{{title}}”？\n此操作无法撤销。",
     "cancel": "取消",
     "save": "保存",
