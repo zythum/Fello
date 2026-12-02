@@ -81,6 +81,14 @@ const DREAM_SCHEDULED_MIN_HISTORY_TOKENS = 8_000;
  * long work to a worker. This is only a nudge: tools and the step limit are unchanged.
  */
 const INLINE_BUDGET_NOTICE_STEP = 8;
+/** Hard cap on model steps in one turn. */
+const MAX_STEPS_PER_TURN = 128;
+/**
+ * From this many remaining steps on, every step carries an ephemeral notice with the number
+ * left (the notice is not stored, so it has to be repeated). The last step disables tools so
+ * the user always gets a final reply instead of a turn that stops after a tool call.
+ */
+const STEP_LIMIT_WARNING_STEPS = 16;
 const AGENT_DESCRIPTION = "Fello Personal Assistant";
 const THOUGHT_LEVEL_OPTIONS = [
   { value: "auto", name: "Auto" },
@@ -833,25 +841,38 @@ export class AssistantAgent {
           }),
           ...workerTools,
         },
-        stopWhen: isStepCount(128),
+        stopWhen: isStepCount(MAX_STEPS_PER_TURN),
         prepareStep: ({ stepNumber, steps, messages }) => {
-          if (!hasWorkerTools) return {};
-          if (budgetNoticeSent || stepNumber < INLINE_BUDGET_NOTICE_STEP) return {};
-          budgetNoticeSent = true;
-          const delegated = steps.some((step) =>
-            step.toolCalls.some(
-              (call) => call.toolName === "worker_run" || call.toolName === "worker_send",
-            ),
-          );
-          if (delegated) return {};
+          const notices: string[] = [];
+          if (hasWorkerTools && !budgetNoticeSent && stepNumber >= INLINE_BUDGET_NOTICE_STEP) {
+            budgetNoticeSent = true;
+            const delegated = steps.some((step) =>
+              step.toolCalls.some(
+                (call) => call.toolName === "worker_run" || call.toolName === "worker_send",
+              ),
+            );
+            if (!delegated) {
+              notices.push(
+                `[Fello notice="budget"] You have used ${stepNumber} inline steps. Keep the rest of this task short: if it is not nearly done, hand it to a worker now with worker_run (or worker_send if you already created one), using a best-matching type, a workspace you choose, and a self-contained brief. If it is nearly done, finish it now.`,
+              );
+            }
+          }
+          // stepNumber is zero-based, so the last allowed step has stepsLeft === 1.
+          const stepsLeft = MAX_STEPS_PER_TURN - stepNumber;
+          const lastStep = stepsLeft <= 1;
+          if (lastStep) {
+            notices.push(
+              `[Fello notice="steps"] This is the last step of this turn and tools are disabled. Reply to the user now: say what is done, what is still unfinished, and that they can ask you to continue. Do not try to call tools.`,
+            );
+          } else if (stepsLeft <= STEP_LIMIT_WARNING_STEPS) {
+            notices.push(
+              `[Fello notice="steps"] ${stepsLeft} steps are left in this turn, and tools are disabled on the last one, where you must reply. Stop exploring and wrap up now. If the task is not nearly done, ${hasWorkerTools ? "hand the rest to a worker with worker_run, or " : ""}write down what is done and what remains, and tell the user they can ask you to continue.`,
+            );
+          }
+          if (!notices.length) return {};
           return {
-            messages: [
-              ...messages,
-              {
-                role: "user",
-                content: `[Fello notice="budget"] You have used ${stepNumber} inline steps. Keep the rest of this task short: if it is not nearly done, hand it to a worker now with worker_run (or worker_send if you already created one), using a best-matching type, a workspace you choose, and a self-contained brief. If it is nearly done, finish it now.`,
-              },
-            ],
+            messages: [...messages, { role: "user", content: notices.join("\n\n") }],
+            ...(lastStep ? { toolChoice: "none" as const } : {}),
           };
         },
         abortSignal: abortController.signal,
