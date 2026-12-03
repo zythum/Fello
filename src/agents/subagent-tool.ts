@@ -8,6 +8,16 @@ import type { AddonSessionUpdate, SubagentStatus } from "../shared/schema";
 import { createACPClientTools, closeACPClientTools } from "./acp-client-tools";
 import { createImageTools } from "./image-tools";
 import type { ToolPermissionMemory } from "./permission";
+import {
+  buildStepLimitNotice,
+  describeRequestFailure,
+  emptyReplyError,
+} from "../shared/node/agent-utils";
+
+/** 子代理单次任务允许的最大模型步数。 */
+const MAX_SUBAGENT_STEPS = 64;
+/** 剩余步数不超过该值时，每一步都带剩余步数提醒；最后一步禁用工具。 */
+const SUBAGENT_STEP_LIMIT_WARNING_STEPS = 8;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -167,15 +177,36 @@ async function executeSubagent(
         ...subAcp.tools,
         ...subImageTools.tools,
       },
-      stopWhen: isStepCount(64),
-      prepareStep: ({ messages }) => {
-        const next = subImageTools.injectPendingImages(messages);
-        return next ? { messages: next } : undefined;
+      stopWhen: isStepCount(MAX_SUBAGENT_STEPS),
+      prepareStep: ({ stepNumber, messages }) => {
+        const attached = subImageTools.injectPendingImages(messages);
+        // 子代理的结果由父代理读取：临近上限时提醒收尾，最后一步禁用工具，
+        // 让父代理拿到「已完成/未完成」的说明，而不是停在工具调用之后的空结果。
+        const limit = buildStepLimitNotice({
+          stepNumber,
+          maxSteps: MAX_SUBAGENT_STEPS,
+          warningSteps: SUBAGENT_STEP_LIMIT_WARNING_STEPS,
+          audience: "caller",
+        });
+        if (!limit) return attached ? { messages: attached } : undefined;
+        return {
+          messages: [...(attached ?? messages), { role: "user" as const, content: limit.notice }],
+          ...(limit.lastStep ? { toolChoice: "none" as const } : {}),
+        };
       },
       abortSignal: signal,
     });
 
+    // streamText 不会让 for-await 抛错：请求失败只会以 error part 出现在流里。
+    // 记下后在循环结束时抛出，交给下面的 catch 标记 failed 并把原因回传给父代理，
+    // 否则子代理会以 completed + 空结果静默结束。
+    let streamError: unknown;
     for await (const part of result.stream) {
+      if (part.type === "error") {
+        streamError = part.error;
+        continue;
+      }
+
       const conn = params.getConnection();
       if (!conn) continue;
 
@@ -205,6 +236,11 @@ async function executeSubagent(
       }
     }
 
+    if (streamError !== undefined) throw streamError;
+    // finish reason 为 length 且没有任何可见输出：上游不会报错，只是返回空内容。
+    const emptyError = emptyReplyError((await result.finalStep).finishReason, accumulatedText);
+    if (emptyError) throw emptyError;
+
     // Mark completed
     const conn2 = params.getConnection();
     if (conn2) {
@@ -220,7 +256,7 @@ async function executeSubagent(
 
     return accumulatedText || "[No output produced]";
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorMessage = describeRequestFailure(error);
 
     const conn3 = params.getConnection();
     if (conn3) {
@@ -249,7 +285,11 @@ async function executeSubagent(
     if (signal.aborted) {
       return accumulatedText || "[Cancelled]";
     }
-    return accumulatedText || `[Error: ${errorMessage}]`;
+    // 失败时也要把原因放进返回给父代理的结果：父代理看到的 status 恒为 completed
+    // （本函数自己吞掉了异常），已有部分文本时只返回文本会让它误以为任务成功。
+    return accumulatedText
+      ? `${accumulatedText}\n\n[Error: ${errorMessage}]`
+      : `[Error: ${errorMessage}]`;
   } finally {
     // Cleanup sub-session terminals
     await closeACPClientTools(subAcp);

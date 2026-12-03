@@ -41,6 +41,13 @@ import type {
   SessionModelState,
 } from "../shared/schema";
 import { applyModelIdTemplate } from "../shared/model-id";
+import {
+  buildSafeUserMessage,
+  buildStepLimitNotice,
+  describeRequestFailure,
+  emptyReplyError,
+  trimUnfinishedTurnTail,
+} from "../shared/node/agent-utils";
 import { MODEL_LIST_CACHE_TTL_MS, MODEL_LIST_TIMEOUT_MS } from "../shared/constants";
 import { ASSISTANT_AGENT_ID } from "./constants";
 import { AssistantStorage, type PersistedAssistantSession } from "./storage";
@@ -154,26 +161,6 @@ function filenameFromUri(uri: string): string | undefined {
   const path = uri.split("?")[0]?.split("#")[0] ?? "";
   const segments = path.split("/").filter(Boolean);
   return segments[segments.length - 1] || undefined;
-}
-
-function toSafeUserMessage(prompt: ContentBlock[]): ModelMessage {
-  const content: TextPart[] = prompt.map((block) => {
-    if (block.type === "text") return { type: "text", text: block.text };
-    if (block.type === "image") return { type: "text", text: "[Image]" };
-    if (block.type === "audio") return { type: "text", text: "[Audio]" };
-    if (block.type === "resource") {
-      return {
-        type: "text",
-        text: "text" in block.resource ? block.resource.text : `[Resource: ${block.resource.uri}]`,
-      };
-    }
-    if (block.type === "resource_link") return { type: "text", text: `[Resource: ${block.uri}]` };
-    return { type: "text", text: "[Unsupported content]" };
-  });
-  return {
-    role: "user",
-    content: content.length ? content : [{ type: "text", text: "[empty message]" }],
-  };
 }
 
 function toModelContent(prompt: ContentBlock[]): Array<TextPart | ImagePart | FilePart> {
@@ -792,8 +779,6 @@ export class AssistantAgent {
     const session = await this.ensureSession();
     await this.dreamBeforePrompt(session);
     if (session.abortController) throw new Error("A prompt is already streaming for this session.");
-    if (!session.modelId) throw new Error("No model available for Assistant.");
-    const modelId = session.modelId;
 
     const startedAt = new Date().toISOString();
     const userMessage: ModelMessage = { role: "user", content: toModelContent(params.prompt) };
@@ -802,6 +787,9 @@ export class AssistantAgent {
     let text = "";
 
     try {
+      // Inside the try so a missing model still goes through history recovery.
+      if (!session.modelId) throw new Error("No model available for Assistant.");
+      const modelId = session.modelId;
       const mcpTools = await this.ensureMcpTools();
       const memory = await this.options.storage.loadMemory();
       const workerTools = createWorkerTools({
@@ -887,22 +875,19 @@ export class AssistantAgent {
               );
             }
           }
-          // stepNumber is zero-based, so the last allowed step has stepsLeft === 1.
-          const stepsLeft = MAX_STEPS_PER_TURN - stepNumber;
-          const lastStep = stepsLeft <= 1;
-          if (lastStep) {
-            notices.push(
-              `[Fello notice="steps"] This is the last step of this turn and tools are disabled. Reply to the user now: say what is done, what is still unfinished, and that they can ask you to continue. Do not try to call tools.`,
-            );
-          } else if (stepsLeft <= STEP_LIMIT_WARNING_STEPS) {
-            notices.push(
-              `[Fello notice="steps"] ${stepsLeft} steps are left in this turn, and tools are disabled on the last one, where you must reply. Stop exploring and wrap up now. If the task is not nearly done, ${hasWorkerTools ? "hand the rest to a worker with worker_run, or " : ""}write down what is done and what remains, and tell the user they can ask you to continue.`,
-            );
-          }
+          const limit = buildStepLimitNotice({
+            stepNumber,
+            maxSteps: MAX_STEPS_PER_TURN,
+            warningSteps: STEP_LIMIT_WARNING_STEPS,
+            delegationHint: hasWorkerTools
+              ? "hand the rest to a worker with worker_run"
+              : undefined,
+          });
+          if (limit) notices.push(limit.notice);
           if (!notices.length) return attached ? { messages: attached } : {};
           return {
             messages: [...messages, { role: "user", content: notices.join("\n\n") }],
-            ...(lastStep ? { toolChoice: "none" as const } : {}),
+            ...(limit?.lastStep ? { toolChoice: "none" as const } : {}),
           };
         },
         abortSignal: abortController.signal,
@@ -911,8 +896,14 @@ export class AssistantAgent {
             ? undefined
             : { openaiCompatible: { reasoningEffort: session.thoughtLevel } },
       });
+      // streamText does not make for-await throw: request failures (HTTP errors, error
+      // events inside the stream) only show up as error parts. Record it and throw after the
+      // loop, otherwise the turn ends silently with an empty reply and end_turn.
+      let streamError: unknown;
       for await (const part of result.stream) {
-        if (part.type === "text-delta") {
+        if (part.type === "error") {
+          streamError = part.error;
+        } else if (part.type === "text-delta") {
           text += part.text;
           await this.connection?.sessionUpdate({
             sessionId: this.options.sessionId,
@@ -931,8 +922,24 @@ export class AssistantAgent {
           });
         }
       }
-      const [usage, responseMessages] = await Promise.all([result.usage, result.responseMessages]);
-      await this.appendHistory(session, startedAt, [userMessage, ...responseMessages]);
+      // Throw the original error: result.usage would reject with NoOutputGeneratedError,
+      // which has no cause and loses the status code and the provider's message.
+      if (streamError !== undefined) throw streamError;
+      const [usage, responseMessages, finalStep] = await Promise.all([
+        result.usage,
+        result.responseMessages,
+        result.finalStep,
+      ]);
+      // Finish reason "length" with no visible reply: the provider reports no error, it just
+      // returns empty content.
+      const emptyError = emptyReplyError(finalStep.finishReason, text);
+      if (emptyError) throw emptyError;
+      // Keep out a tail without a finished answer (step limit reached, etc.): its last tool
+      // result was never confirmed to fit the context window, and history is sent in full later.
+      await this.appendHistory(session, startedAt, [
+        userMessage,
+        ...trimUnfinishedTurnTail(responseMessages),
+      ]);
       session.contextUsedTokens = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
       await this.persistSession(session);
       await this.usageUpdate({ used: session.contextUsedTokens, size: this.contextWindowTokens });
@@ -947,15 +954,17 @@ export class AssistantAgent {
       return { stopReason: "end_turn", usage: responseUsage };
     } catch (error) {
       const cancelled = abortController.signal.aborted;
-      const recovery: ModelMessage[] = [toSafeUserMessage(params.prompt)];
-      if (text)
+      const recovery: ModelMessage[] = [buildSafeUserMessage(params.prompt)];
+      if (text.trim())
         recovery.push({
           role: "assistant",
-          content: `${text}\n\n[${cancelled ? "Cancelled" : "Interrupted"}]`,
+          content: cancelled
+            ? `${text}\n\n_[Generation stopped by user — continue from user's request]_`
+            : `${text}\n\n_[Generation interrupted — continue from user's request]_`,
         });
       await this.appendHistory(session, startedAt, recovery);
       if (cancelled) return { stopReason: "cancelled" };
-      throw error;
+      throw new Error(describeRequestFailure(error), { cause: error });
     } finally {
       if (session.abortController === abortController) session.abortController = null;
     }

@@ -2,15 +2,12 @@ import { randomUUID } from "crypto";
 import { readFileSync, statSync } from "fs";
 import { join } from "path";
 import {
-  APICallError,
-  RetryError,
   isStepCount,
   streamText,
   generateText,
   type ModelMessage,
   type ProviderMetadata,
   type StepResult,
-  type TextPart,
   type ToolSet,
 } from "ai";
 import type {
@@ -18,7 +15,6 @@ import type {
   CancelNotification,
   CloseSessionRequest,
   CloseSessionResponse,
-  ContentBlock,
   DeleteSessionRequest,
   DeleteSessionResponse,
   InitializeRequest,
@@ -60,6 +56,13 @@ import {
   savePersistedSessionState,
 } from "./storage";
 import { BASE_SYSTEM_PROMPT } from "./system-prompts";
+import {
+  buildSafeUserMessage,
+  buildStepLimitNotice,
+  describeRequestFailure,
+  emptyReplyError,
+  trimUnfinishedTurnTail,
+} from "../shared/node/agent-utils";
 import type { ApiLanguageModel } from "./api-language-model";
 import { createSubagentTool } from "./subagent-tool";
 import { createImageTools } from "./image-tools";
@@ -145,41 +148,12 @@ function isOpenAICompatibleModelsResponse(value: unknown): value is OpenAICompat
   return Array.isArray(maybe.data);
 }
 
-const AGENT_DESCRIPTION = "Fello/0.1.1 CodeAgent ApiAgent opencode codex";
+/** 单轮对话允许的最大模型步数。 */
+const MAX_STEPS_PER_TURN = 512;
+/** 剩余步数不超过该值时，每一步都带一条剩余步数提醒；最后一步禁用工具。 */
+const STEP_LIMIT_WARNING_STEPS = 16;
 
-/** 将 ContentBlock 列表转为纯文本版本的 ModelMessage（用于失败恢复，避免非 text block 污染历史） */
-function buildSafeUserMessage(prompt: ContentBlock[]): ModelMessage {
-  const safeContent: TextPart[] = prompt.map((block) => {
-    if (block.type === "text") {
-      return textContentToTextPart(block);
-    }
-    if (block.type === "image") {
-      const desc = block.uri ? `[Image: ${block.uri}]` : `[Image]`;
-      return textContentToTextPart({ text: desc });
-    }
-    if (block.type === "audio") {
-      return textContentToTextPart({ text: `[Audio]` });
-    }
-    if (block.type === "resource") {
-      const resource = block.resource;
-      if ("text" in resource) {
-        return textContentToTextPart({ text: resource.text });
-      }
-      const uri = resource.uri || "";
-      const mime = resource.mimeType || "unknown";
-      return textContentToTextPart({ text: `[Resource: ${uri} (${mime})]` });
-    }
-    if (block.type === "resource_link") {
-      return textContentToTextPart({ text: `[Resource: ${block.uri}]` });
-    }
-    return textContentToTextPart({ text: `[Unknown content]` });
-  });
-  // 保底：空 prompt 给一个占位文本
-  if (safeContent.length === 0) {
-    safeContent.push({ type: "text", text: "[empty message]" });
-  }
-  return { role: "user", content: safeContent };
-}
+const AGENT_DESCRIPTION = "Fello/0.1.1 CodeAgent ApiAgent opencode codex";
 
 const AVAILABLE_COMMANDS: AvailableCommand[] = [
   { name: "compact", description: "Compress conversation context" },
@@ -204,37 +178,6 @@ The summary below covers the earlier portion of the conversation.
 ${summary}
 </previous_conversation_summary>`,
   };
-}
-
-/**
- * 把 AI SDK 的请求错误整理成一句可直接展示的文案。
- *
- * APICallError 的 message 通常是 provider 返回的 error.message；但如果响应体
- * 不是预期的错误 JSON，AI SDK 只会用 HTTP statusText（例如 "Unauthorized"），
- * 信息量不足，这时改用截断后的 responseBody。RetryError（重试用尽）则取最后
- * 一次真实错误，避免只剩 "Failed after N attempts"。
- *
- * 这段文案会随 ACP 错误回传（error.data.details），最终进入会话 toast 和
- * iLink 回复，因此要面向用户、可读。
- */
-function describeRequestFailure(error: unknown): string {
-  const apiError = APICallError.isInstance(error)
-    ? error
-    : RetryError.isInstance(error) && APICallError.isInstance(error.lastError)
-      ? error.lastError
-      : null;
-  if (!apiError) {
-    return error instanceof Error ? error.message : String(error);
-  }
-
-  const status = apiError.statusCode ? `HTTP ${apiError.statusCode}` : "";
-  const message = apiError.message.trim();
-  // 非 JSON 错误体（如网关返回的 HTML）压成一行，避免污染 toast。
-  const body = (apiError.responseBody ?? "").replace(/\s+/g, " ").trim();
-  // data 有值说明响应体已被 provider 解析成错误对象，message 就是其中的描述。
-  const detail = apiError.data !== undefined || !body ? message : body;
-  const truncated = detail.length > 500 ? `${detail.slice(0, 500)}…` : detail;
-  return [status, truncated].filter(Boolean).join(": ") || "Request failed";
 }
 
 /**
@@ -908,16 +851,36 @@ export abstract class ApiAgent {
         system: mainSystemPrompt,
         messages: [...session.history, userMessage],
         tools: allTools,
-        stopWhen: isStepCount(512),
-        prepareStep: ({ messages }) => {
-          const next = imageTools.injectPendingImages(messages);
-          return next ? { messages: next } : undefined;
+        stopWhen: isStepCount(MAX_STEPS_PER_TURN),
+        prepareStep: ({ stepNumber, messages }) => {
+          const attached = imageTools.injectPendingImages(messages);
+          // 临近步数上限时追加一条仅当步有效的提醒（不入历史），最后一步禁用工具，
+          // 保证本轮以一段收尾回复结束，而不是停在工具调用之后。
+          const limit = buildStepLimitNotice({
+            stepNumber,
+            maxSteps: MAX_STEPS_PER_TURN,
+            warningSteps: STEP_LIMIT_WARNING_STEPS,
+          });
+          if (!limit) return attached ? { messages: attached } : undefined;
+          return {
+            messages: [...(attached ?? messages), { role: "user" as const, content: limit.notice }],
+            ...(limit.lastStep ? { toolChoice: "none" as const } : {}),
+          };
         },
         abortSignal: abortController.signal,
         providerOptions: this.buildReasoningProviderOptions(session.thoughtLevel),
       });
 
+      // streamText 不会让 for-await 抛错：请求失败（HTTP 错误、流内 error 事件等）
+      // 只会以 error part 出现在流里。这里记下，循环结束后统一抛出，
+      // 否则这一轮会以空回复 + end_turn 静默结束。
+      let streamError: unknown;
       for await (const part of result.stream) {
+        if (part.type === "error") {
+          streamError = part.error;
+          continue;
+        }
+
         if (!this.connection) continue;
 
         if (part.type === "text-delta") {
@@ -970,9 +933,13 @@ export abstract class ApiAgent {
         }
       }
 
+      // 直接抛出原始错误，避免后面 result.usage 因 NoOutputGeneratedError（不带 cause）
+      // 丢失状态码与 provider 返回的原文。
+      if (streamError !== undefined) throw streamError;
+
       // result.usage 是所有 step 的合计（per-turn 总量，用于 ACP 上报；totalUsage 已废弃）。
-      // responseMessages 包含本轮所有 step 的 assistant/tool 消息，必须完整写入历史，
-      // 否则多步工具调用的中间消息会在下一轮丢失。
+      // responseMessages 包含本轮所有 step 的 assistant/tool 消息，已收尾的部分必须完整
+      // 写入历史（见下方 trimUnfinishedTurnTail），否则多步工具调用的中间消息会在下一轮丢失。
       // 上下文窗口占用仍按最后一个 step 的 input + output tokens 估算。
       const [turnUsage, finalStep, steps, responseMessages] = await Promise.all([
         result.usage,
@@ -981,12 +948,19 @@ export abstract class ApiAgent {
         result.responseMessages,
       ]);
 
+      // finish reason 为 length 且没有任何可见回复：上游不会报错，只是返回空内容。
+      const emptyError = emptyReplyError(finalStep.finishReason, accumulatedText);
+      if (emptyError) throw emptyError;
+
       const finalStepUsage = finalStep.usage;
       const contextUsedTokens =
         (finalStepUsage.inputTokens ?? 0) + (finalStepUsage.outputTokens ?? 0);
       const historyBeforeTurn = session.history.slice();
-      session.history.push(userMessage, ...responseMessages);
-      await this.appendSessionHistory(session.id, userMessage, ...responseMessages);
+      // 没有收尾的尾部（步数用尽等）不写入：其中最后一个工具结果没有被任何后续模型响应
+      // 验证过能放进上下文窗口，写入后会让之后的每次请求（含 compact）都带着它。
+      const persistedMessages = trimUnfinishedTurnTail(responseMessages);
+      session.history.push(userMessage, ...persistedMessages);
+      await this.appendSessionHistory(session.id, userMessage, ...persistedMessages);
       session.contextUsedTokens = contextUsedTokens;
 
       // Build per-step token breakdown and estimate input composition.
