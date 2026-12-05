@@ -129,6 +129,8 @@ export function AssistantChat({
         loadPreviousHistory={() => loadPreviousSessionHistory(assistantId)}
         avatar={HatGlasses}
         name={assistantName}
+        // Dream 不产生 ACP 通知，所以用消息列表末尾的独立状态行持续展示「正在沉淀记忆」。
+        activityText={status?.dreaming ? t("assistant.dreaming", "Dreaming…") : null}
       />
 
       <AssistantChatInput

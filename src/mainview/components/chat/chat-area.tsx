@@ -48,6 +48,11 @@ export interface ChatAreaViewProps {
   handleScrollToBottomEvents?: boolean;
   /** 是否响应 document 级的「跳到指定消息」事件；默认开启。 */
   handleScrollToMessageEvents?: boolean;
+  /**
+   * 流式之外的长任务文案（例如助理正在记忆沉淀）。设置后在消息列表末尾单独显示
+   * shimmer 状态行（不属于任何对话 item），不需要等 1 秒的「思考中」延迟。
+   */
+  activityText?: string | null;
 }
 
 function ChatAreaViewImpl({
@@ -63,10 +68,13 @@ function ChatAreaViewImpl({
   focusTargetId = "chat-area",
   handleScrollToBottomEvents = true,
   handleScrollToMessageEvents = true,
+  activityText = null,
 }: ChatAreaViewProps) {
   const { t } = useTranslation();
   const sessionId = session.id;
   const isStreaming = session.isStreaming;
+  // 空串按「没有」处理，避免调用方条件表达式传进来一个空状态行。
+  const externalActivity = activityText?.trim() ? activityText : null;
   const [isLoadingEarlier, setIsLoadingEarlier] = useState(false);
   const isLoadingEarlierRef = useRef(false);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
@@ -705,6 +713,15 @@ function ChatAreaViewImpl({
               </div>
             );
           })}
+
+          {/* 长任务状态行（如助理记忆沉淀）独立排在所有消息组之后，不挤占末组的位置。 */}
+          {externalActivity && (
+            <div className="w-full max-w-5xl mx-auto px-10 pb-4">
+              <div className="text-[11px] text-muted-foreground/50 uppercase tracking-widest">
+                <span className="animate-shimmer-text">{externalActivity}</span>
+              </div>
+            </div>
+          )}
         </div>
       </ScrollArea>
 
