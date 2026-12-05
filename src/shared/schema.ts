@@ -1280,8 +1280,15 @@ export type FelloIPCRequests = {
     /**
      * `error`（可选）：agent 在正常响应里报告失败原因时由适配器提取，
      * 例如 CodeBuddy 的 `stopReason: "refusal"` + `_meta["codebuddy.ai/errorMessage"]`。
+     * `queued`：这一轮没有开始，消息已进入待发送队列（助理 Dream 竞态）；
+     * 渲染层据此撤掉乐观消息，不要当成错误提示。
      */
-    response: { stopReason: string; usage?: Usage | null | undefined; error?: string };
+    response: {
+      stopReason: string;
+      usage?: Usage | null | undefined;
+      error?: string;
+      queued?: boolean;
+    };
   };
   /** 取消当前正在生成的回答/任务 */
   cancelPrompt: { params: { sessionId: string }; response: void };

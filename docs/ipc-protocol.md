@@ -112,7 +112,7 @@ sendPrompt: {
 | `newSession` | `{ projectId, agentId, mcpServers?, features?, permissionMode? }` | `{ sessionId, initializeInfo, models, modes, thoughtLevels }` | 创建新会话 |
 | `loadSession` | `{ sessionId, force? }` | `{ sessionId, initializeInfo, models, modes, thoughtLevels }` | 恢复已有会话；`force` 可要求重新加载 |
 | `getSessionHistorySegment` | `{ sessionId, segmentId? }` | `{ segmentId, previousSegmentId?, messages }` | 未传 `segmentId` 时获取最新 segment；若其不足 20 个 user group 且存在前驱，会连同前驱一起返回。传入 id 时仅获取指定 segment。`previousSegmentId` 缺失代表没有更早历史。 |
-| `sendPrompt` | `{ sessionId, contents }` | `{ stopReason, usage? }` | 发送用户 Prompt |
+| `sendPrompt` | `{ sessionId, contents }` | `{ stopReason, usage?, error?, queued? }` | 发送用户 Prompt；`queued` 表示这一轮没有开始、消息已进入待发送队列（助理 Dream 竞态） |
 | `cancelPrompt` | `{ sessionId }` | `void` | 取消当前生成 |
 | `enqueuePendingPrompt` | `{ sessionId, contents }` | `PendingPromptsState` | 流式期间把 Prompt 暂存到 backend 内存；只有正常 end_turn 且 autoSend 为 true 才自动 FIFO 发送 |
 | `listPendingPrompts` | `{ sessionId }` | `PendingPromptsState` | 读取待发送列表与 autoSend（窗口重开 / 切回会话时恢复） |

@@ -23,7 +23,7 @@ import { listDiarySummaries, readDiary } from "../../assistant/diary-query";
 import { serverTimeZone } from "../../assistant/reminders/service";
 import { wasFired } from "../../shared/reminder";
 import { ASSISTANT_AGENT_ID } from "../../assistant/constants";
-import { ASSISTANT_BUSY_MESSAGE } from "../../shared/assistant";
+import { AssistantBusyError } from "./errors";
 import { AssistantStorage, type AssistantMessageSegment } from "../../assistant/storage";
 import {
   assistantPaths,
@@ -266,14 +266,6 @@ function enrichNotification(notification: SessionNotification): SessionNotificat
       },
     },
   };
-}
-
-/** Thrown when a reminder is due while the assistant is streaming or dreaming. */
-class AssistantBusyError extends Error {
-  constructor() {
-    super(ASSISTANT_BUSY_MESSAGE);
-    this.name = "AssistantBusyError";
-  }
 }
 
 function emptyStatus(config: AssistantConfig | null, assistantId: string): AssistantStatus {

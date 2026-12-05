@@ -45,7 +45,7 @@ import type { IlinkState } from "../ilink";
 import type { ImageGenerationModule } from "../image-generation";
 import type { ToolboxModule } from "../toolbox";
 import type { AssistantManager } from "../assistant";
-import { ASSISTANT_BUSY_MESSAGE } from "../../shared/assistant";
+import { isAssistantBusyError } from "../assistant/errors";
 import { markIlinkErrorReported } from "./ilink-error";
 
 // ── Types ────────────────────────────────────────────────────────────
@@ -87,7 +87,13 @@ export interface SessionModule {
      * 桌面队列；助理正在 Dream 时先取消它再发送，避免手机端等完整一轮沉淀。
      */
     source?: "ilink";
-  }) => Promise<{ stopReason: string; usage?: Usage | null; error?: string }>;
+  }) => Promise<{
+    stopReason: string;
+    usage?: Usage | null;
+    error?: string;
+    /** 这一轮没有开始：消息已进入待发送队列（助理 Dream 竞态）。 */
+    queued?: boolean;
+  }>;
   /** 取消当前回合；一定会暂停待发送队列（autoSend 置 false）。 */
   cancelPrompt: (params: { sessionId: string }) => Promise<void>;
   enqueuePendingPrompt: (params: {
@@ -255,12 +261,14 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     promptResponse: PromptTurnResult | undefined,
     promptError?: string,
     source?: "ilink",
+    queued = false,
   ): void {
     finishIlinkTurn(sessionId, { promptResponse, promptError }, source);
-    if (isNormalTurnEnd(promptResponse, promptError)) {
+    if (isNormalTurnEnd(promptResponse, promptError) || queued) {
+      // queued 表示这一轮没有开始、消息已重新入队（助理 Dream / 流式竞态），
+      // 队列要像正常结束一样继续，而不是被暂停。
       notifyChatIdle(sessionId);
-    } else if (promptError !== ASSISTANT_BUSY_MESSAGE) {
-      // busy 表示这一轮根本没有开始（例如 Dream 竞态），不能因此把已有队列暂停。
+    } else {
       pausePendingQueue(sessionId);
     }
   }
@@ -968,22 +976,31 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     assistantId: string,
     contents: ContentBlock[],
     source?: "ilink",
-  ) {
+  ): Promise<{ stopReason: string; usage?: Usage | null; error?: string; queued?: boolean }> {
     const sessionId = assistantId;
     startIlinkTyping(ilinkState, sessionId, true);
     let promptResponse: PromptTurnResult | undefined;
     let promptError: string | undefined;
+    let queued = false;
     try {
       promptResponse = await assistant.sendPrompt(assistantId, contents);
       return promptResponse;
     } catch (err) {
+      // Dream 竞态：这一轮根本没有开始。桌面消息改为进入待发送队列并返回 queued，
+      // 由渲染层撤掉乐观气泡；iLink 走自己的「先取消 Dream 再发送」路径，不能把微信
+      // 消息悄悄塞进它看不到的桌面队列。stopReason 只是占位，调用方以 queued 为准。
+      if (source !== "ilink" && isAssistantBusyError(err)) {
+        queued = true;
+        enqueuePendingPrompt({ sessionId, contents });
+        return { stopReason: "cancelled", queued: true };
+      }
       promptError = err instanceof Error ? err.message : String(err);
       if (source === "ilink") markIlinkErrorReported(err);
       throw err;
     } finally {
       // 用户轮次正常结束才续发待发送队列。助理内部的 wake / reminder 直接调用
       // assistant.sendPrompt，不经过这里，因此不会误触发队列续发。
-      finishPromptTurn(sessionId, promptResponse, promptError, source);
+      finishPromptTurn(sessionId, promptResponse, promptError, source, queued);
     }
   }
 

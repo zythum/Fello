@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowUp, Astroid, Gauge, Square } from "lucide-react";
 import type { ContentBlock } from "@agentclientprotocol/sdk";
 import type { AssistantStatus } from "../../../../shared/schema";
-import { ASSISTANT_BUSY_MESSAGE, assistantProjectId } from "../../../../shared/assistant";
+import { assistantProjectId } from "../../../../shared/assistant";
 import { request } from "../../../backend";
 import { useAppStore } from "../../../store";
 import {
@@ -124,6 +124,16 @@ export function AssistantChatInput({
     sendImmediately,
   } = usePendingSubmit(assistantId);
 
+  /** 撤掉乐观插入的用户气泡；失败与转入待发送队列时都要撤，避免留下幽灵消息。 */
+  const dropOptimisticMessage = useCallback(
+    (displayId: string) => {
+      useAppStore.getState().updateSessionState(assistantId, (state) => ({
+        messages: state.messages.filter((message) => message.displayId !== displayId),
+      }));
+    },
+    [assistantId],
+  );
+
   /** 立即发送（调用方需保证当前连接正常且没有正在进行的生成/Dream）。 */
   const sendNow = useCallback(
     async (value: ChatTextareaSubmitValue) => {
@@ -155,6 +165,12 @@ export function AssistantChatInput({
         );
         try {
           const result = await request.sendPrompt({ sessionId: assistantId, contents });
+          if (result.queued) {
+            // Dream 竞态：后端没有开始这一轮，已把消息放进待发送队列。
+            // 撤掉乐观气泡，由待发送列表负责展示与手动发送。
+            dropOptimisticMessage(displayId);
+            return;
+          }
           const finishedNormally =
             result.stopReason === "end_turn" || result.stopReason === "cancelled";
           if (result.error || !finishedNormally) {
@@ -165,20 +181,8 @@ export function AssistantChatInput({
           }
         } catch (error) {
           // The message never reached the backend, so drop the optimistic copy (matched by its displayId).
-          useAppStore.getState().updateSessionState(assistantId, (state) => ({
-            messages: state.messages.filter((message) => message.displayId !== displayId),
-          }));
+          dropOptimisticMessage(displayId);
           const message = error instanceof Error ? error.message : String(error);
-          // Dream 在前端检查之后才启动时的竞态：改为进入待发送队列，不把助理标成连接错误。
-          if (message.includes(ASSISTANT_BUSY_MESSAGE)) {
-            try {
-              await enqueuePending([{ type: "text", text, _meta: { display_id: displayId } }]);
-            } catch (queueError) {
-              console.error("Failed to queue assistant prompt after busy:", queueError);
-              toast.error(t("chatInput.pendingEnqueueFailed", "Failed to queue message."));
-            }
-            return;
-          }
           onStatusChange((current) => ({
             ...(current ?? {
               models: null,
@@ -198,7 +202,7 @@ export function AssistantChatInput({
         activeSendRef.current = false;
       }
     },
-    [assistantId, enqueuePending, t, toast, onStatusChange],
+    [assistantId, dropOptimisticMessage, t, toast, onStatusChange],
   );
 
   const send = useCallback(
