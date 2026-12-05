@@ -59,7 +59,7 @@
 
 ### 与 iLink
 
-个人助理可以作为 iLink 的活跃会话。通知转发、工具调用时 flush、prompt 结束时 flush 都复用会话层逻辑；`assistant-reminder-due` 与 `open-assistant-requested` 支持从系统通知回到助理页。
+个人助理可以作为 iLink 的活跃会话。通知转发、工具调用时 flush、prompt 结束时 flush 都复用会话层逻辑；`assistant-reminder-due` 与 `open-assistant-requested` 支持从系统通知回到助理页。助理作为 iLink 活跃会话时，Dream 的开始 / 完成 / 取消 / 失败会各推一条消息到微信（`ilink.dream*`，结束原因来自 `DreamStatusUpdate.reason`）；未连接、不是活跃会话或应用正在退出时不推送。
 
 ## 运行时
 
@@ -359,6 +359,7 @@ Worker 是助理驱动的普通 ACP 会话，不是 Fello 的 session 记录，�
 - 面板：Calendar / Files / Workers 三个标签页。Files 使用虚拟 project 的共享文件面板。
 - 聊天列：
   - 消息列表复用 `ChatArea`（伪 `SessionInfo`、`showTimeline={false}`）。
+  - Dream 期间在消息列表末尾单独渲染「正在沉淀记忆…」状态行（`ChatArea` 的 `activityText`），不属于任何消息组，也不影响末组的用时 / 复制操作栏。
   - 输入区复用 `ChatTextarea`，但 `attachments={null}`（助理不支持附件），草稿复用 `sessionStates.draftInput`。
   - 语音交互与会话一致：提交前先停止语音输入；流式或 Dream 期间键盘与语音提交都进入 backend 待发送队列，空闲后自动发送；取消 / 失败时暂停并由用户在待发送列表点「发送」继续，不再打断当前生成或 Dream。
   - 模型 / 思考等级下拉在 `rightSlot`；发送 / 停止按钮在 `primaryAction`；支持语音与 TTS 朗读。
