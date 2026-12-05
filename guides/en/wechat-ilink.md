@@ -47,6 +47,8 @@ After connecting WeChat, you need to assign an AI session to handle incoming WeC
 | Long text splitting | Replies over 2000 characters are auto-split before sending (WeChat limit) |
 | Typing status | The other party sees a "typing" status while the Agent is processing |
 
+> 💡 **Takes over the active session:** A normal WeChat message first interrupts the current Agent response, pauses the desktop pending queue (content is kept for manual sending), and then sends the message. If the assistant is consolidating memory (Dream), the message waits for Dream to finish.
+
 ### WeChat `!` Commands
 
 Messages starting with `!` sent in WeChat are treated as commands. A command **interrupts the current Agent execution** (cancels an ongoing response immediately), then performs the corresponding action:

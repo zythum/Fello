@@ -406,13 +406,17 @@ export function initBackend(
     },
     async updateAssistantConfig({ assistantId, patch }) {
       const next = await assistant.updateConfig(assistantId, patch);
+      if (patch.disabled === true) session.clearPendingPrompts(assistantId);
       if (patch.disabled === true && ilink.state.getActiveSessionId() === assistantId) {
         await ilink.setActiveIlinkSession({ sessionId: null });
       }
       return next;
     },
     async deleteAssistant({ assistantId }) {
+      session.clearPendingPrompts(assistantId);
       await assistant.delete(assistantId);
+      // 删除期间可能还有 in-flight 自动发送把队列放回来，收尾再清一次。
+      session.clearPendingPrompts(assistantId);
       await watcher.syncWatchers();
       if (ilink.state.getActiveSessionId() === assistantId) {
         await ilink.setActiveIlinkSession({ sessionId: null });
@@ -479,6 +483,18 @@ export function initBackend(
     },
     async cancelPrompt(params) {
       return session.cancelPrompt(params);
+    },
+    async enqueuePendingPrompt(params) {
+      return session.enqueuePendingPrompt(params);
+    },
+    async listPendingPrompts(params) {
+      return session.listPendingPrompts(params);
+    },
+    async cancelPendingPrompt(params) {
+      return session.cancelPendingPrompt(params);
+    },
+    async sendPendingPromptNow(params) {
+      session.sendPendingPromptNow(params);
     },
     async updateSession(params) {
       return session.updateSession(params);

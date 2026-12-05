@@ -14,7 +14,6 @@
     "noInput": "No input",
     "errorProcessing": "Sorry, something went wrong. Please try again.",
     "permissionRequest": "Permission Request",
-    "promptError": "❌ Error: {{error}}",
     "promptMaxTokens": "⚠️ Reached maximum token limit",
     "promptMaxTurnRequests": "⚠️ Reached maximum turn limit",
     "promptRefusal": "⚠️ Model refused to respond",

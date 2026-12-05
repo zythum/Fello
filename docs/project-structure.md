@@ -196,6 +196,7 @@ fello/
 │       │   ├── clipboard.ts              # 剪贴板工具（HTTP fallback + 粘贴检测）
 │       │   ├── session-state-reducer.ts  # ACP 事件解析器，将 SessionUpdate 转换为 ChatMessage
 │       │   ├── session-selectors.ts      # Zustand 细粒度选择器 Hooks（避免不必要的重渲染）
+│       │   ├── use-pending-submit.ts     # 待发送队列的 backend 同步 / 入队 / 取消
 │       │   ├── shiki-preload.ts          # Shiki 代码高亮预加载（@pierre/diffs 内置）
 │       │   ├── chat-message.ts           # 多态消息类型定义与 ContentBlock 鉴别器
 │       │   ├── file-url.ts              # 文件 URL 解析（Electron/WebUI 环境适配）
@@ -241,6 +242,7 @@ fello/
 │       │   ├── chat/                 # 会话与个人助理共用的聊天组件
 │       │   │   ├── chat-area.tsx     # 消息流渲染与滚动控制
 │       │   │   ├── chat-textarea.tsx # 输入区公共外壳 (MentionsInput、#/@ 建议面板、工具栏)
+│       │   │   ├── pending-submit.tsx # 输入框内的待发送列表 (取消 / 附件数量)
 │       │   │   ├── chat-ask-user-dialog.tsx # Ask User 弹窗
 │       │   │   └── chat-timeline.tsx # 聊天时间线导航
 │       │   ├── files/                # 文件浏览（会话 / 个人助理 / 自动化任务共用）

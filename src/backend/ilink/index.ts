@@ -23,6 +23,7 @@ import { ALL_FEATURES } from "../../shared/constants";
 import { resolveSessionTitle } from "../../shared/session-title";
 import type { BackendContext } from "../types";
 import type { SessionModule } from "../session";
+import { isIlinkErrorReported } from "../session/ilink-error";
 import type { AskUserModule } from "../ask-user";
 import { t } from "../i18n";
 
@@ -323,11 +324,12 @@ export function createIlinkModule(ctx: BackendContext): IlinkModule {
     }
 
     try {
-      await h.sendPrompt({ sessionId, contents });
+      await h.sendPrompt({ sessionId, contents, source: "ilink" });
     } catch (err) {
       console.error("[iLink] Failed to route message to session:", err);
-      if (msg.from_user_id)
+      if (!isIlinkErrorReported(err) && msg.from_user_id) {
         await bridge?.sendTextReply(msg.from_user_id, t("ilink.errorProcessing"));
+      }
     }
   }
 
@@ -883,14 +885,20 @@ export function createIlinkModule(ctx: BackendContext): IlinkModule {
         return;
       }
       getHandlers()
-        .sendPrompt({ sessionId, contents: [{ type: "text", text: entry.content }] })
+        .sendPrompt({
+          sessionId,
+          contents: [{ type: "text", text: entry.content }],
+          source: "ilink",
+        })
         .then(() => {
           if (msg.from_user_id)
             bridge?.sendTextReply(msg.from_user_id, t("ilink.snippetSent", { title: entry.title }));
         })
         .catch((err: unknown) => {
           console.error("[iLink] Failed to send snippet:", err);
-          if (msg.from_user_id) bridge?.sendTextReply(msg.from_user_id, t("ilink.errorProcessing"));
+          if (!isIlinkErrorReported(err) && msg.from_user_id) {
+            bridge?.sendTextReply(msg.from_user_id, t("ilink.errorProcessing"));
+          }
         });
     };
     commandPending = pending;

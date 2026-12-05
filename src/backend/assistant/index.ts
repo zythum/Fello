@@ -23,6 +23,7 @@ import { listDiarySummaries, readDiary } from "../../assistant/diary-query";
 import { serverTimeZone } from "../../assistant/reminders/service";
 import { wasFired } from "../../shared/reminder";
 import { ASSISTANT_AGENT_ID } from "../../assistant/constants";
+import { ASSISTANT_BUSY_MESSAGE } from "../../shared/assistant";
 import { AssistantStorage, type AssistantMessageSegment } from "../../assistant/storage";
 import {
   assistantPaths,
@@ -64,6 +65,15 @@ export interface AssistantModule {
   /** Stops everything, including workers and reminder timers. Called on app shutdown. */
   shutdown: () => Promise<void>;
   getStatus: () => AssistantStatus;
+  /** Whether wake messages are actively pending (fresh / busy) or being delivered. */
+  hasPendingWakes: () => boolean;
+  /** Resolve after the currently running Dream finishes; immediate when no Dream is running. */
+  waitForDream: () => Promise<void>;
+  /**
+   * 订阅「真正空闲」：已连接、非 streaming、非 Dream，且没有活跃 wake。
+   * 退避重试中的失败 wake 不算活跃；注册时如果已经空闲，会异步回调一次。
+   */
+  onIdle: (listener: () => void) => () => void;
   /** Clear the Dream failure shown in the UI (without touching the next Dream schedule). */
   dismissDreamError: () => void;
   /** Run a Dream now (manual trigger); returns why it did not start when it didn't. */
@@ -96,6 +106,12 @@ export interface AssistantManager {
   listConfigs: () => AssistantConfig[];
   getConfig: (assistantId: string) => AssistantConfig | null;
   getStatus: (assistantId: string) => AssistantStatus;
+  /** Whether the assistant still has active wake work (fresh / busy / delivering). */
+  hasPendingWakes: (assistantId: string) => boolean;
+  /** Resolve after the currently running Dream finishes; immediate when no Dream is running. */
+  waitForDream: (assistantId: string) => Promise<void>;
+  /** 订阅助理空闲事件；返回取消订阅函数。 */
+  onIdle: (assistantId: string, listener: () => void) => () => void;
   /** Clear the Dream failure shown in the UI; no-op when the assistant is not running. */
   dismissDreamError: (assistantId: string) => void;
   /** Run a Dream now (manual trigger); returns why it did not start when it didn't. */
@@ -251,7 +267,7 @@ function enrichNotification(notification: SessionNotification): SessionNotificat
 /** Thrown when a reminder is due while the assistant is streaming or dreaming. */
 class AssistantBusyError extends Error {
   constructor() {
-    super("Assistant is busy.");
+    super(ASSISTANT_BUSY_MESSAGE);
     this.name = "AssistantBusyError";
   }
 }
@@ -299,10 +315,12 @@ function createAssistantRuntime(
     ...emptyStatus(initialConfig, assistantId),
     enabled: isEnabled(),
   };
+  const dreamWaiters = new Set<() => void>();
 
   // Wakes are messages injected into the assistant's chat: reminder deliveries and worker
   // events. They wait until the assistant is connected and idle. A reminder wake that cannot be
-  // delivered within REMINDER_WAKE_EXPIRY_MS is dropped; worker wakes stay queued until delivered.
+  // delivered within REMINDER_WAKE_EXPIRY_MS is dropped; failed worker wakes keep retrying in
+  // backoff, but don't count as "active" while they wait (so they don't block pending prompts).
   const REMINDER_WAKE_EXPIRY_MS = 60 * 60 * 1000;
   type Wake = {
     key: string;
@@ -323,6 +341,48 @@ function createAssistantRuntime(
   const pendingWakes: Wake[] = [];
   let draining = false;
   let drainRetry: ReturnType<typeof setTimeout> | null = null;
+  let idleNotifyTimer: ReturnType<typeof setTimeout> | null = null;
+  const idleListeners = new Set<() => void>();
+
+  /**
+   * 是否存在「活跃」wake：正在投递，或排队但还没失败过（fresh / busy 等待）。
+   * failedAttempts > 0 的 wake 处于退避重试，不算活跃，不阻塞 pending。
+   */
+  function hasActiveWakes(): boolean {
+    return draining || pendingWakes.some((wake) => (wake.failedAttempts ?? 0) === 0);
+  }
+
+  /** 真正空闲：已连接、非 streaming、非 Dream、没有活跃 wake。 */
+  function isRuntimeIdle(): boolean {
+    return (
+      status.connectionStatus === "connected" &&
+      !status.isStreaming &&
+      !status.dreaming &&
+      !hasActiveWakes()
+    );
+  }
+
+  function notifyIdleIfIdle(): void {
+    if (!isRuntimeIdle() || idleNotifyTimer) return;
+    // 延后一拍：让当前 assistant.sendPrompt 的调用方（尤其是 sendAssistantPrompt
+    // 的 iLink 收尾）先完成，再启动下一条 pending，避免回复顺序交错。
+    idleNotifyTimer = setTimeout(() => {
+      idleNotifyTimer = null;
+      if (!isRuntimeIdle()) return;
+      for (const listener of [...idleListeners]) {
+        if (!isRuntimeIdle()) break;
+        listener();
+      }
+    }, 0);
+  }
+
+  function onIdle(listener: () => void): () => void {
+    idleListeners.add(listener);
+    if (isRuntimeIdle()) queueMicrotask(listener);
+    return () => {
+      idleListeners.delete(listener);
+    };
+  }
 
   async function publishWorkers(): Promise<void> {
     try {
@@ -353,7 +413,17 @@ function createAssistantRuntime(
     workspaceRoot: paths.workspace,
     filesystem: deps.filesystem,
     notify: (text) => {
-      enqueueWake({ key: `worker:${randomUUID()}`, render: () => text, at: Date.now() });
+      enqueueWake({
+        key: `worker:${randomUUID()}`,
+        render: (attempt) => {
+          const retry = attempt - 1;
+          if (retry <= 0) return text;
+          // 与提醒一致：失败重投时带 retry="N"，避免模型把同一个 worker 事件
+          // 当成多次新事件。tag 解析器忽略这个属性，只影响模型看到的文本。
+          return text.replace(/^\[Worker([^\]]*)\]/, `[Worker$1 retry="${retry}"]`);
+        },
+        at: Date.now(),
+      });
     },
     onChange: () => {
       void publishWorkers();
@@ -430,9 +500,13 @@ function createAssistantRuntime(
   async function drainWakes(): Promise<void> {
     if (draining) return;
     draining = true;
+    const attemptedKeys = new Set<string>();
     try {
       while (pendingWakes.length > 0) {
         const wake = pendingWakes[0];
+        // 一次 drain 里每条 wake 最多尝试一次；失败项移到队尾后不会在同一轮重试，
+        // 这样队首的失败 wake 不会挡住后面的 fresh wake。
+        if (attemptedKeys.has(wake.key)) break;
         // Expiry and validity are checked before connection state, so a long disconnect
         // still expires or drops outdated items.
         if (wake.expireMs !== undefined && Date.now() - wake.at > wake.expireMs) {
@@ -445,6 +519,7 @@ function createAssistantRuntime(
         }
         if (!bridge?.isConnected || status.isStreaming || status.dreaming) break;
         pendingWakes.shift();
+        attemptedKeys.add(wake.key);
         const attempt = (wake.failedAttempts ?? 0) + 1;
         try {
           await sendPrompt([{ type: "text", text: wake.render(attempt) }], { onlyIfIdle: true });
@@ -455,25 +530,45 @@ function createAssistantRuntime(
             break;
           }
           console.error(`[assistant:${assistantId}] Failed to deliver wake:`, error);
-          // The failed attempt most likely appended its user message to the model history
-          // already, so the next delivery is marked as a retry instead of looking like the
-          // user sent the same reminder again.
-          pendingWakes.unshift({ ...wake, failedAttempts: attempt });
-          break;
+          // 失败后进入 60 秒退避重试。failedAttempts > 0 的 wake 不算「活跃」，
+          // 因此不会阻塞待发送队列；worker 事件也不会因为一次偶发失败而丢失。
+          // 失败尝试可能已经写入模型历史，下一次带 retry="N" 避免模型把同一条
+          // 提醒当成多次用户输入。放到队尾让后面的 fresh wake 先试一次。
+          pendingWakes.push({ ...wake, failedAttempts: attempt });
+          continue;
         }
-        await wake.onDelivered?.();
+        try {
+          await wake.onDelivered?.();
+        } catch (error) {
+          // 已经投递成功；标记失败不能变成重新投递，否则会重复消息。
+          console.error(`[assistant:${assistantId}] Wake onDelivered failed:`, error);
+        }
       }
     } finally {
       draining = false;
+      if (pendingWakes.length > 0) scheduleDrainRetry();
+      notifyIdleIfIdle();
     }
-    if (pendingWakes.length > 0) scheduleDrainRetry();
   }
 
   function publishStatus() {
     ctx.sendEvent("assistant-status-changed", { assistantId, status });
   }
 
+  function resolveDreamWaiters(): void {
+    for (const resolve of dreamWaiters) resolve();
+    dreamWaiters.clear();
+  }
+
+  function waitForDream(): Promise<void> {
+    if (!status.dreaming) return Promise.resolve();
+    return new Promise((resolve) => {
+      dreamWaiters.add(resolve);
+    });
+  }
+
   function updateStatus(next: Partial<AssistantStatus>) {
+    const wasDreaming = status.dreaming;
     status = {
       ...status,
       ...next,
@@ -482,6 +577,8 @@ function createAssistantRuntime(
       workspace: paths.workspace,
     };
     publishStatus();
+    // Dream 结束（含 stop 把 dreaming 置 false）时唤醒等待者，不再轮询。
+    if (wasDreaming && !status.dreaming) resolveDreamWaiters();
   }
 
   const pendingToolCalls = new Map<string, ToolCallUpdate>();
@@ -633,6 +730,8 @@ function createAssistantRuntime(
           },
           onDreamStatus: ({ dreaming, error }) => {
             updateStatus({ dreaming, dreamError: error });
+            // Dream 结束后先恢复 wake；待发送队列通过 onIdle 事件得到通知，
+            // wake 清空后再继续；已暂停的队列仍等用户主动发送。
             if (!dreaming) void drainWakes();
           },
         },
@@ -729,6 +828,8 @@ function createAssistantRuntime(
     // Check and set the busy state with no await in between, so a user prompt and a reminder cannot both start.
     if (options.onlyIfIdle && (status.isStreaming || status.dreaming))
       throw new AssistantBusyError();
+    // Dream 与普通回合共用 bridge，睡眠期间不允许任何来源插入新的用户轮次。
+    if (status.dreaming) throw new AssistantBusyError();
     if (status.isStreaming) await cancelPrompt();
     updateStatus({ isStreaming: true });
     ctx.sendEvent("prompt-start", { sessionId: assistantId });
@@ -811,6 +912,10 @@ function createAssistantRuntime(
       clearTimeout(drainRetry);
       drainRetry = null;
     }
+    if (idleNotifyTimer) {
+      clearTimeout(idleNotifyTimer);
+      idleNotifyTimer = null;
+    }
     updateStatus({
       connectionStatus: "disconnected",
       isStreaming: false,
@@ -839,6 +944,7 @@ function createAssistantRuntime(
       drainRetry = null;
     }
     pendingWakes.length = 0;
+    idleListeners.clear();
     await stop();
     await workerManager.shutdown();
   }
@@ -849,6 +955,9 @@ function createAssistantRuntime(
     restart,
     shutdown,
     getStatus: () => status,
+    hasPendingWakes: () => hasActiveWakes(),
+    onIdle,
+    waitForDream,
     dismissDreamError: () => {
       if (status.dreamError) updateStatus({ dreamError: undefined });
     },
@@ -1024,6 +1133,14 @@ export function createAssistantManager(
         ...emptyStatus(config ?? null, assistantId),
         enabled: !!config && !config.disabled && isGloballyEnabled(),
       };
+    },
+    hasPendingWakes: (assistantId) => runtimes.get(assistantId)?.hasPendingWakes() ?? false,
+    waitForDream: (assistantId) => runtimes.get(assistantId)?.waitForDream() ?? Promise.resolve(),
+    onIdle: (assistantId, listener) => {
+      const config = configs.get(assistantId);
+      // 不为已禁用 / 全局关闭的助理创建未启动的 runtime；启用后新的队列会重新订阅。
+      if (!config || config.disabled || !isGloballyEnabled()) return () => {};
+      return (runtimes.get(assistantId) ?? ensureRuntime(config)).onIdle(listener);
     },
     dismissDreamError: (assistantId) => {
       runtimes.get(assistantId)?.dismissDreamError();

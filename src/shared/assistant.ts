@@ -7,6 +7,9 @@
  */
 export const ASSISTANT_PROJECT_PREFIX = "__assistant__";
 
+/** 助理正忙（streaming / Dream）时 assistant.sendPrompt 抛出的稳定错误消息。 */
+export const ASSISTANT_BUSY_MESSAGE = "Assistant is busy.";
+
 /** `__assistant__<id>__` — the id is embedded verbatim. */
 export function assistantProjectId(assistantId: string): string {
   return `${ASSISTANT_PROJECT_PREFIX}${assistantId}__`;

@@ -3,15 +3,21 @@ import { useTranslation } from "react-i18next";
 import { ArrowUp, Astroid, Gauge, Square } from "lucide-react";
 import type { ContentBlock } from "@agentclientprotocol/sdk";
 import type { AssistantStatus } from "../../../../shared/schema";
-import { assistantProjectId } from "../../../../shared/assistant";
+import { ASSISTANT_BUSY_MESSAGE, assistantProjectId } from "../../../../shared/assistant";
 import { request } from "../../../backend";
 import { useAppStore } from "../../../store";
-import { useSessionDraftInput } from "../../../lib/session-selectors";
+import {
+  useSessionAskUserRequests,
+  useSessionDraftInput,
+  useSessionIsLoading,
+} from "../../../lib/session-selectors";
 import { nodesToMentionText, resolveMentions } from "../../../lib/mention-utils";
 import { extractErrorMessage, generateUUID } from "@/lib/utils";
 import type { ChatMessage } from "../../../lib/chat-message";
 import { ChatTextarea, type ChatTextareaSubmitValue } from "../../chat/chat-textarea";
 import { PickerMenu } from "../../chat/picker-menu";
+import { PendingSubmitBar } from "../../chat/pending-submit";
+import { usePendingSubmit } from "../../../lib/use-pending-submit";
 import type { VoiceInputButtonRef } from "../../common/voice-input-button";
 import { Button } from "@/components/ui/button";
 import { useMessage } from "../../providers/message";
@@ -47,6 +53,10 @@ export function AssistantChatInput({
   const currentModelId = status?.models?.currentModelId ?? null;
   const availableThoughtLevels = status?.thoughtLevels?.availableThoughtLevels ?? [];
   const currentThoughtLevelId = status?.thoughtLevels?.currentThoughtLevelId ?? null;
+  const isLoading = useSessionIsLoading(assistantId);
+  const askUserRequests = useSessionAskUserRequests(assistantId);
+  const hasActiveAskUser = askUserRequests ? askUserRequests.length > 0 : false;
+  const disabled = !isConnected || isLoading || hasActiveAskUser;
 
   // 分组与二级渲染统一交给 PickerMenu（与会话侧共用一份实现）。
   // 依赖直接取 status 上的稳定引用，避免 `?? []` 产生的临时数组让 memo 每次都失效。
@@ -74,6 +84,8 @@ export function AssistantChatInput({
   const [input, setInput] = useState(draftInput);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const voiceInputRef = useRef<VoiceInputButtonRef>(null);
+  /** 已发出但状态尚未回流（isStreaming 可能还是 false）的窗口内，仍按忙碌处理。 */
+  const activeSendRef = useRef(false);
 
   // 最新输入值：卸载时就地读取，避免 cleanup 闭包捕获旧值（同 session 的 chat-input）。
   const inputValueRef = useRef(input);
@@ -104,6 +116,91 @@ export function AssistantChatInput({
     return () => document.removeEventListener("fello-add-to-chat", handleAddToChat);
   }, []);
 
+  const {
+    pendingSubmits,
+    pendingAutoSend,
+    enqueue: enqueuePending,
+    cancel: cancelPending,
+    sendImmediately,
+  } = usePendingSubmit(assistantId);
+
+  /** 立即发送（调用方需保证当前连接正常且没有正在进行的生成/Dream）。 */
+  const sendNow = useCallback(
+    async (value: ChatTextareaSubmitValue) => {
+      const text = resolveMentions(value.text).trim();
+      if (!text) return;
+      tiks.click();
+      setInput("");
+      useAppStore.getState().updateSessionState(assistantId, () => ({ draftInput: "" }));
+      activeSendRef.current = true;
+      try {
+        // Same as Session: show the message at once with optimistic ids. The backend's copy
+        // carries the same optimistic_id and replaces this one when it arrives.
+        const displayId = generateUUID();
+        const contents: ContentBlock[] = [
+          {
+            type: "text",
+            text,
+            _meta: { display_id: displayId, optimistic_id: generateUUID() },
+          },
+        ];
+        useAppStore.getState().addMessage(assistantId, {
+          role: "user_message",
+          contents,
+          displayId,
+          receivedAt: Date.now(),
+        } satisfies ChatMessage);
+        document.dispatchEvent(
+          new CustomEvent("fello-scroll-to-bottom", { detail: { duration: 0 } }),
+        );
+        try {
+          const result = await request.sendPrompt({ sessionId: assistantId, contents });
+          const finishedNormally =
+            result.stopReason === "end_turn" || result.stopReason === "cancelled";
+          if (result.error || !finishedNormally) {
+            // 失败只做一次性提示，不再写进 assistant status：状态里留一份会让 header 长期挂着旧错误。
+            const message =
+              result.error || result.stopReason || t("assistant.failed", "Assistant failed");
+            toast.error(message);
+          }
+        } catch (error) {
+          // The message never reached the backend, so drop the optimistic copy (matched by its displayId).
+          useAppStore.getState().updateSessionState(assistantId, (state) => ({
+            messages: state.messages.filter((message) => message.displayId !== displayId),
+          }));
+          const message = error instanceof Error ? error.message : String(error);
+          // Dream 在前端检查之后才启动时的竞态：改为进入待发送队列，不把助理标成连接错误。
+          if (message.includes(ASSISTANT_BUSY_MESSAGE)) {
+            try {
+              await enqueuePending([{ type: "text", text, _meta: { display_id: displayId } }]);
+            } catch (queueError) {
+              console.error("Failed to queue assistant prompt after busy:", queueError);
+              toast.error(t("chatInput.pendingEnqueueFailed", "Failed to queue message."));
+            }
+            return;
+          }
+          onStatusChange((current) => ({
+            ...(current ?? {
+              models: null,
+              thoughtLevels: null,
+              sourceAgentId: null,
+              workspace: "",
+            }),
+            connectionStatus: "error",
+            error: message,
+            sourceAgentId: null,
+            enabled: true,
+            isStreaming: false,
+            dreaming: false,
+          }));
+        }
+      } finally {
+        activeSendRef.current = false;
+      }
+    },
+    [assistantId, enqueuePending, t, toast, onStatusChange],
+  );
+
   const send = useCallback(
     async (value: ChatTextareaSubmitValue) => {
       // 与会话一致：提交前先停止语音输入，避免识别结果插回已清空的输入框。
@@ -114,72 +211,24 @@ export function AssistantChatInput({
         toast.error(t("assistant.notConnected", "Personal Assistant is not connected."));
         return;
       }
-      if (isDreaming) {
-        toast.error(t("assistant.busyDreaming", "Wait for Dream to finish."));
+      if (isDreaming || isStreaming || activeSendRef.current) {
+        // 流式或 Dream 期间所有来源都进入 backend 待发送队列，空闲后自动发送，不再打断。
+        const contents: ContentBlock[] = [
+          { type: "text", text, _meta: { display_id: generateUUID() } },
+        ];
+        try {
+          await enqueuePending(contents);
+          setInput("");
+          useAppStore.getState().updateSessionState(assistantId, () => ({ draftInput: "" }));
+        } catch (error) {
+          console.error("Failed to queue assistant prompt:", error);
+          toast.error(t("chatInput.pendingEnqueueFailed", "Failed to queue message."));
+        }
         return;
       }
-      // 与会话一致：语音面板发送允许打断当前生成；普通输入框仍要求等本轮结束。
-      if (isStreaming) {
-        if (value.source !== "voice") {
-          toast.error(t("assistant.busyStreaming", "Wait for the current reply to finish."));
-          return;
-        }
-        await request.cancelPrompt({ sessionId: assistantId });
-      }
-      tiks.click();
-      setInput("");
-      useAppStore.getState().updateSessionState(assistantId, () => ({ draftInput: "" }));
-      // Same as Session: show the message at once with optimistic ids. The backend's copy
-      // carries the same optimistic_id and replaces this one when it arrives.
-      const displayId = generateUUID();
-      const contents: ContentBlock[] = [
-        {
-          type: "text",
-          text,
-          _meta: { display_id: displayId, optimistic_id: generateUUID() },
-        },
-      ];
-      useAppStore.getState().addMessage(assistantId, {
-        role: "user_message",
-        contents,
-        displayId,
-        receivedAt: Date.now(),
-      } satisfies ChatMessage);
-      document.dispatchEvent(
-        new CustomEvent("fello-scroll-to-bottom", { detail: { duration: 0 } }),
-      );
-      try {
-        const result = await request.sendPrompt({ sessionId: assistantId, contents });
-        const finishedNormally =
-          result.stopReason === "end_turn" || result.stopReason === "cancelled";
-        if (result.error || !finishedNormally) {
-          // 失败只做一次性提示，不再写进 assistant status：状态里留一份会让 header 长期挂着旧错误。
-          const message =
-            result.error || result.stopReason || t("assistant.failed", "Assistant failed");
-          toast.error(message);
-        }
-      } catch (error) {
-        // The message never reached the backend, so drop the optimistic copy (matched by its displayId).
-        useAppStore.getState().updateSessionState(assistantId, (state) => ({
-          messages: state.messages.filter((message) => message.displayId !== displayId),
-        }));
-        onStatusChange((current) => ({
-          ...(current ?? {
-            models: null,
-            thoughtLevels: null,
-            sourceAgentId: null,
-            workspace: "",
-          }),
-          connectionStatus: "error",
-          error: error instanceof Error ? error.message : String(error),
-          sourceAgentId: null,
-          enabled: true,
-          isStreaming: false,
-          dreaming: false,
-        }));
-      }
+      await sendNow(value);
     },
-    [assistantId, isConnected, isStreaming, isDreaming, t, toast, onStatusChange],
+    [assistantId, isConnected, isStreaming, isDreaming, enqueuePending, sendNow, t, toast],
   );
 
   const changeModel = useCallback(
@@ -233,7 +282,9 @@ export function AssistantChatInput({
   );
 
   return (
-    <div className="-mt-6 relative p-6 transition-opacity duration-300">
+    <div
+      className={`-mt-6 relative p-6 transition-opacity duration-300 ${hasActiveAskUser ? "opacity-30 pointer-events-none" : ""}`}
+    >
       <div className="mx-auto max-w-5xl">
         <ChatTextarea
           sessionId={assistantId}
@@ -248,8 +299,20 @@ export function AssistantChatInput({
           placeholder={t("assistant.placeholder", "Message {{name}} (Enter to send)", {
             name: assistantName,
           })}
+          disabled={disabled}
           voiceInputRef={voiceInputRef}
           attachments={null}
+          topSlot={
+            pendingSubmits.length > 0 ? (
+              <PendingSubmitBar
+                items={pendingSubmits}
+                onCancel={(item) => void cancelPending(item.id)}
+                paused={!pendingAutoSend}
+                canSendNow={!isStreaming && !isDreaming && !disabled}
+                onSendNow={(item) => void sendImmediately(item.id)}
+              />
+            ) : null
+          }
           rightSlot={
             <>
               {availableModels.length > 0 && (
@@ -289,7 +352,7 @@ export function AssistantChatInput({
               <Button
                 size="icon"
                 className="size-7 rounded-lg"
-                disabled={!input.trim() || !isConnected}
+                disabled={!input.trim() || disabled}
                 onClick={() => void send({ text: input, attachments: [], source: "input" })}
               >
                 <ArrowUp className="size-3.5" />

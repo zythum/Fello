@@ -114,11 +114,15 @@ sendPrompt: {
 | `getSessionHistorySegment` | `{ sessionId, segmentId? }` | `{ segmentId, previousSegmentId?, messages }` | 未传 `segmentId` 时获取最新 segment；若其不足 20 个 user group 且存在前驱，会连同前驱一起返回。传入 id 时仅获取指定 segment。`previousSegmentId` 缺失代表没有更早历史。 |
 | `sendPrompt` | `{ sessionId, contents }` | `{ stopReason, usage? }` | 发送用户 Prompt |
 | `cancelPrompt` | `{ sessionId }` | `void` | 取消当前生成 |
+| `enqueuePendingPrompt` | `{ sessionId, contents }` | `PendingPromptsState` | 流式期间把 Prompt 暂存到 backend 内存；只有正常 end_turn 且 autoSend 为 true 才自动 FIFO 发送 |
+| `listPendingPrompts` | `{ sessionId }` | `PendingPromptsState` | 读取待发送列表与 autoSend（窗口重开 / 切回会话时恢复） |
+| `cancelPendingPrompt` | `{ sessionId, id }` | `PendingPromptsState` | 取消一条待发送 Prompt |
+| `sendPendingPromptNow` | `{ sessionId, id }` | `void` | 立即发送指定待发送项；仅空闲时生效，剩余项在该轮正常结束后继续 FIFO |
 | `respondAskUser` | `{ sessionId, askUserId, value: string \| null, reason? }` | `void` | 响应 askUser 请求 |
 | `getPendingAskUserRequests` | `{ sessionId }` | `AskUserRequest[]` | 获取 pending 的 askUser 请求 |
 | `changeWorkDir` | `{ sessionId }` | `{ ok, cwd }` | 更改会话工作目录 |
 
-`sendPrompt` / `cancelPrompt` / `setModel` / `setThoughtLevel` 对个人助理同样有效（`sessionId` = `assistantId`，后端按 id 分派）。
+`sendPrompt` / `cancelPrompt` / `setModel` / `setThoughtLevel` 对个人助理同样有效（`sessionId` = `assistantId`，后端按 id 分派）。待发送队列的 `enqueuePendingPrompt` / `listPendingPrompts` / `cancelPendingPrompt` / `sendPendingPromptNow` 也同时支持会话与个人助理。`PendingPromptsState` 为 `{ prompts, autoSend }`：非正常 `end_turn` 或 iLink 接管会把 `autoSend` 置 false；手动发送某条或队列清空后恢复 true。
 
 ### 个人助理
 
@@ -243,6 +247,8 @@ sendPrompt: {
 | `fs-changed` | `{ projectId, changes, selfChanges? }` | 文件系统变更（selfChanges 为应用自写触发的子集） |
 | `prompt-start` | `{ sessionId }` | Prompt 开始处理；个人助理的轮次也走这里（`sessionId` = `assistantId`） |
 | `prompt-end` | `{ sessionId, stopReason?, error? }` | Prompt 处理结束；个人助理的轮次也走这里 |
+| `pending-prompts-changed` | `{ sessionId, prompts: PendingPromptInfo[], autoSend }` | 待发送列表或自动发送状态变更（入队 / 取消 / 暂停 / 自动发送后） |
+| `pending-prompt-failed` | `{ sessionId, error?, stopReason? }` | 待发送 Prompt 自动发送失败；该条已移除，不会自动重试。前端按自己的语言映射 stopReason |
 | `assistants-changed` | `AssistantConfig[]` | 助理列表 / 名称 / disabled 变更 |
 | `assistant-status-changed` | `{ assistantId, status }` | 助理连接 / 模型 / 流式 / Dream / usage 状态 |
 | `assistant-reminders-changed` | `{ assistantId, reminders, timeZone }` | 提醒列表变更 |

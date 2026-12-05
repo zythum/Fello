@@ -345,7 +345,7 @@ function AttachmentTray({
   onRemove?: (id: string) => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-2 p-3 pb-0">
+    <div className="flex flex-wrap gap-2 p-3 pb-0 -mb-1">
       {attachments.map((att) => (
         <div
           key={att.id}
@@ -485,7 +485,7 @@ export interface ChatTextareaProps {
    * state 里读（也因此语音面板可以复用同一条提交路径）。
    *
    * `source` 用于区分来源：`input` = 输入框（裸 Enter 或右下角按钮），
-   * `voice` = 外设语音面板。调用方可据此决定额外行为（如语音发送时允许打断当前生成）。
+   * `voice` = 外设语音面板。调用方可据此决定额外行为（如语音发送后的焦点处理）。
    * Enter 相关策略内置：Shift+Enter 原生换行、Ctrl/Cmd+Enter 手动换行、
    * 输入法组合中不处理（详见 handleEnterKeySubmit）。
    */
@@ -496,7 +496,7 @@ export interface ChatTextareaProps {
    * 外设语音面板是否可用（缺省跟随 `disabled`）。
    *
    * 必须与输入框的可用性分开表达：流式生成期间输入框是禁用的，但语音面板要照常可用
-   * （按住说话 → 复核 → 发送，发送时由调用方先打断当前生成）。
+   * （按住说话 → 复核 → 发送，提交仍走调用方的 onSubmit）。
    */
   voicePanelEnabled?: boolean;
   /**
@@ -516,6 +516,8 @@ export interface ChatTextareaProps {
   className?: string;
   /** 语音输入按钮 */
   voiceInputRef: RefObject<VoiceInputButtonRef | null>;
+  /** 输入框边框内、文本区上方的内容（如 chat-input 的待发送列表） */
+  topSlot?: ReactNode;
   /** 工具簇之前的内容（如 chat-input 的 Mode 下拉） */
   leftSlot?: ReactNode;
   /** 语音按钮之前的内容（如 chat-input 的 Model / Thought 下拉） */
@@ -586,6 +588,7 @@ export function ChatTextarea({
   className,
   attachmentAccepts,
   voiceInputRef,
+  topSlot,
   leftSlot,
   rightSlot,
   primaryAction,
@@ -857,6 +860,9 @@ export function ChatTextarea({
         </div>
       ) : null}
       <div className={cn(voicePanel && "hidden")}>
+        {topSlot ? (
+          <div className={cn(compact ? "px-2.5 pt-2" : "px-3 pt-2")}>{topSlot}</div>
+        ) : null}
         {attachments !== null && attachments.length > 0 && (
           <AttachmentTray
             attachments={attachments}
@@ -1011,7 +1017,7 @@ const VOICE_PANEL_WAVEFORM_BARS = [0.35, 0.65, 0.95, 0.55, 0.8, 0.45, 0.9, 0.6, 
  * 松手后复核态的自动发送倒计时（秒）。
  *
  * 归零即调 `onSubmit`，与点「发送」是同一条路径（因此 `source` 仍是 `voice`，
- * 调用方的打断 / 焦点收尾行为完全一致）。窗口期内想反悔就走原有入口：右下角「取消」、
+ * 调用方的提交 / 焦点收尾行为完全一致）。窗口期内想反悔就走原有入口：右下角「取消」、
  * 遥控器「返回」键（映射为 Escape）、「转成文字」—— 它们都收起面板，
  * 本组件随之卸载、interval 被 cleanup 清掉。窗口期内再次按住语音键则回到录音态，
  * 下次松手重新从头倒数。

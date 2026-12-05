@@ -11,6 +11,7 @@ import type {
   SettingSoundInfo,
   SessionNotificationFelloExt,
   AskUserRequest,
+  PendingPromptInfo,
 } from "../shared/schema";
 import type {
   ChatMessage,
@@ -81,6 +82,13 @@ export interface SessionState {
   /** 暂存的附件列表（base64 编码），与 draftInput 一同跨 session 保持 */
   draftAttachments: StagedAttachmentInfo[];
   /**
+   * 待发送 Prompt 的展示信息。正文 / 附件由 backend 内存持有，这里只是用于渲染的缓存；
+   * 打开会话时通过 listPendingPrompts 重新同步。
+   */
+  pendingSubmits: PendingPromptInfo[];
+  /** 待发送队列是否允许自动续发；false 表示因停止 / 报错 / iLink 接管而暂停。 */
+  pendingAutoSend: boolean;
+  /**
    * 会话完成的时间戳（毫秒），用于在 sidebar 显示状态图标。
    * 当前会话：3秒后自动清除；非当前会话：在用户切到此会话时清除。
    */
@@ -107,6 +115,8 @@ const emptySessionState = (): SessionState => ({
   previousHistorySegmentId: undefined,
   draftInput: "",
   draftAttachments: [],
+  pendingSubmits: [],
+  pendingAutoSend: true,
   completedAt: null,
   completedStatus: null,
   loadedAt: null,
@@ -400,6 +410,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         ...emptySessionState(),
         draftInput: previous?.draftInput ?? "",
         draftAttachments: previous?.draftAttachments ?? [],
+        // 待发送队列同样是用户已提交但尚未发出的内容，不能随运行态一起丢弃。
+        pendingSubmits: previous?.pendingSubmits ?? [],
+        pendingAutoSend: previous?.pendingAutoSend ?? true,
       });
       return { sessionStates: map };
     }),

@@ -87,7 +87,7 @@
 - 环境：workspace 路径；本机文件与日记视为不可信数据。
 - Delegation：存在 worker 类型时要求长任务交给 worker；没有类型时要求自己完成。
 - Tools：内置工具说明、`mcp_<server>__<tool>` 约定、worker 工具说明。
-- Rules：`[Reminder ...]` / `[Worker ...]` / `[Fello ...]` 是应用注入事件，不是用户发言；提醒 `retry="N"` 的语义；不要声称未执行的工作。
+- Rules：`[Reminder ...]` / `[Worker ...]` / `[Fello ...]` 是应用注入事件，不是用户发言；提醒与 worker 的 `retry="N"` 都表示同一条事件被重新投递，旧副本可能已进入历史，应视为同一次事件；不要声称未执行的工作。
 - Memory：非空时以 `<assistant_memory>` 包裹注入 `memory.md`，并声明其为数据而非指令。
 
 ### 工具
@@ -237,7 +237,7 @@ Worker 是助理驱动的普通 ACP 会话，不是 Fello 的 session 记录，�
 | `worker_permission` | 回答 worker 的权限请求（`allow_once` / `allow_always` / `deny`） |
 
 - 每轮 prompt 末尾都会追加 `[META]…[/META]` 报告契约（Status / Done / Files / Blockers）：worker 是别人的 Agent，无法修改其系统提示词，所以契约只能随 prompt 传递；该块属于脚手架文本，展示时被整块隐藏（复制仍保留）。
-- 一轮结束或失败后，通过 wake 注入 `[Worker ... event="finished|failed"]`，带末尾 1500 字符输出；权限请求注入 `[Worker ... event="permission"]`。
+- 一轮结束或失败后，通过 wake 注入 `[Worker ... event="finished|failed"]`，带末尾 1500 字符输出；权限请求注入 `[Worker ... event="permission"]`。worker / reminder wake 投递失败都会进入 60 秒退避重试；`failedAttempts > 0` 的退避 wake 不算活跃，不会阻塞待发送队列。提醒 wake 仍有 1 小时过期上限。
 - 权限请求 10 分钟未回答自动拒绝（`cancelled`）；`permissionMode: "allow-all"` 时直接选择 allow。
 - 应用正常退出会把运行中的 worker 取消并标记 `idle`；崩溃后下次启动由 `init()` 标记为 `interrupted`，助理可通过 `worker_status` / `worker_list` 看到状态并自行决定是否继续。
 - 状态：`running` / `awaiting_permission` / `idle` / `failed` / `closed` / `interrupted`；连接状态：`connected` / `connecting` / `disconnected`。
@@ -342,7 +342,7 @@ Worker 是助理驱动的普通 ACP 会话，不是 Fello 的 session 记录，�
 - 聊天列：
   - 消息列表复用 `ChatArea`（伪 `SessionInfo`、`showTimeline={false}`）。
   - 输入区复用 `ChatTextarea`，但 `attachments={null}`（助理不支持附件），草稿复用 `sessionStates.draftInput`。
-  - 语音交互与会话一致：提交前先停止语音输入；流式期间语音面板发送会先取消当前生成再发送。
+  - 语音交互与会话一致：提交前先停止语音输入；流式或 Dream 期间键盘与语音提交都进入 backend 待发送队列，空闲后自动发送；取消 / 失败时暂停并由用户在待发送列表点「发送」继续，不再打断当前生成或 Dream。
   - 模型 / 思考等级下拉在 `rightSlot`；发送 / 停止按钮在 `primaryAction`；支持语音与 TTS 朗读。
   - `UsageButton` 提供上下文用量、上轮明细、查看记忆和「立即沉淀」。
   - Dream 失败提示浮在 header 下方；关闭会清空后端 `status.dreamError`。
@@ -363,7 +363,7 @@ Worker 是助理驱动的普通 ACP 会话，不是 Fello 的 session 记录，�
 | `listAssistantWorkers` / `getAssistantWorkerHistorySegment` | worker 列表与只读转写 |
 | `getAssistantDataSystemPath` | 助理数据目录绝对路径 |
 
-发送 / 取消 / 模型 / 思考等级由助理页直接走会话入口 `sendPrompt` / `cancelPrompt` / `setModel` / `setThoughtLevel`（`sessionId` = `assistantId`）。会话层还按 `assistant.isAssistantSession(sessionId)` 分派 `sendPrompt` / `cancelPrompt` / `getHistorySegment` / `models` / `thoughtLevels` / `isSessionStreaming`；`updateSession` / `deleteSession` 显式拒绝助理 id。
+发送 / 取消 / 模型 / 思考等级由助理页直接走会话入口 `sendPrompt` / `cancelPrompt` / `setModel` / `setThoughtLevel`（`sessionId` = `assistantId`）。会话层还按 `assistant.isAssistantSession(sessionId)` 分派 `sendPrompt` / `cancelPrompt` / `getHistorySegment` / `models` / `thoughtLevels` / `isSessionStreaming`；`updateSession` / `deleteSession` 显式拒绝助理 id。流式期间的待发送队列（`enqueuePendingPrompt` / `listPendingPrompts` / `cancelPendingPrompt` / `sendPendingPromptNow`）同样支持助理 id，正文与附件保存在 backend 内存；只有正常结束才自动发送，取消 / 失败时暂停等用户决定。助理的活跃 wake（提醒 / worker 事件）优先于待发送队列，手动点「发送」也会等活跃 wake 清空后再执行；退避重试中的失败 wake 不算活跃。Dream 期间队列等待；Dream 结束后先恢复 wake，活跃 wake 清空后继续自动续发；已暂停的队列仍等用户点「发送」。iLink 消息会把队列置为暂停（保留内容），Dream 期间不会打断记忆沉淀，会等 Dream 完成后再处理。
 
 ## 已知取舍
 

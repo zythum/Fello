@@ -144,6 +144,8 @@ bridge.on("ilink-active-session-changed", (payload) =>
 );
 bridge.on("prompt-start", (payload) => emit("prompt-start", payload));
 bridge.on("prompt-end", (payload) => emit("prompt-end", payload));
+bridge.on("pending-prompts-changed", (payload) => emit("pending-prompts-changed", payload));
+bridge.on("pending-prompt-failed", (payload) => emit("pending-prompt-failed", payload));
 bridge.on("schedules-changed", (payload) => emit("schedules-changed", payload));
 bridge.on("task-update", (payload) => emit("task-update", payload));
 bridge.on("tasks-changed", (payload) => emit("tasks-changed", payload));

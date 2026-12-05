@@ -728,6 +728,28 @@ export interface ProjectInfo {
 }
 
 /**
+ * 流式生成期间暂存在 backend 内存里的待发送 Prompt（展示信息）。
+ *
+ * Prompt 正文与附件只保存在 backend，渲染层只拿这份轻量信息画待发送列表；
+ * 关闭 / 重开窗口不会丢失，backend 进程退出才会清空。
+ */
+export interface PendingPromptInfo {
+  id: string;
+  /** 首条文本内容的纯文本预览（附件-only 时为空串）。 */
+  text: string;
+  /** 非文本内容块数量（图片 / 文件引用等）。 */
+  attachmentCount: number;
+  createdAt: number;
+}
+
+/** backend 内存中的待发送队列状态。 */
+export interface PendingPromptsState {
+  prompts: PendingPromptInfo[];
+  /** false = 队列因停止 / 报错 / iLink 接管而暂停，等用户手动发送。 */
+  autoSend: boolean;
+}
+
+/**
  * 会话信息
  * 代表用户与代理之间的一次交互会话
  */
@@ -1255,6 +1277,23 @@ export type FelloIPCRequests = {
   };
   /** 取消当前正在生成的回答/任务 */
   cancelPrompt: { params: { sessionId: string }; response: void };
+  /**
+   * 流式生成期间把 Prompt 暂存到 backend 内存；autoSend=true 时由正常 end_turn 自动续发，
+   * 取消 / 报错 / iLink 接管会暂停。返回队列状态，渲染层直接据此刷新待发送区。
+   */
+  enqueuePendingPrompt: {
+    params: { sessionId: string; contents: ContentBlock[] };
+    response: PendingPromptsState;
+  };
+  /** 读取 backend 内存中的待发送 Prompt 列表（窗口重连 / 重开后恢复）。 */
+  listPendingPrompts: { params: { sessionId: string }; response: PendingPromptsState };
+  /** 取消一条待发送 Prompt。 */
+  cancelPendingPrompt: {
+    params: { sessionId: string; id: string };
+    response: PendingPromptsState;
+  };
+  /** 登记立即发送一条待发送 Prompt；是否可执行由 backend flush 判断（streaming / Dream / wake），剩余项在该轮正常结束后继续 FIFO。 */
+  sendPendingPromptNow: { params: { sessionId: string; id: string }; response: void };
 
   /** 开始一次实时语音识别会话 */
   startRealtimeAsr: {
@@ -1695,6 +1734,10 @@ export type FelloIPCEvents = {
   "prompt-start": { sessionId: string };
   /** Prompt 处理结束（个人助理的轮次也走这里，`sessionId` 即 `assistantId`） */
   "prompt-end": { sessionId: string; stopReason?: StopReason; error?: string };
+  /** 待发送 Prompt 列表或自动发送状态变更（入队 / 取消 / 暂停 / 自动发送后）。 */
+  "pending-prompts-changed": { sessionId: string } & PendingPromptsState;
+  /** 待发送 Prompt 自动发送失败；该条已从队列移除，不会自动重试。 */
+  "pending-prompt-failed": { sessionId: string; error?: string; stopReason?: string };
 
   // ── Automation Events ─────────────────────────────────────────────
 

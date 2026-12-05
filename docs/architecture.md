@@ -183,7 +183,7 @@
   - `session/chat/chat.tsx`：聊天区容器（含 ChatHeader + AskUserDialog）
   - `chat/chat-ask-user-dialog.tsx`：Ask User 对话框，支持选项选择与自定义输入、排队动画（会话与个人助理共用）
   - `chat/chat-area.tsx`：消息流渲染、滚动控制与朗读（会话、个人助理与 worker 详情共用 `ChatAreaView`）
-  - `chat/chat-textarea.tsx`：chat-input 与 Ask User 共用的输入区（`ChatTextarea` = 盒子 + 输入框 + 工具栏）：盒子（边框 / focus ring / 拖拽高亮 / 右键菜单高亮 / 拖放 / 粘贴）、MentionsInput 与 `#`/`@` 建议面板、尺寸与工具栏布局预设（variant）、Enter 提交策略、附件预览、文件选择入口、工具簇与语音按钮；差异通过 variant / className / leftSlot / rightSlot / primaryAction / `attachmentAccepts`（认可为图片附件的 MIME 白名单，同时决定是否渲染回形针附件按钮；`[]` = 有按钮但一律走 mention）/ `attachments` + `onAttachmentChange`（受控附件列表）表达；file-panel 树节点拖拽（追加 mention 文本）已内置
+  - `chat/chat-textarea.tsx`：chat-input 与 Ask User 共用的输入区（`ChatTextarea` = 盒子 + 输入框 + 工具栏）：盒子（边框 / focus ring / 拖拽高亮 / 右键菜单高亮 / 拖放 / 粘贴）、MentionsInput 与 `#`/`@` 建议面板、尺寸与工具栏布局预设（variant）、Enter 提交策略、附件预览、文件选择入口、工具簇与语音按钮；差异通过 variant / className / topSlot（输入框边框内的上方插槽，待发送列表用）/ leftSlot / rightSlot / primaryAction / `attachmentAccepts`（认可为图片附件的 MIME 白名单，同时决定是否渲染回形针附件按钮；`[]` = 有按钮但一律走 mention）/ `attachments` + `onAttachmentChange`（受控附件列表）表达；file-panel 树节点拖拽（追加 mention 文本）已内置
   - `session/chat/chat-header.tsx`：会话头部（Agent Badge、标题、项目路径、MCP 服务器切换菜单、刷新、用量按钮）
   - `chat-bubbles/`：各类消息气泡（agent、subagent、user、system、tool、thinking、plan、message、base）
   - `session/panel/panel.tsx`：带标签的右侧面板（Files / Terminal 两个标签页切换）
@@ -360,6 +360,24 @@ ChatInput submit
   → ChatInput 收到 usage 后更新 sessionState.lastTurnUsage
   → reduceFlushStreaming 收尾，结束 streaming 状态
 ```
+
+#### 流式期间的待发送队列
+
+- 触发：输入框或外设语音面板提交时，会话 / 助理正处于 streaming；助理处于 Dream 时也走同一队列，等 Dream / wake 结束后的 onChatIdle 再发送。
+- Renderer 构造 ContentBlock[]（同一 display_id，不带 optimistic_id），调用 enqueuePendingPrompt；Main 存入 backend 内存 Map 并广播 pending-prompts-changed。autoSend=true 时入队会立即尝试一次，忙时等 onChatIdle。
+- 队列带一个 autoSend 标记：只有当前回合正常 end_turn 且 autoSend=true 时，Main 才自动 FIFO 调用 sendPrompt 发送。
+- 非正常 end_turn（取消 / 报错 / 达到上限）、用户点停止（cancelPrompt）或 iLink 接管会把 autoSend 置 false；手动发送某一条或队列清空后恢复 true。
+- 非 streaming 且连接正常时，待发送列表每行都显示「发送」按钮，调用 sendPendingPromptNow（把该条移到队首、恢复 autoSend 后走统一 flush）；autoSend=false 时额外显示「已暂停」。用户在输入框直接发送新消息也会解除暂停，该轮正常结束后继续 FIFO。
+- 助理的活跃 wake（提醒 / worker 事件）优先于待发送队列：flush 会等活跃 wake 清空且助理空闲后再发送；用户手动点「发送」也遵守该顺序。投递失败进入 60 秒退避的 wake 不算活跃，不会阻塞队列。
+- session 与 assistant 共用 onChatIdle：session 回合结束、assistant 用户回合结束、活跃 wake 清空、Dream 结束都会通知；pending 在这个事件上尝试发送，入队 / 手动发送也会立即尝试一次，不再轮询。
+- assistant 的「空闲」包含已连接、非 streaming、非 Dream、没有活跃 wake（draining 或 failedAttempts=0 的队列项）；Dream / wake 结束时 assistant 先 drainWakes，再通知 session。暂停中的队列仍等用户点「发送」。
+- 自动发送消息的多个 content block 在 reducer 中按 _meta.display_id 合并为一条用户消息。
+- ChatTextarea 的 topSlot 渲染待发送列表，cancelPendingPrompt 可随时取消。
+- 队列只存在 backend 内存：关闭/重开窗口不丢，backend 进程退出才清空；关闭/删除会话、删除/禁用助理时清空。
+- 流式期间键盘与语音提交都入队，不再 cancelPrompt 打断当前回合；自动发送失败发 pending-prompt-failed，该条已出队且不会自动重试，渲染层弹 toast。事件只带原始 error / stopReason，不携带 backend 本地化文案。
+- iLink 普通消息 / snippet 以 source=ilink 调用 sendPrompt：先把 autoSend 置 false（保留已写好的队列，避免 Dream 结束后自动续发抢先），助理 Dream 期间再 waitForDream 等它完成（不打断），最后取消当前回合并发送；桌面端排队内容保留为暂停状态，等用户手动继续。
+- iLink 错误只回推 source=ilink 的轮次；桌面 / 待发送轮次的失败只走前端 toast（含 pending-prompt-failed），技术错误不原样透传到微信。iLink 轮次的技术错误也统一回落为 errorProcessing，已知 stopReason 用各自的友好文案。
+- 会话与助理共用 preparePromptTurn / finishPromptTurn：前者处理队列暂停恢复与上一轮 ask-user 清理，后者处理 iLink 收尾与正常结束后的 autoSend 状态迁移；差异只在执行器本身（ACP session vs 助理 agent）。
 
 ### D. 权限请求（通过 askUser 通用通道）
 

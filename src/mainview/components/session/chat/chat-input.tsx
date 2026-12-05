@@ -35,6 +35,8 @@ import {
   type ChatTextareaSubmitValue,
 } from "../../chat/chat-textarea";
 import { PickerMenu } from "../../chat/picker-menu";
+import { PendingSubmitBar } from "../../chat/pending-submit";
+import { usePendingSubmit } from "../../../lib/use-pending-submit";
 
 /** `/` 命令建议面板（chat-input 独有，chat-textarea 只认 `#` / `@`） */
 function renderSlashSuggestion(
@@ -186,6 +188,8 @@ function ChatInputImpl({ session }: { session: SessionInfo }) {
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const voiceInputRef = useRef<VoiceInputButtonRef>(null);
+  /** 已发出但状态尚未回流（isStreaming 可能还是 false）的窗口内，仍按忙碌处理。 */
+  const activeSendRef = useRef(false);
   const { focus } = useFocusTargetRegistry();
   const getTextarea = useCallback(() => textareaRef.current, []);
 
@@ -307,10 +311,9 @@ function ChatInputImpl({ session }: { session: SessionInfo }) {
     [fetchSlashCommands, availableCommands],
   );
 
-  const handleSubmit = useCallback(
+  /** 立即发送（调用方需保证当前没有正在进行的生成）。 */
+  const sendNow = useCallback(
     async (value: ChatTextareaSubmitValue) => {
-      await voiceInputRef.current?.stop();
-      tiks.click();
       // 附件与文本都由输入区交回（语音面板的转写也走这条路径），不再依赖 store 里的草稿。
       const currentAttachments = value.attachments;
       const fromVoicePanel = value.source === "voice";
@@ -318,133 +321,186 @@ function ChatInputImpl({ session }: { session: SessionInfo }) {
       const displayId = generateUUID();
       const resolved = resolveMentions(value.text).trim();
       if ((!resolved && currentAttachments.length === 0) || !session.id) return;
-      if (isStreaming) {
-        // 语音面板发送允许打断：先取消当前生成，再发送新的 prompt。
-        // 普通输入框在 streaming 时主操作按钮已是「停止」，保持原有早退行为（不从这里打断）。
-        if (!fromVoicePanel) return;
-        await request.cancelPrompt({ sessionId: session.id });
-      }
 
-      // Build ContentBlocks from stored attachments directly
-      const attachmentBlocks = buildAttachmentBlocks(currentAttachments);
-
-      const contents: ContentBlock[] = [];
-      if (resolved) {
-        contents.push({
-          type: "text",
-          text: resolved,
-          _meta: {
-            display_id: displayId,
-            optimistic_id: generateUUID(),
-          },
-        });
-      }
-      contents.push(
-        ...attachmentBlocks.map((block) => {
-          return Object.assign(
-            {
-              _meta: {
-                display_id: displayId,
-                optimistic_id: generateUUID(),
-              },
-            },
-            block,
-          );
-        }),
-      );
-
-      const userMessage = {
-        role: "user_message",
-        contents,
-        displayId: displayId,
-        receivedAt: Date.now(),
-      } satisfies ChatMessage;
-
-      // 1. Optimistic Update: clear input + attachments, add message to screen instantly
-      setLocalInput("");
-      updateSessionState(() => ({
-        draftInput: "",
-        draftAttachments: [],
-      }));
-      addMessage(session.id, userMessage);
-      updateSession({ ...session, isStreaming: true });
-      document.dispatchEvent(
-        new CustomEvent("fello-scroll-to-bottom", { detail: { duration: 0 } }),
-      );
-      if (fromVoicePanel) {
-        // 语音面板发送完成 → 焦点交给聊天区（等价于 Cmd+Shift+M 的效果），
-        // 方便用遥控器方向键直接浏览输出。
-        focus("chat-area");
-      }
-
+      activeSendRef.current = true;
       try {
-        // 2. Wait for the generation to complete
-        const promptResponse = await request.sendPrompt({
-          sessionId: session.id,
-          contents,
-        });
+        // Build ContentBlocks from stored attachments directly
+        const attachmentBlocks = buildAttachmentBlocks(currentAttachments);
 
-        // 3. Show warning if not end_turn (or the agent reported a failure reason)
-        if (
-          promptResponse.error ||
-          (promptResponse.stopReason && promptResponse.stopReason !== "end_turn")
-        ) {
-          const stopReasonLabels: Record<string, string> = {
-            max_tokens: t("chatInput.stopReasonMaxTokens", "Reached maximum token limit"),
-            max_turn_requests: t(
-              "chatInput.stopReasonMaxTurnRequests",
-              "Reached maximum turn limit",
-            ),
-            refusal: t("chatInput.stopReasonRefusal", "Model refused to respond"),
-            cancelled: t("chatInput.stopReasonCancelled", "Generation was cancelled"),
-          };
-          // Prefer the agent's own failure reason (extracted by the protocol
-          // adapter) over the generic stopReason label.
-          const label =
-            promptResponse.error ||
-            stopReasonLabels[promptResponse.stopReason] ||
-            promptResponse.stopReason;
-          if (promptResponse.stopReason === "cancelled") {
-            toast.info(label);
-          } else {
-            toast.error(label);
-          }
+        const contents: ContentBlock[] = [];
+        if (resolved) {
+          contents.push({
+            type: "text",
+            text: resolved,
+            _meta: {
+              display_id: displayId,
+              optimistic_id: generateUUID(),
+            },
+          });
         }
-      } catch (err) {
-        // 4. Rollback on Network Failure
-        const currentState = useAppStore.getState().getSessionState(session.id);
-        const isStillOptimistic = currentState.messages.some((m) => m.displayId === displayId);
-
-        if (isStillOptimistic) {
-          console.error("Prompt error (network failure):", err);
-          const newMessages = currentState.messages.filter((m) => m.displayId !== displayId);
-          useAppStore.getState().updateSessionState(session.id, () => ({ messages: newMessages }));
-        } else {
-          console.error("Prompt error (generation failure):", err);
-        }
-
-        toast.error(
-          `${t("message.errorTitle", "Error")}: ${extractErrorMessage(err) || t("chatInput.generationFailed", "Generation failed")}`,
+        contents.push(
+          ...attachmentBlocks.map((block) => {
+            return Object.assign(
+              {
+                _meta: {
+                  display_id: displayId,
+                  optimistic_id: generateUUID(),
+                },
+              },
+              block,
+            );
+          }),
         );
 
-        // If an error occurs, the backend might have crashed or network failed before
-        // broadcasting the isStreaming: false event. So we ensure it is cleaned up locally.
-        useAppStore
-          .getState()
-          .updateSessionState(session.id, () => reduceFlushStreaming(currentState));
+        const userMessage = {
+          role: "user_message",
+          contents,
+          displayId: displayId,
+          receivedAt: Date.now(),
+        } satisfies ChatMessage;
 
-        updateSession({ ...session, isStreaming: false });
+        // 1. Optimistic Update: clear input + attachments, add message to screen instantly
+        setLocalInput("");
+        updateSessionState(() => ({
+          draftInput: "",
+          draftAttachments: [],
+        }));
+        addMessage(session.id, userMessage);
+        updateSession({ ...session, isStreaming: true });
+        document.dispatchEvent(
+          new CustomEvent("fello-scroll-to-bottom", { detail: { duration: 0 } }),
+        );
+        if (fromVoicePanel) {
+          // 语音面板发送完成 → 焦点交给聊天区（等价于 Cmd+Shift+M 的效果），
+          // 方便用遥控器方向键直接浏览输出。
+          focus("chat-area");
+        }
+
+        try {
+          // 2. Wait for the generation to complete
+          const promptResponse = await request.sendPrompt({
+            sessionId: session.id,
+            contents,
+          });
+
+          // 3. Show warning if not end_turn (or the agent reported a failure reason)
+          if (
+            promptResponse.error ||
+            (promptResponse.stopReason && promptResponse.stopReason !== "end_turn")
+          ) {
+            const stopReasonLabels: Record<string, string> = {
+              max_tokens: t("chatInput.stopReasonMaxTokens", "Reached maximum token limit"),
+              max_turn_requests: t(
+                "chatInput.stopReasonMaxTurnRequests",
+                "Reached maximum turn limit",
+              ),
+              refusal: t("chatInput.stopReasonRefusal", "Model refused to respond"),
+              cancelled: t("chatInput.stopReasonCancelled", "Generation was cancelled"),
+            };
+            // Prefer the agent's own failure reason (extracted by the protocol
+            // adapter) over the generic stopReason label.
+            const label =
+              promptResponse.error ||
+              stopReasonLabels[promptResponse.stopReason] ||
+              promptResponse.stopReason;
+            if (promptResponse.stopReason === "cancelled") {
+              toast.info(label);
+            } else {
+              toast.error(label);
+            }
+          }
+        } catch (err) {
+          // 4. Rollback on Network Failure
+          const currentState = useAppStore.getState().getSessionState(session.id);
+          const isStillOptimistic = currentState.messages.some((m) => m.displayId === displayId);
+
+          if (isStillOptimistic) {
+            console.error("Prompt error (network failure):", err);
+            const newMessages = currentState.messages.filter((m) => m.displayId !== displayId);
+            useAppStore
+              .getState()
+              .updateSessionState(session.id, () => ({ messages: newMessages }));
+          } else {
+            console.error("Prompt error (generation failure):", err);
+          }
+
+          toast.error(
+            `${t("message.errorTitle", "Error")}: ${extractErrorMessage(err) || t("chatInput.generationFailed", "Generation failed")}`,
+          );
+
+          // If an error occurs, the backend might have crashed or network failed before
+          // broadcasting the isStreaming: false event. So we ensure it is cleaned up locally.
+          useAppStore
+            .getState()
+            .updateSessionState(session.id, () => reduceFlushStreaming(currentState));
+
+          updateSession({ ...session, isStreaming: false });
+        }
+      } finally {
+        activeSendRef.current = false;
       }
     },
-    [session, isStreaming, addMessage, updateSessionState, t, toast, updateSession, focus],
+    [session, addMessage, updateSessionState, t, toast, updateSession, focus],
   );
 
   const hasActiveAskUser = askUserRequests ? askUserRequests.length > 0 : false;
   const disabled =
     !session.id || session.connectionStatus !== "connected" || isLoading || hasActiveAskUser;
+
+  const {
+    pendingSubmits,
+    pendingAutoSend,
+    enqueue: enqueuePending,
+    cancel: cancelPending,
+    sendImmediately,
+  } = usePendingSubmit(session.id);
+
+  const handleSubmit = useCallback(
+    async (value: ChatTextareaSubmitValue) => {
+      await voiceInputRef.current?.stop();
+      tiks.click();
+
+      const resolved = resolveMentions(value.text).trim();
+      if ((!resolved && value.attachments.length === 0) || !session.id) return;
+
+      if (isStreaming || activeSendRef.current) {
+        // 流式期间所有来源（输入框 / 语音面板）都交给 backend 暂存，
+        // 当前回合结束后自动发送，不再取消当前生成。
+        // 同一 display_id 让 backend 自动发送时文本与附件合并成一条用户消息。
+        const displayId = generateUUID();
+        const contents: ContentBlock[] = [];
+        if (resolved) {
+          contents.push({
+            type: "text",
+            text: resolved,
+            _meta: { display_id: displayId },
+          });
+        }
+        contents.push(
+          ...buildAttachmentBlocks(value.attachments).map((block) =>
+            Object.assign({ _meta: { display_id: displayId } }, block),
+          ),
+        );
+        try {
+          await enqueuePending(contents);
+          // 入队成功后才清空输入区；失败则保留内容，让用户重试。
+          setLocalInput("");
+          updateSessionState(() => ({ draftInput: "", draftAttachments: [] }));
+        } catch (error) {
+          console.error("Failed to queue prompt:", error);
+          toast.error(t("chatInput.pendingEnqueueFailed", "Failed to queue message."));
+        }
+        return;
+      }
+
+      await sendNow(value);
+    },
+    [session.id, isStreaming, enqueuePending, updateSessionState, sendNow, t, toast],
+  );
+
   /**
    * 语音面板的可用性**不能**跟着 `disabled` 走：流式生成期间输入框禁用，但按住语音键
-   * 必须照常可用（发送时由 `handleSubmit` 先 cancelPrompt 再发送）。
+   * 必须照常可用（提交时与其他来源一样进入待发送队列）。
    * ask-user 弹窗期间仍排除本输入区，让面板落到弹窗自己的输入区上。
    */
   const voicePanelEnabled =
@@ -571,6 +627,17 @@ function ChatInputImpl({ session }: { session: SessionInfo }) {
           attachmentAccepts={imageMimeTypes}
           attachments={draftAttachments}
           onAttachmentChange={handleAttachmentChange}
+          topSlot={
+            pendingSubmits.length > 0 ? (
+              <PendingSubmitBar
+                items={pendingSubmits}
+                onCancel={(item) => void cancelPending(item.id)}
+                paused={!pendingAutoSend}
+                canSendNow={!isStreaming && !disabled}
+                onSendNow={(item) => void sendImmediately(item.id)}
+              />
+            ) : null
+          }
           extraMentions={extraMentions}
           leftSlot={modeSelector}
           rightSlot={

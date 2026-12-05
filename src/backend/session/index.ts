@@ -20,6 +20,8 @@ import type {
   SessionNotificationFelloExt,
   SessionTokenUsage,
   FelloIPCSchema,
+  PendingPromptInfo,
+  PendingPromptsState,
 } from "../../shared/schema";
 import { ALL_FEATURES } from "../../shared/constants";
 import { normalizeSessionTitle, resolveSessionTitle } from "../../shared/session-title";
@@ -43,6 +45,8 @@ import type { IlinkState } from "../ilink";
 import type { ImageGenerationModule } from "../image-generation";
 import type { ToolboxModule } from "../toolbox";
 import type { AssistantManager } from "../assistant";
+import { ASSISTANT_BUSY_MESSAGE } from "../../shared/assistant";
+import { markIlinkErrorReported } from "./ilink-error";
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -78,8 +82,23 @@ export interface SessionModule {
   sendPrompt: (params: {
     sessionId: string;
     contents: ContentBlock[];
+    /**
+     * 外部渠道（iLink）发起。会暂停待发送队列（保留内容）并等待 Dream 完成，
+     * 避免外部消息接管本轮后桌面端排队的后续消息继续自动发出。
+     */
+    source?: "ilink";
   }) => Promise<{ stopReason: string; usage?: Usage | null; error?: string }>;
   cancelPrompt: (params: { sessionId: string }) => Promise<void>;
+  enqueuePendingPrompt: (params: {
+    sessionId: string;
+    contents: ContentBlock[];
+  }) => PendingPromptsState;
+  listPendingPrompts: (params: { sessionId: string }) => PendingPromptsState;
+  cancelPendingPrompt: (params: { sessionId: string; id: string }) => PendingPromptsState;
+  /** 登记立即发送指定待发送项；是否可执行由 flush 判断（streaming / Dream / wake），剩余项在该轮正常结束后继续 FIFO。 */
+  sendPendingPromptNow: (params: { sessionId: string; id: string }) => void;
+  /** 会话被关闭 / 删除时清空它的待发送队列（不广播给已不存在的会话）。 */
+  clearPendingPrompts: (sessionId: string) => void;
   updateSession: (params: { sessionId: string; [key: string]: unknown }) => Promise<void>;
   changeWorkDir: () => Promise<{ ok: boolean; cwd: null }>;
   closeSession: (params: { sessionId: string }) => Promise<void>;
@@ -138,6 +157,363 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     imageGeneration,
     toolbox,
   };
+  // ── Pending Prompts ────────────────────────────────────────────────
+  // 流式生成期间用户提交的 Prompt 暂存在 backend 内存：关闭 / 重开窗口不丢，
+  // backend 进程退出才清空。队列带 autoSend 标记，只有正常 end_turn 才按 FIFO 续发；
+  // 取消 / 报错 / iLink 接管会暂停，等用户手动继续。
+
+  interface PendingPrompt {
+    id: string;
+    contents: ContentBlock[];
+    createdAt: number;
+  }
+
+  const pendingPrompts = new Map<string, PendingPrompt[]>();
+  const flushingPendingSessions = new Set<string>();
+  /**
+   * 自动发送被暂停的 session。队列为空时移除；缺省视为可自动发送。
+   * 非正常 end_turn / iLink 接管会暂停；手动发送或队列清空会恢复。
+   */
+  const pausedPendingPrompts = new Set<string>();
+  /** 空闲事件监听（pending 队列只消费这个，不再轮询）。 */
+  const idleListeners = new Map<string, Set<() => void>>();
+  const pendingIdleUnsubs = new Map<string, () => void>();
+  const assistantIdleUnsubs = new Map<string, () => void>();
+  /**
+   * 每次清空队列时递增。自动发送失败时用它判断队列是否已被主动清空（关闭 / 删除 /
+   * 禁用），避免对已经清理的会话再弹失败提示。
+   */
+  const pendingPromptEpochs = new Map<string, number>();
+
+  function toPendingPromptInfo(item: PendingPrompt): PendingPromptInfo {
+    const textBlock = item.contents.find((content) => content.type === "text");
+    return {
+      id: item.id,
+      text: textBlock?.type === "text" ? textBlock.text : "",
+      attachmentCount: item.contents.filter((content) => content.type !== "text").length,
+      createdAt: item.createdAt,
+    };
+  }
+
+  function pendingPromptInfos(sessionId: string): PendingPromptInfo[] {
+    return (pendingPrompts.get(sessionId) ?? []).map(toPendingPromptInfo);
+  }
+
+  function isPendingAutoSend(sessionId: string): boolean {
+    return !pausedPendingPrompts.has(sessionId);
+  }
+
+  function pendingPromptsState(sessionId: string): PendingPromptsState {
+    return {
+      prompts: pendingPromptInfos(sessionId),
+      autoSend: isPendingAutoSend(sessionId),
+    };
+  }
+
+  function broadcastPendingPrompts(sessionId: string): void {
+    sendEvent("pending-prompts-changed", {
+      sessionId,
+      ...pendingPromptsState(sessionId),
+    });
+  }
+
+  /** 暂停自动发送；队列为空时保持缺省的可自动发送。 */
+  function pausePendingQueue(sessionId: string): void {
+    if ((pendingPrompts.get(sessionId)?.length ?? 0) === 0) return;
+    if (pausedPendingPrompts.has(sessionId)) return;
+    pausedPendingPrompts.add(sessionId);
+    broadcastPendingPrompts(sessionId);
+  }
+
+  /** 手动发送 / 队列清空后恢复自动发送；返回是否真的从暂停状态恢复。 */
+  function resumePendingQueue(sessionId: string): boolean {
+    return pausedPendingPrompts.delete(sessionId);
+  }
+
+  function assertPendingPromptOwner(sessionId: string): void {
+    if (assistant.isAssistantSession(sessionId)) return;
+    if (!storage.getSession(sessionId)) throw new Error("Session does not exist");
+  }
+
+  /** 只有正常 end_turn 才自动续发队列；取消 / 报错 / 达到上限时留给用户决定。 */
+  function isNormalTurnEnd(
+    response: { stopReason?: string; error?: string } | undefined,
+    promptError?: string,
+  ): boolean {
+    return !promptError && response?.stopReason === "end_turn" && !response.error;
+  }
+
+  /** 会话与助理统一的回合收尾：iLink 回复收尾 + 待发送队列状态迁移。 */
+  function finishPromptTurn(
+    sessionId: string,
+    promptResponse: PromptTurnResult | undefined,
+    promptError?: string,
+    source?: "ilink",
+  ): void {
+    finishIlinkTurn(sessionId, { promptResponse, promptError }, source);
+    if (isNormalTurnEnd(promptResponse, promptError)) {
+      notifyChatIdle(sessionId);
+    } else if (promptError !== ASSISTANT_BUSY_MESSAGE) {
+      // busy 表示这一轮根本没有开始（例如 Dream 竞态），不能因此把已有队列暂停。
+      pausePendingQueue(sessionId);
+    }
+  }
+
+  /** 新用户轮次开始前，清掉上一轮遗留的 ask-user 请求（会话与助理一致）。 */
+  async function clearPendingAskUser(sessionId: string): Promise<void> {
+    const pending = await askUser.getPendingAskUserRequests({ sessionId });
+    for (const req of pending) {
+      try {
+        await askUser.respondAskUser({
+          sessionId,
+          askUserId: req.askUserId,
+          value: null,
+          reason: "",
+        });
+      } catch (err) {
+        console.warn("[SendPrompt] Respond Previous Ask User Error", err);
+      }
+    }
+  }
+
+  /** 会话与助理统一的前置：待发送队列暂停/恢复 + 清 ask-user + iLink 等 Dream。 */
+  async function preparePromptTurn(sessionId: string, source?: "ilink"): Promise<void> {
+    if (source === "ilink") {
+      // 外部接管：保留已写好的队列，但暂停自动发送，避免 Dream 结束后自动续发抢先。
+      pausePendingQueue(sessionId);
+      if (assistant.isAssistantSession(sessionId)) await assistant.waitForDream(sessionId);
+    } else if (resumePendingQueue(sessionId)) {
+      // 用户直接发新消息：解除暂停；该轮正常结束后队列继续 FIFO。
+      broadcastPendingPrompts(sessionId);
+    }
+
+    if (isSessionStreaming(sessionId)) await clearPendingAskUser(sessionId);
+  }
+
+  function enqueuePendingPrompt({
+    sessionId,
+    contents,
+  }: {
+    sessionId: string;
+    contents: ContentBlock[];
+  }): PendingPromptsState {
+    assertPendingPromptOwner(sessionId);
+    if (contents.length === 0) return pendingPromptsState(sessionId);
+    const queue = pendingPrompts.get(sessionId) ?? [];
+    // 新一批消息从可自动发送开始；暂停状态只属于已有队列。
+    if (queue.length === 0) resumePendingQueue(sessionId);
+    queue.push({ id: randomUUID(), contents, createdAt: Date.now() });
+    pendingPrompts.set(sessionId, queue);
+    broadcastPendingPrompts(sessionId);
+    ensurePendingIdleListener(sessionId);
+    // 已经空闲时立即尝试；忙时等 onChatIdle。
+    if (isPendingAutoSend(sessionId)) void flushNextPendingPrompt(sessionId);
+    return pendingPromptsState(sessionId);
+  }
+
+  function listPendingPrompts({ sessionId }: { sessionId: string }): PendingPromptsState {
+    return pendingPromptsState(sessionId);
+  }
+
+  function cancelPendingPrompt({
+    sessionId,
+    id,
+  }: {
+    sessionId: string;
+    id: string;
+  }): PendingPromptsState {
+    const queue = pendingPrompts.get(sessionId);
+    if (queue) {
+      const next = queue.filter((item) => item.id !== id);
+      if (next.length === 0) {
+        pendingPrompts.delete(sessionId);
+        resumePendingQueue(sessionId);
+        disposeChatIdle(sessionId);
+      } else {
+        pendingPrompts.set(sessionId, next);
+      }
+      broadcastPendingPrompts(sessionId);
+    }
+    return pendingPromptsState(sessionId);
+  }
+
+  /**
+   * 立即发送指定的待发送项（用户在待发送列表点「发送」）。
+   *
+   * 把它移到队首后走统一的 flush 路径，复用并发保护与失败处理；剩余项仍在队列里，
+   * 这一轮正常 end_turn 后会继续 FIFO。
+   */
+  function sendPendingPromptNow({ sessionId, id }: { sessionId: string; id: string }): void {
+    const queue = pendingPrompts.get(sessionId);
+    const index = queue?.findIndex((item) => item.id === id) ?? -1;
+    if (!queue || index === -1) return;
+
+    if (index > 0) {
+      const [item] = queue.splice(index, 1);
+      queue.unshift(item);
+      pendingPrompts.set(sessionId, queue);
+    }
+    // 手动发送即恢复自动发送：这一轮正常结束后，剩余项继续 FIFO。
+    resumePendingQueue(sessionId);
+    broadcastPendingPrompts(sessionId);
+    ensurePendingIdleListener(sessionId);
+    // 只登记发送意图；忙时等 onChatIdle 再尝试。
+    void flushNextPendingPrompt(sessionId);
+  }
+
+  function pendingPromptEpoch(sessionId: string): number {
+    return pendingPromptEpochs.get(sessionId) ?? 0;
+  }
+
+  function clearPendingPrompts(sessionId: string): void {
+    // 即使队列为空（某条正在发送、已出队）也要递增，让失败回调知道队列已被主动清空。
+    pendingPromptEpochs.set(sessionId, pendingPromptEpoch(sessionId) + 1);
+    resumePendingQueue(sessionId);
+    disposeChatIdle(sessionId);
+    if (!pendingPrompts.delete(sessionId)) return;
+    broadcastPendingPrompts(sessionId);
+  }
+
+  type PendingQueueBlocker = "closing" | "flushing" | "streaming" | "dreaming" | "wake";
+
+  /** 当前阻塞待发送队列的原因；null 表示可以开始下一条。 */
+  function pendingQueueBlocker(sessionId: string): PendingQueueBlocker | null {
+    if (closingSessionIds.has(sessionId)) return "closing";
+    if (flushingPendingSessions.has(sessionId)) return "flushing";
+    if (isSessionStreaming(sessionId)) return "streaming";
+    if (!assistant.isAssistantSession(sessionId)) return null;
+
+    const status = assistant.getStatus(sessionId);
+    if (status.dreaming) return "dreaming";
+    // wake（提醒 / worker 事件）优先于用户待发送队列：等活跃 wake 结束再发送。
+    if (assistant.hasPendingWakes(sessionId)) return "wake";
+    return null;
+  }
+
+  /** 聊天是否真正空闲（closing / flushing / streaming / Dream / wake 都算忙）。 */
+  function isChatIdle(sessionId: string): boolean {
+    return pendingQueueBlocker(sessionId) === null;
+  }
+
+  function notifyChatIdle(sessionId: string): void {
+    if (!isChatIdle(sessionId)) return;
+    const listeners = idleListeners.get(sessionId);
+    if (!listeners) return;
+    for (const listener of [...listeners]) {
+      if (!isChatIdle(sessionId)) break;
+      listener();
+    }
+  }
+
+  function onChatIdle(sessionId: string, listener: () => void): () => void {
+    let listeners = idleListeners.get(sessionId);
+    if (!listeners) {
+      listeners = new Set();
+      idleListeners.set(sessionId, listeners);
+    }
+    listeners.add(listener);
+    // 注册时已经空闲也要补一次；否则入队 / 手动发送可能等不到下一次状态变化。
+    if (isChatIdle(sessionId)) queueMicrotask(listener);
+    return () => {
+      const current = idleListeners.get(sessionId);
+      current?.delete(listener);
+      if (current && current.size === 0) idleListeners.delete(sessionId);
+    };
+  }
+
+  /** assistant 的 wake / Dream 结束会主动通知；session 由 finishPromptTurn 通知。 */
+  function ensureAssistantIdleBridge(sessionId: string): void {
+    if (!assistant.isAssistantSession(sessionId)) return;
+    if (assistantIdleUnsubs.has(sessionId)) return;
+    assistantIdleUnsubs.set(
+      sessionId,
+      assistant.onIdle(sessionId, () => notifyChatIdle(sessionId)),
+    );
+  }
+
+  function ensurePendingIdleListener(sessionId: string): void {
+    if (pendingIdleUnsubs.has(sessionId)) return;
+    ensureAssistantIdleBridge(sessionId);
+    pendingIdleUnsubs.set(
+      sessionId,
+      onChatIdle(sessionId, () => {
+        void flushNextPendingPrompt(sessionId);
+      }),
+    );
+  }
+
+  function disposeChatIdle(sessionId: string): void {
+    pendingIdleUnsubs.get(sessionId)?.();
+    pendingIdleUnsubs.delete(sessionId);
+    assistantIdleUnsubs.get(sessionId)?.();
+    assistantIdleUnsubs.delete(sessionId);
+    idleListeners.delete(sessionId);
+  }
+
+  async function flushNextPendingPrompt(sessionId: string): Promise<void> {
+    const queue = pendingPrompts.get(sessionId);
+    if (!queue || queue.length === 0) return;
+    if (!isPendingAutoSend(sessionId)) return;
+    // 忙时直接返回；状态变化时会通过 notifyChatIdle 再触发。
+    if (!isChatIdle(sessionId)) return;
+
+    const next = queue[0];
+    if (!next) return;
+    queue.shift();
+    if (queue.length === 0) {
+      pendingPrompts.delete(sessionId);
+      resumePendingQueue(sessionId);
+      disposeChatIdle(sessionId);
+    }
+    broadcastPendingPrompts(sessionId);
+
+    flushingPendingSessions.add(sessionId);
+    const epoch = pendingPromptEpoch(sessionId);
+    try {
+      const result = await sendPrompt({ sessionId, contents: next.contents });
+      // 有些失败是正常 resolve（max_tokens / refusal / agent 级 error），不会进 catch；
+      // 这里补一次失败提示，但不打扰用户主动取消的 cancelled。
+      if (!isNormalTurnEnd(result) && result.stopReason !== "cancelled") {
+        const ownerExists =
+          assistant.isAssistantSession(sessionId) || Boolean(storage.getSession(sessionId));
+        if (
+          !closingSessionIds.has(sessionId) &&
+          ownerExists &&
+          pendingPromptEpoch(sessionId) === epoch
+        ) {
+          // 不在 backend 做文案映射：前端按自己的语言与 stopReason 文案展示。
+          sendEvent("pending-prompt-failed", {
+            sessionId,
+            ...(result.error ? { error: result.error } : {}),
+            stopReason: result.stopReason,
+          });
+        }
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[backend] Failed to send pending prompt for ${sessionId}:`, message);
+      // 不把消息放回队列：sendPrompt 抛错前可能已经广播并持久化了用户消息，放回会重复发送；
+      // 静默排到队首但不再自动重试，也只会留下一条卡住的条目。
+      // 会话已关闭 / 删除 / 队列被主动清空时不提示；否则通知渲染层弹 toast。
+      const ownerExists =
+        assistant.isAssistantSession(sessionId) || Boolean(storage.getSession(sessionId));
+      if (
+        !closingSessionIds.has(sessionId) &&
+        ownerExists &&
+        pendingPromptEpoch(sessionId) === epoch
+      ) {
+        sendEvent("pending-prompt-failed", { sessionId, error: message });
+        // 失败后暂停剩余队列，避免连续失败；用户可手动发送。
+        pausePendingQueue(sessionId);
+      }
+    } finally {
+      flushingPendingSessions.delete(sessionId);
+      // finishPromptTurn 触发 notifyChatIdle 时 flushing 还是 true，会被当成忙；
+      // 清掉 flushing 后再补一次，让正常结束后的剩余项继续 FIFO。
+      if ((pendingPrompts.get(sessionId)?.length ?? 0) > 0) notifyChatIdle(sessionId);
+    }
+  }
+
   const notif = createNotificationHandler(ctx, { ilink: ilinkState });
 
   // Wire broadcastAndSaveSessionUpdate into bridgeConnect
@@ -183,6 +559,22 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
   function clearSession() {
     for (const ss of sessionSocketServers.values()) ss.stop();
     sessionSocketServers.clear();
+    for (const sessionId of new Set([
+      ...pendingPrompts.keys(),
+      ...flushingPendingSessions,
+      ...pendingIdleUnsubs.keys(),
+      ...assistantIdleUnsubs.keys(),
+      ...idleListeners.keys(),
+    ])) {
+      pendingPromptEpochs.set(sessionId, pendingPromptEpoch(sessionId) + 1);
+      disposeChatIdle(sessionId);
+    }
+    pendingPrompts.clear();
+    flushingPendingSessions.clear();
+    pausedPendingPrompts.clear();
+    idleListeners.clear();
+    pendingIdleUnsubs.clear();
+    assistantIdleUnsubs.clear();
     notif.clear();
   }
 
@@ -520,12 +912,14 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
   type PromptTurnResult = { stopReason: string; error?: string };
 
   /**
-   * Finish an iLink turn: hide the typing indicator, flush buffered text/media, then append
-   * any turn-level hint (error or non-normal stop reason).
+   * Finish an iLink turn: hide the typing indicator, flush buffered text/media.
+   * Only iLink-originated turns append an error / non-normal stop reason hint;
+   * desktop / pending-prompt errors stay in the frontend channel.
    */
   function finishIlinkTurn(
     sessionId: string,
     result: { promptResponse?: PromptTurnResult; promptError?: string },
+    source?: "ilink",
   ): void {
     startIlinkTyping(ilinkState, sessionId, false);
 
@@ -536,37 +930,34 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
 
     const { promptResponse, promptError } = result;
     const flushPromise = flushIlinkReply(ilinkState);
-    if (promptError) {
-      flushPromise.then(() =>
-        ilinkBridge
-          .sendTextReply(userId, t("ilink.promptError", { error: promptError }))
-          .catch(() => {}),
-      );
-    } else if (promptResponse?.error) {
-      // Agent reported the failure inside a successful response
-      // (e.g. CodeBuddy refusal + errorMessage) — show the real reason
-      // instead of the generic stopReason hint.
-      const reason = promptResponse.error;
-      flushPromise.then(() =>
-        ilinkBridge
-          .sendTextReply(userId, t("ilink.promptError", { error: reason }))
-          .catch(() => {}),
-      );
-    } else if (promptResponse?.stopReason && promptResponse.stopReason !== "end_turn") {
+    // 只有 iLink 自己发起的轮次才把失败原因回推微信；桌面端 / 待发送轮次的错误
+    // 只通过前端 toast / 状态展示，不能串到微信。
+    if (source === "ilink") {
       const stopReasonLabels: Record<string, string> = {
         max_tokens: t("ilink.promptMaxTokens"),
         max_turn_requests: t("ilink.promptMaxTurnRequests"),
         refusal: t("ilink.promptRefusal"),
         cancelled: t("ilink.promptCancelled"),
       };
-      const label = stopReasonLabels[promptResponse.stopReason] || promptResponse.stopReason;
-      flushPromise.then(() => ilinkBridge.sendTextReply(userId, label).catch(() => {}));
+      if (promptResponse?.stopReason && promptResponse.stopReason !== "end_turn") {
+        const label = stopReasonLabels[promptResponse.stopReason] || t("ilink.errorProcessing");
+        flushPromise.then(() => ilinkBridge.sendTextReply(userId, label).catch(() => {}));
+      } else if (promptError || promptResponse?.error) {
+        // 技术错误不原样透传给微信；前端仍会拿到原始错误。
+        flushPromise.then(() =>
+          ilinkBridge.sendTextReply(userId, t("ilink.errorProcessing")).catch(() => {}),
+        );
+      }
     }
     flushIlinkMedia(ilinkState);
   }
 
   /** iLink / external callers reach the assistant through the same session I/O surface. */
-  async function sendAssistantPrompt(assistantId: string, contents: ContentBlock[]) {
+  async function sendAssistantPrompt(
+    assistantId: string,
+    contents: ContentBlock[],
+    source?: "ilink",
+  ) {
     const sessionId = assistantId;
     startIlinkTyping(ilinkState, sessionId, true);
     let promptResponse: PromptTurnResult | undefined;
@@ -576,20 +967,28 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
       return promptResponse;
     } catch (err) {
       promptError = err instanceof Error ? err.message : String(err);
+      if (source === "ilink") markIlinkErrorReported(err);
       throw err;
     } finally {
-      finishIlinkTurn(sessionId, { promptResponse, promptError });
+      // 用户轮次正常结束才续发待发送队列。助理内部的 wake / reminder 直接调用
+      // assistant.sendPrompt，不经过这里，因此不会误触发队列续发。
+      finishPromptTurn(sessionId, promptResponse, promptError, source);
     }
   }
 
   async function sendPrompt({
     sessionId,
     contents,
+    source,
   }: {
     sessionId: string;
     contents: ContentBlock[];
+    source?: "ilink";
   }) {
-    if (assistant.isAssistantSession(sessionId)) return sendAssistantPrompt(sessionId, contents);
+    await preparePromptTurn(sessionId, source);
+    if (assistant.isAssistantSession(sessionId)) {
+      return sendAssistantPrompt(sessionId, contents, source);
+    }
 
     const session = storage.getSession(sessionId);
     if (!session) throw new Error("Session does not exist");
@@ -602,20 +1001,6 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
       );
       const connectPromise = bridgeConnect.bridges.get(sessionId);
       if (connectPromise) {
-        // Cancel pending ask-user requests
-        const pending = await askUser.getPendingAskUserRequests({ sessionId });
-        for (const req of pending) {
-          try {
-            await askUser.respondAskUser({
-              sessionId,
-              askUserId: req.askUserId,
-              value: null,
-              reason: "",
-            });
-          } catch (err) {
-            console.warn("[SendPrompt] Respond Previous Ask User Error", err);
-          }
-        }
         const b = await connectPromise;
         await b.cancel({ sessionId: session.resumeId }).catch((err) => {
           console.warn(
@@ -697,6 +1082,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
       return promptResponse;
     } catch (err) {
       promptError = err instanceof Error ? err.message : String(err);
+      if (source === "ilink") markIlinkErrorReported(err);
       throw err;
     } finally {
       if (hasPromptContents) storage.endSessionMessageTurn(session.id);
@@ -725,11 +1111,14 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
       const updated2 = storage.getSession(sessionId);
       if (updated2) sendEvent("session-changed", { session: updated2 });
 
-      finishIlinkTurn(sessionId, { promptResponse, promptError });
+      finishPromptTurn(sessionId, promptResponse, promptError, source);
     }
   }
 
   async function cancelPrompt({ sessionId }: { sessionId: string }) {
+    // 用户主动停止时直接暂停待发送队列；不能依赖回合 finally，因为 wake 回合
+    // 走 assistant 内部的 sendPrompt，不经过 finishPromptTurn。
+    pausePendingQueue(sessionId);
     if (assistant.isAssistantSession(sessionId)) {
       await assistant.cancelPrompt(sessionId);
       return;
@@ -795,6 +1184,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     if (!session) throw new Error("Session does not exist");
     if (closingSessionIds.has(sessionId)) return;
 
+    clearPendingPrompts(sessionId);
     closingSessionIds.add(sessionId);
     try {
       // Finish an in-flight load before closing, so it cannot recreate the bridge afterwards.
@@ -838,6 +1228,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     if (assistant.isAssistantSession(sessionId)) {
       throw new Error("Assistant sessions cannot be deleted through the session API.");
     }
+    clearPendingPrompts(sessionId);
     const session = storage.getSession(sessionId);
     if (session) {
       try {
@@ -879,6 +1270,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
   async function resetAgentSessions(agentId: string): Promise<number> {
     const sessions = storage.listSessions().filter((s) => s.agentId === agentId);
     for (const session of sessions) {
+      clearPendingPrompts(session.id);
       try {
         const connectPromise = bridgeConnect.bridges.get(session.id);
         if (connectPromise) {
@@ -901,6 +1293,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     const sessions = storage.listSessions().filter((s) => s.agentId === agentId);
     const ids = sessions.map((s) => s.id);
     for (const session of sessions) {
+      clearPendingPrompts(session.id);
       try {
         const connectPromise = bridgeConnect.bridges.get(session.id);
         if (connectPromise) {
@@ -1038,6 +1431,11 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     exportConversation,
     sendPrompt,
     cancelPrompt,
+    enqueuePendingPrompt,
+    listPendingPrompts,
+    cancelPendingPrompt,
+    sendPendingPromptNow,
+    clearPendingPrompts,
     updateSession,
     changeWorkDir,
     closeSession,

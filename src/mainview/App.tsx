@@ -448,6 +448,35 @@ function AppContent() {
       useAppStore.getState().setAssistantStatus(detail.assistantId, detail.status);
     };
 
+    const handlePendingPromptsChanged = (detail: BackendEvents["pending-prompts-changed"]) => {
+      const store = useAppStore.getState();
+      // 没打开的会话没有 store 桶，忽略即可；打开时会主动拉一次后端列表。
+      if (!store.sessionStates.has(detail.sessionId)) return;
+      store.updateSessionState(detail.sessionId, () => ({
+        pendingSubmits: detail.prompts,
+        pendingAutoSend: detail.autoSend,
+      }));
+    };
+
+    const handlePendingPromptFailed = (detail: BackendEvents["pending-prompt-failed"]) => {
+      const stopReasonLabels: Record<string, string> = {
+        max_tokens: t("chatInput.stopReasonMaxTokens", "Reached maximum token limit"),
+        max_turn_requests: t("chatInput.stopReasonMaxTurnRequests", "Reached maximum turn limit"),
+        refusal: t("chatInput.stopReasonRefusal", "Model refused to respond"),
+        cancelled: t("chatInput.stopReasonCancelled", "Generation was cancelled"),
+      };
+      const reason =
+        detail.error ||
+        (detail.stopReason
+          ? stopReasonLabels[detail.stopReason] || detail.stopReason
+          : t("chatInput.generationFailed", "Generation failed."));
+      toast.error(
+        t("chatInput.pendingSendFailed", "Failed to send queued message: {{error}}", {
+          error: reason,
+        }),
+      );
+    };
+
     let currentProjectsFetchId = 0;
     const handleProjectsChanged = async () => {
       const fetchId = ++currentProjectsFetchId;
@@ -546,6 +575,8 @@ function AppContent() {
     subscribe.on("sessions-changed", handleSessionsChanged);
     subscribe.on("session-changed", handleSessionChanged);
     subscribe.on("prompt-end", handlePromptEnd);
+    subscribe.on("pending-prompts-changed", handlePendingPromptsChanged);
+    subscribe.on("pending-prompt-failed", handlePendingPromptFailed);
     subscribe.on("ilink-status-changed", handleIlinkStatusChanged);
     subscribe.on("ilink-active-session-changed", handleIlinkActiveSessionChanged);
 
@@ -668,6 +699,8 @@ function AppContent() {
       subscribe.off("sessions-changed", handleSessionsChanged);
       subscribe.off("session-changed", handleSessionChanged);
       subscribe.off("prompt-end", handlePromptEnd);
+      subscribe.off("pending-prompts-changed", handlePendingPromptsChanged);
+      subscribe.off("pending-prompt-failed", handlePendingPromptFailed);
       subscribe.off("ilink-status-changed", handleIlinkStatusChanged);
       subscribe.off("ilink-active-session-changed", handleIlinkActiveSessionChanged);
 

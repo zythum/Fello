@@ -38,6 +38,8 @@ function emptyWorkerSessionState(): SessionState {
     previousHistorySegmentId: undefined,
     draftInput: "",
     draftAttachments: [],
+    pendingSubmits: [],
+    pendingAutoSend: true,
     completedAt: null,
     completedStatus: null,
     loadedAt: null,

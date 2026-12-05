@@ -62,6 +62,34 @@ function calculateUserMessageChunk(
     }
   }
 
+  // 非乐观发送（例如 backend 自动发送的待发送消息）：同一 display_id 的多个内容块
+  // 合并成一条用户消息，避免文本和附件被拆成多个气泡。
+  if (typeof _displayId === "string") {
+    const messageIdx = messages.findIndex((m) => m.displayId === _displayId);
+    const existingMsg = messageIdx === -1 ? undefined : messages[messageIdx];
+    if (existingMsg?.role === "user_message") {
+      const newMessages = [...messages];
+      newMessages[messageIdx] = {
+        ...existingMsg,
+        contents: [...existingMsg.contents, content],
+      } satisfies ChatMessage;
+      return { ...state, messages: newMessages };
+    }
+    return {
+      ...state,
+      messages: [
+        ...messages,
+        {
+          role: "user_message",
+          contents: [content],
+          _meta: update._meta,
+          displayId: _displayId,
+          receivedAt,
+        },
+      ],
+    };
+  }
+
   return {
     ...state,
     messages: [

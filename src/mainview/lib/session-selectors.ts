@@ -1,7 +1,7 @@
 import { useShallow } from "zustand/react/shallow";
 import { useAppStore, type StagedAttachmentInfo } from "../store";
 import type { ChatMessage, ToolCallMessage, SubagentMessage } from "./chat-message";
-import type { AskUserRequest, SessionInfo } from "../../shared/schema";
+import type { AskUserRequest, PendingPromptInfo, SessionInfo } from "../../shared/schema";
 
 /**
  * 细粒度的 Session State Selector Hooks。
@@ -88,6 +88,26 @@ export function useSessionDraftAttachments(sessionId: string | null): StagedAtta
       return state?.draftAttachments ?? [];
     }),
   );
+}
+
+const EMPTY_PENDING_SUBMITS: PendingPromptInfo[] = [];
+
+/** 只订阅待发送队列。 */
+export function useSessionPendingSubmits(sessionId: string | null): PendingPromptInfo[] {
+  return useAppStore(
+    useShallow((s) => {
+      const state = sessionId ? s.sessionStates.get(sessionId) : undefined;
+      return state?.pendingSubmits ?? EMPTY_PENDING_SUBMITS;
+    }),
+  );
+}
+
+/** 只订阅待发送队列是否允许自动续发。 */
+export function useSessionPendingAutoSend(sessionId: string | null): boolean {
+  return useAppStore((s) => {
+    const state = sessionId ? s.sessionStates.get(sessionId) : undefined;
+    return state?.pendingAutoSend ?? true;
+  });
 }
 
 /** 只订阅历史分段加载状态。 */
