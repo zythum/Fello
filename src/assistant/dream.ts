@@ -1,6 +1,4 @@
 import { createHash } from "crypto";
-import { mkdir, rename, writeFile } from "fs/promises";
-import { join } from "path";
 import {
   generateText,
   NoObjectGeneratedError,
@@ -10,7 +8,7 @@ import {
   type ModelMessage,
 } from "ai";
 import { z } from "zod";
-import type { AssistantNote, PersistedAssistantSession } from "./storage";
+import type { AssistantNote, AssistantStorage, PersistedAssistantSession } from "./storage";
 
 const DREAM_MAX_OUTPUT_TOKENS = 16_000;
 /**
@@ -27,13 +25,6 @@ const MEMORY_CHAR_BUDGET = 6_000;
 const MEMORY_CONDENSE_TRIGGER = MEMORY_CHAR_BUDGET * 1.5;
 /** A condensed memory below this is treated as over-condensed and discarded. */
 const MEMORY_CONDENSE_FLOOR = MEMORY_CHAR_BUDGET * 0.75;
-
-export type DreamPaths = {
-  diaryDir: string;
-  memoryPath: string;
-  historyPath: string;
-  sessionPath: string;
-};
 
 const text = z.string().min(1).max(2_000);
 const items = z.array(text).max(200);
@@ -127,7 +118,8 @@ export type DreamInput = {
   notes: AssistantNote[];
   session: PersistedAssistantSession;
   end: Date;
-  paths: DreamPaths;
+  /** Commits every Dream output as one transaction; see `AssistantStorage.commitDream`. */
+  storage: AssistantStorage;
 };
 
 export type DreamOutput = {
@@ -359,12 +351,6 @@ ${list(memory.ongoingContext)}
 `;
 }
 
-async function writeAtomically(path: string, content: string): Promise<void> {
-  const temporaryPath = `${path}.dream-tmp`;
-  await writeFile(temporaryPath, content, "utf8");
-  await rename(temporaryPath, path);
-}
-
 type ZodIssueLike = { path?: PropertyKey[]; message?: string };
 
 /** Collects zod issues from the error chain. Only paths and messages are kept, never values. */
@@ -430,7 +416,6 @@ async function generateDream(
 
 export async function runDream(input: DreamInput): Promise<DreamOutput> {
   if (input.history.length === 0) return { session: input.session, history: input.history };
-
   const startValue = input.session.historyStartedAt;
   if (!startValue) throw new Error("Dream period start is unavailable.");
   const start = new Date(startValue);
@@ -480,11 +465,14 @@ export async function runDream(input: DreamInput): Promise<DreamOutput> {
     dreamScheduledFor: null,
   };
 
-  await mkdir(input.paths.diaryDir, { recursive: true });
-  await writeAtomically(join(input.paths.diaryDir, diaryFileName), diary);
-  if (memory !== null) await writeAtomically(input.paths.memoryPath, memory);
-  await writeAtomically(input.paths.historyPath, "");
-  await writeAtomically(input.paths.sessionPath, `${JSON.stringify(nextSession, null, 2)}\n`);
+  // Diary, memory, history, session state and the consumed notes are one commit: a failure
+  // or a crash leaves either all of them applied or none of them.
+  await input.storage.commitDream({
+    diary: { fileName: diaryFileName, content: diary },
+    memory,
+    session: nextSession,
+    consumedNoteIds: input.notes.map((note) => note.id),
+  });
 
   return { session: nextSession, history: [] };
 }

@@ -648,16 +648,11 @@ export class AssistantAgent {
         notes,
         session,
         end: new Date(),
-        paths: this.options.storage.dreamPaths,
+        storage: this.options.storage,
       });
+      // Everything below is already committed, including the consumed notes: the Dream is
+      // all-or-nothing, so there is nothing else to clear here.
       Object.assign(session, output.session, { history: output.history });
-      // Only after the Dream wrote everything. If this fails the notes stay and the next Dream
-      // records them again, which is harmless; it must not turn a finished Dream into a failure.
-      await this.options.storage.deleteNotes(notes.map((note) => note.id)).catch((error) => {
-        console.error(
-          `[dream] could not clear notes: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      });
     })();
     try {
       await this.dreamPending;

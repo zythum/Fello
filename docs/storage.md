@@ -70,7 +70,9 @@ FELLO_DATA_ROOT=.fello-data
 │       ├── config.json            # 助理配置
 │       ├── session/               # 助理自身模型会话
 │       │   ├── state.json         # 运行时状态（模型、思考等级、Dream 调度）
-│       │   └── history.jsonl      # 模型可见对话历史 (NDJSON ModelMessage)
+│       │   ├── history.jsonl      # 模型可见对话历史 (NDJSON ModelMessage)
+│       │   ├── notes.json         # 待沉淀的笔记
+│       │   └── dream-txn/         # Dream 提交日志（事务恢复，正常为空）
 │       ├── chat/                  # UI 聊天记录
 │       │   └── messages*.jsonl    # UI 通知流分段
 │       ├── memory/                # 长期记忆（Dream 产物）

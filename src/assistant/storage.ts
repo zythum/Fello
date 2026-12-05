@@ -1,6 +1,6 @@
-import { appendFile, mkdir, readFile, readdir, rename, stat, writeFile } from "fs/promises";
+import { appendFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "fs/promises";
 import { randomUUID } from "crypto";
-import { join } from "path";
+import { dirname, join } from "path";
 import type { ModelMessage } from "ai";
 import type { SessionNotificationFelloExt } from "../shared/schema";
 import { HISTORY_PAGE_SIZE } from "../shared/constants";
@@ -37,8 +37,36 @@ export type AssistantNote = {
   createdAt: string;
 };
 
+/**
+ * Everything one Dream writes: the diary entry, the rewritten memory, the cleared model
+ * history, the new session state and the notes it consumed. They commit together or not at
+ * all — `memory: null` keeps the current memory (empty-memory protection) and is the only
+ * conditional file.
+ */
+export type DreamCommit = {
+  diary: { fileName: string; content: string };
+  memory: string | null;
+  session: PersistedAssistantSession;
+  consumedNoteIds: string[];
+};
+
+/** Which staged file replaces which absolute path once the commit is durable. */
+type DreamTxnManifest = {
+  createdAt: number;
+  writes: { file: string; target: string }[];
+};
+
 const MAX_MESSAGE_SEGMENT_BYTES = 16 * 1024 * 1024;
 const MESSAGE_SEGMENT_RE = /^messages(?:-(\d{6}))?\.jsonl$/;
+/**
+ * Dream commit journal inside `session/`. A run first stages every file in a unique
+ * `staging-*` directory and then renames that directory to `commit-*`; the rename is the
+ * commit point. Recovery applies leftover `commit-*` directories and discards `staging-*`.
+ */
+const DREAM_TXN_DIR = "dream-txn";
+const DREAM_TXN_STAGING_PREFIX = "staging-";
+const DREAM_TXN_COMMIT_PREFIX = "commit-";
+const DREAM_TXN_MANIFEST = "manifest.json";
 
 function isModelMessage(value: unknown): value is ModelMessage {
   return (
@@ -51,6 +79,16 @@ async function readFileIfExists(filePath: string): Promise<string | null> {
     return await readFile(filePath, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+async function pathExists(target: string): Promise<boolean> {
+  try {
+    await stat(target);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
   }
 }
@@ -277,6 +315,7 @@ export class AssistantStorage {
   }
 
   async loadSession(): Promise<PersistedAssistantSession | null> {
+    await this.recoverDreamTransaction();
     const raw = await readFileIfExists(this.sessionStatePath);
     return raw === null ? null : parseAssistantSession(raw);
   }
@@ -290,6 +329,7 @@ export class AssistantStorage {
   }
 
   async loadHistory(): Promise<ModelMessage[]> {
+    await this.recoverDreamTransaction();
     const raw = await readFileIfExists(this.historyPath);
     if (!raw) return [];
     return raw
@@ -316,6 +356,7 @@ export class AssistantStorage {
   }
 
   async loadMemory(): Promise<string> {
+    await this.recoverDreamTransaction();
     return (await readFileIfExists(this.memoryPath)) ?? "";
   }
 
@@ -337,7 +378,8 @@ export class AssistantStorage {
   }
 
   /** Notes from oldest to newest. */
-  loadNotes(): Promise<AssistantNote[]> {
+  async loadNotes(): Promise<AssistantNote[]> {
+    await this.recoverDreamTransaction();
     return this.withNotes(() => this.readNotes());
   }
 
@@ -365,27 +407,133 @@ export class AssistantStorage {
     });
   }
 
-  /** Deletes the notes with these ids and leaves any others. Used after a Dream consumed them. */
-  deleteNotes(ids: string[]): Promise<void> {
-    return this.withNotes(async () => {
-      const notes = await this.readNotes();
-      const remaining = notes.filter((note) => !ids.includes(note.id));
-      if (remaining.length !== notes.length) await this.writeNotes(remaining);
+  private get dreamTxnDir(): string {
+    return join(this.paths.sessionDir, DREAM_TXN_DIR);
+  }
+
+  /**
+   * Every Dream commit and every roll-forward runs on this queue, so a read can never delete
+   * a staging directory that a running commit is still filling.
+   */
+  private dreamTxnQueue: Promise<unknown> = Promise.resolve();
+
+  private queueDreamTxn<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.dreamTxnQueue.then(run, run);
+    this.dreamTxnQueue = next.catch(() => {});
+    return next;
+  }
+
+  /**
+   * Finishes a Dream whose commit was cut off by a crash. Applying a commit is a sequence of
+   * atomic renames, so replaying it is safe: a staged file that is already gone was applied.
+   * An uncommitted staging directory is discarded because no target was touched yet.
+   */
+  private recoverDreamTransaction(): Promise<void> {
+    return this.queueDreamTxn(() => this.rollForwardDreamCommit());
+  }
+
+  private async rollForwardDreamCommit(): Promise<void> {
+    const names = await readdir(this.dreamTxnDir).catch((error: NodeJS.ErrnoException) => {
+      // No journal yet is the common case; any other failure must at least be visible.
+      if (error.code !== "ENOENT") {
+        console.error(`[assistant] Failed to read Dream journal ${this.dreamTxnDir}:`, error);
+      }
+      return [] as string[];
+    });
+    for (const name of names) {
+      if (name.startsWith(DREAM_TXN_COMMIT_PREFIX)) {
+        await this.applyDreamCommit(join(this.dreamTxnDir, name));
+      } else if (name.startsWith(DREAM_TXN_STAGING_PREFIX)) {
+        await rm(join(this.dreamTxnDir, name), { recursive: true, force: true });
+      }
+    }
+  }
+
+  private async applyDreamCommit(directory: string): Promise<void> {
+    let manifest: DreamTxnManifest;
+    try {
+      const raw = await readFile(join(directory, DREAM_TXN_MANIFEST), "utf8");
+      manifest = JSON.parse(raw) as DreamTxnManifest;
+    } catch (error) {
+      // The manifest is written before the commit point, so a commit directory without a
+      // readable one applied nothing. Drop it instead of failing every read from now on.
+      console.error(`[assistant] Discarding unreadable Dream commit ${directory}:`, error);
+      await rm(directory, { recursive: true, force: true });
+      return;
+    }
+    for (const write of manifest.writes) {
+      const staged = join(directory, write.file);
+      // Missing means an earlier apply already renamed it into place.
+      if (!(await pathExists(staged))) continue;
+      await mkdir(dirname(write.target), { recursive: true });
+      await rename(staged, write.target);
+    }
+    await rm(directory, { recursive: true, force: true });
+  }
+
+  /**
+   * Stages then applies one Dream's files. If anything throws before the commit point the
+   * staging directory is removed and no target is touched; after the commit point the
+   * leftover journal is rolled forward by the next read (or on the next startup).
+   */
+  commitDream(commit: DreamCommit): Promise<void> {
+    return this.queueDreamTxn(async () => {
+      // Finish a previous interrupted commit first, so this one starts from a clean journal.
+      await this.rollForwardDreamCommit();
+      await this.ensureSessionDirectory();
+      await mkdir(this.paths.diaryDir, { recursive: true });
+
+      const id = randomUUID().replace(/-/g, "").slice(0, 12);
+      const staging = join(this.dreamTxnDir, `${DREAM_TXN_STAGING_PREFIX}${id}`);
+      const writes: DreamTxnManifest["writes"] = [];
+      const stage = async (file: string, target: string, content: string) => {
+        await writeFile(join(staging, file), content, "utf8");
+        writes.push({ file, target });
+      };
+      await mkdir(staging, { recursive: true });
+      try {
+        await stage(
+          "diary.md",
+          join(this.paths.diaryDir, commit.diary.fileName),
+          commit.diary.content,
+        );
+        if (commit.memory !== null) await stage("memory.md", this.memoryPath, commit.memory);
+        await stage("history.jsonl", this.historyPath, "");
+        await stage(
+          "state.json",
+          this.sessionStatePath,
+          `${JSON.stringify(commit.session, null, 2)}\n`,
+        );
+        const notes = await this.stageConsumedNotes(commit.consumedNoteIds);
+        if (notes !== null) await stage("notes.json", this.notesPath, notes);
+        const manifest: DreamTxnManifest = { createdAt: Date.now(), writes };
+        await writeFile(
+          join(staging, DREAM_TXN_MANIFEST),
+          `${JSON.stringify(manifest, null, 2)}\n`,
+          "utf8",
+        );
+      } catch (error) {
+        await rm(staging, { recursive: true, force: true });
+        throw error;
+      }
+
+      // The rename is the commit point; everything after it is replayable.
+      const committed = join(this.dreamTxnDir, `${DREAM_TXN_COMMIT_PREFIX}${id}`);
+      await rename(staging, committed);
+      // If this fails the journal stays behind and the next read (or the next startup)
+      // finishes the renames.
+      await this.applyDreamCommit(committed);
     });
   }
 
-  /** Paths used by Dream, which replaces whole files instead of appending. */
-  get dreamPaths(): {
-    diaryDir: string;
-    memoryPath: string;
-    historyPath: string;
-    sessionPath: string;
-  } {
-    return {
-      diaryDir: this.paths.diaryDir,
-      memoryPath: this.memoryPath,
-      historyPath: this.historyPath,
-      sessionPath: this.sessionStatePath,
-    };
+  /** Notes minus the ids this Dream consumed; null when nothing would change. */
+  private stageConsumedNotes(consumedNoteIds: string[]): Promise<string | null> {
+    if (consumedNoteIds.length === 0) return Promise.resolve(null);
+    return this.withNotes(async () => {
+      const notes = await this.readNotes();
+      const remaining = notes.filter((note) => !consumedNoteIds.includes(note.id));
+      if (remaining.length === notes.length) return null;
+      return `${JSON.stringify(remaining, null, 2)}\n`;
+    });
   }
 }

@@ -169,9 +169,18 @@ Dream 是助理唯一的上下文整理机制，与会话层的「上下文压�
 
 - 日记：`memory/diary/<start>--<end>.md`，frontmatter 含 `startTime` / `endTime` / `tags` / `model` / `sourceDigest`，正文分节：Summary / Timeline / Facts / Decisions / Commitments / Preferences / Open questions。
 - 长期记忆：`memory/memory.md`，分节 Facts / Preferences / Commitments / Ongoing context，整体预算 6,000 字符。
-- 笔记：Dream 的输入除对话历史和当前记忆外，还有 `session/notes.json` 里的笔记。提示词要求每条笔记都体现在记忆或日记里，Dream 落盘成功后再清空它读到的那些 id；清空失败只记日志，笔记留到下一次 Dream 再记录一遍，不会让 Dream 失败。
+- 笔记：Dream 的输入除对话历史和当前记忆外，还有 `session/notes.json` 里的笔记。提示词要求每条笔记都体现在记忆或日记里；它读到的那些 id 与日记 / 记忆 / 历史 / 状态在同一个事务里删除。
 - 清空 `session/history.jsonl`，并把 `historyStartedAt` / `historyTokens` / `needsDream` / `dreamUrgency` / `dreamScheduledFor` 重置；`lastDreamAt` 记录结束时间。
 - `chat/messages*.jsonl` 不删除，界面上的对话记录仍然保留。
+
+### 事务提交
+
+日记、`memory.md`、清空的 `history.jsonl`、`state.json` 以及消耗的笔记属于一个事务，不会只落一半（`AssistantStorage.commitDream`）：
+
+- 生成阶段只在内存里；模型失败或用户取消时不写任何文件。
+- 落盘阶段先把全部文件写进 `session/dream-txn/staging-<id>/`，并写一份列出「暂存文件 → 目标路径」的 `manifest.json`；随后把整个目录 rename 成 `commit-<id>`。这个 rename 是提交点：此前崩溃只会留下 `staging-*`，下次读取时直接丢弃。
+- 提交点之后按 manifest 逐个 rename 到目标路径（每个 rename 本身原子）。中途崩溃时，下次读取 `state.json` / `history.jsonl` / `memory.md` / 笔记会先补完剩余 rename（前滚恢复）；已经应用的文件因为暂存文件不存在而跳过，重复执行安全。
+- 恢复完成后删除 `commit-*` 目录。空记忆保护生效时事务里不含 `memory.md`，旧记忆保持不动。
 
 Dream 采用整体重写而不是追加；如果模型返回不符合 schema 的结构化输出，会生成可读错误（含字段路径）并显示在聊天头部下方。关闭提示会调用 `dismissAssistantDreamError` 清空后端状态，离开页面再回来不会重现。
 
@@ -259,7 +268,8 @@ Worker 是助理驱动的普通 ACP 会话，不是 Fello 的 session 记录，�
 │   ├── session/
 │   │   ├── state.json              # 模型、思考等级、usage、Dream 状态
 │   │   ├── history.jsonl           # 模型可见历史（NDJSON ModelMessage）
-│   │   └── notes.json              # 笔记（Dream 并入记忆后清空）
+│   │   ├── notes.json              # 笔记（Dream 并入记忆后清空）
+│   │   └── dream-txn/              # Dream 提交日志（事务 / 崩溃恢复，正常为空）
 │   ├── chat/
 │   │   └── messages*.jsonl         # UI 通知流分段
 │   ├── memory/
@@ -306,7 +316,7 @@ Worker 是助理驱动的普通 ACP 会话，不是 Fello 的 session 记录，�
 - `chat/messages*.jsonl`：UI 通知流，Dream 不清空。segment 0 为 `messages.jsonl`，后续为 `messages-000001.jsonl` 递增。
 - 助理的 `chat` 分段规则与普通会话一致：每个 segment 最多 20 个完整 user group 或 16 MiB；打开最新 segment 时若不足 20 个 user group 且存在前驱，会合并前驱，避免首屏过短。
 
-`config.json` 与 `state.json` 使用临时文件 + rename 原子写入；Dream 的日记 / 记忆 / 历史 / 状态同样整文件替换；`history.jsonl` 与 `chat` 为追加写。
+`config.json` 与 `state.json` 使用临时文件 + rename 原子写入；Dream 的日记 / 记忆 / 历史 / 状态 / 笔记通过 `session/dream-txn/` 日志事务提交（见「事务提交」）；`history.jsonl` 与 `chat` 为追加写。
 
 ## 展示协议与前端
 
