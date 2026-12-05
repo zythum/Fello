@@ -276,7 +276,11 @@ fello/
 │       │   │   │   └── fallback-detail/   # 不支持类型的降级展示
 │       │   │   │       └── fallback-detail.tsx
 │       │   │   ├── panel/             # 文件面板（会话 / 个人助理共用）
-│       │   │   │   └── file-panel.tsx    # 文件树状态与操作、重命名、拖拽移动、外部文件夹导入
+│       │   │   │   └── file-panel.tsx    # 文件树状态与操作、文件搜索、重命名、拖拽移动、外部文件夹导入
+│       │   │   ├── search/            # 文件面板搜索模式（头部 / 扁平结果 / 防抖 hook）
+│       │   │   │   ├── file-search-header.tsx
+│       │   │   │   ├── file-search-results.tsx
+│       │   │   │   └── use-file-panel-search.ts
 │       │   │   └── tree/              # 文件树展示层 (状态与操作由 file-panel 注入)
 │       │   │       ├── file-tree.tsx     # 树容器 + 根目录落点
 │       │   │       ├── tree-item.tsx     # 行组件 (内联重命名、git 标记、右键菜单)
@@ -362,6 +366,7 @@ fello/
 │       │   │   ├── code-view.tsx               # 代码高亮展示（@pierre/diffs）
 │       │   │   ├── code-compare-view.tsx        # 代码 Diff 对比视图（@pierre/diffs）
 │       │   │   ├── file-icon.tsx               # 文件图标组件（按扩展名匹配图标）
+│       │   │   ├── file-match-row.tsx          # 文件候选行（图标 + 名称 + 路径 + 匹配高亮，搜索/补全共用）
 │       │   │   ├── autocomplete-input.tsx      # 通用输入增强（自由输入 + 候选下拉）
 │       │   │   ├── model-combobox.tsx          # 模型输入（AutocompleteInput + Agent 模型候选）
 │       │   │   ├── loading-state.tsx            # 加载 / 错误状态

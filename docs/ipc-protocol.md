@@ -163,7 +163,7 @@ sendPrompt: {
 
 | 方法 | params | response | 说明 |
 |---|---|---|---|
-| `searchFiles` | `{ projectId, query? }` | `Array<{ id, filename, isFolder }>` | 搜索项目文件 |
+| `searchFiles` | `{ projectId, query?, limit? }` | `Array<{ id, filename, isFolder, matches? }>` | 搜索项目文件；`limit` 默认 10、上限 100；`matches` 为 Fuse 在 POSIX `id` 上的匹配区间；git 项目的索引基于 `git ls-files`，忽略文件与目录不进入结果 |
 | `readDir` | `{ projectId, relativePath? }` | `Array<{ id, name, isFolder }>` | 读取目录内容 |
 | `readFile` | `{ projectId, relativePath, encoding? }` | `string` | 读取文件内容 |
 | `getFileInfo` | `{ projectId, relativePath }` | `{ size, isFile, isBinary } \| null` | 获取文件元信息 |

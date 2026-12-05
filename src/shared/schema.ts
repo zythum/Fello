@@ -1441,8 +1441,15 @@ export type FelloIPCRequests = {
    * 返回的 `filename` 保持原生操作系统的相对路径分隔符，专门用于 UI 展示。
    */
   searchFiles: {
-    params: { projectId: string; query?: string };
-    response: Array<{ id: string; filename: string; isFolder: boolean }>;
+    /** `limit` caps the returned results (default 10, max 100). */
+    params: { projectId: string; query?: string; limit?: number };
+    response: Array<{
+      id: string;
+      filename: string;
+      isFolder: boolean;
+      /** Fuse 匹配区间（闭区间，索引对应 POSIX `id`）；空 query 不返回。 */
+      matches?: Array<[number, number]>;
+    }>;
   };
   /**
    * 读取目录内容

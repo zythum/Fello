@@ -11,7 +11,7 @@ import {
   copyFile,
 } from "fs/promises";
 import * as mimeTypes from "mime-types";
-import { dirname, join, relative, extname, basename } from "path";
+import { dirname, join, relative, extname, basename, sep } from "path";
 import type { BackendContext } from "../types";
 import { resolveSafePath, toPosixPath } from "../../shared/node/path-utils";
 import { recordSelfWrite } from "../self-write";
@@ -20,6 +20,7 @@ import * as git from "./git-utils";
 // ── Constants ────────────────────────────────────────────────────────
 
 const SEARCH_MAX_RESULTS = 10;
+const SEARCH_RESULT_LIMIT_MAX = 100;
 const SEARCH_FUSE_THRESHOLD = 0.4;
 const SEARCH_CACHE_TTL_MS = 60_000;
 
@@ -31,6 +32,18 @@ const IGNORE_NAME_SET = new Set([".git", ".svn", ".hg"]);
 const SEARCH_IGNORE_NAME_SET = new Set(["node_modules", "vendor", "__pycache__"]);
 
 // ── Types ────────────────────────────────────────────────────────────
+
+/**
+ * Checks whether any segment of a POSIX relative path belongs to one of the
+ * given forbidden name sets (VCS dirs, heavy dependency dirs, ...).
+ */
+function hasForbiddenRelativeSegment(relPath: string, ...nameSets: ReadonlySet<string>[]): boolean {
+  for (const name of relPath.split("/")) {
+    if (!name || name === ".") continue;
+    if (nameSets.some((set) => set.has(name))) return true;
+  }
+  return false;
+}
 
 /**
  * Checks whether any segment of the path relative to `cwd` belongs to one of
@@ -48,18 +61,22 @@ function hasForbiddenSegment(
   if (fullPath === cwd) return false;
   const relPath = relative(cwd, fullPath);
   if (!relPath) return false;
-  const segments = relPath.split(/[\\/]+/);
-  for (let i = 0; i < segments.length; i++) {
-    const name = segments[i];
-    if (!name || name === ".") continue;
-    if (nameSets.some((set) => set.has(name))) return true;
-  }
-  return false;
+  return hasForbiddenRelativeSegment(toPosixPath(relPath), ...nameSets);
+}
+
+/** Clamp the caller-provided result limit while keeping the autocomplete default. */
+function resolveSearchLimit(limit?: number): number {
+  const value =
+    limit !== undefined && Number.isFinite(limit) ? Math.floor(limit) : SEARCH_MAX_RESULTS;
+  return Math.min(Math.max(value, 1), SEARCH_RESULT_LIMIT_MAX);
 }
 
 // ── Types ────────────────────────────────────────────────────────────
 
 type SearchFileItem = { id: string; filename: string; isFolder: boolean };
+/** Fuse 匹配区间使用闭区间，索引对应 POSIX `id`。 */
+type SearchFileMatch = Array<[number, number]>;
+type SearchFileResult = SearchFileItem & { matches?: SearchFileMatch };
 type SearchFileCacheEntry = {
   version: number;
   builtAt: number;
@@ -77,11 +94,15 @@ export function createFilesystemState(ctx: BackendContext) {
   const { storage } = ctx;
   const projectFsVersions = new Map<string, number>();
   const searchFileCache = new Map<string, SearchFileCacheEntry>();
+  // In-flight index builds, so typing while a cold index is still walking the
+  // project does not start a second (or third) full walk.
+  const searchIndexBuilds = new Map<string, Promise<SearchFileCacheEntry>>();
 
   function markProjectFsDirty(projectId: string) {
     const nextVersion = (projectFsVersions.get(projectId) ?? 0) + 1;
     projectFsVersions.set(projectId, nextVersion);
     searchFileCache.delete(projectId);
+    searchIndexBuilds.delete(projectId);
   }
 
   function initProjectFsVersion(projectId: string) {
@@ -97,9 +118,45 @@ export function createFilesystemState(ctx: BackendContext) {
   function clearProjectSearchState(projectId: string) {
     projectFsVersions.delete(projectId);
     searchFileCache.delete(projectId);
+    searchIndexBuilds.delete(projectId);
   }
 
   async function buildSearchIndex(cwd: string): Promise<SearchFileItem[]> {
+    // Prefer git's view of the project: it already excludes everything matched by
+    // .gitignore, so ignored files never enter the fuzzy index (and never spend the
+    // result budget). Directories are derived from the listed file paths.
+    const gitFiles = await git.listNonIgnoredFiles(cwd);
+    if (gitFiles !== null) {
+      const entries = new Map<string, SearchFileItem>();
+      const add = (posixPath: string, isFolder: boolean) => {
+        if (entries.has(posixPath)) return;
+        entries.set(posixPath, {
+          id: posixPath,
+          filename: posixPath.split("/").join(sep),
+          isFolder,
+        });
+      };
+
+      for (const posixPath of gitFiles) {
+        if (hasForbiddenRelativeSegment(posixPath, IGNORE_NAME_SET, SEARCH_IGNORE_NAME_SET)) {
+          continue;
+        }
+        add(posixPath, false);
+        const parts = posixPath.split("/");
+        let dir = "";
+        for (let i = 0; i < parts.length - 1; i++) {
+          dir = dir ? `${dir}/${parts[i]}` : parts[i];
+          add(dir, true);
+        }
+      }
+      return [...entries.values()];
+    }
+
+    // Non-git projects (or git unavailable): walk the tree directly.
+    return buildSearchIndexByWalking(cwd);
+  }
+
+  async function buildSearchIndexByWalking(cwd: string): Promise<SearchFileItem[]> {
     const fileScene = new Set<string>();
     const allFiles: SearchFileItem[] = [];
 
@@ -122,6 +179,38 @@ export function createFilesystemState(ctx: BackendContext) {
 
     await collect(cwd);
     return allFiles;
+  }
+
+  function buildSearchEntry(
+    projectId: string,
+    cwd: string,
+    version: number,
+  ): Promise<SearchFileCacheEntry> {
+    const existing = searchIndexBuilds.get(projectId);
+    if (existing) return existing;
+
+    let build: Promise<SearchFileCacheEntry>;
+    build = (async () => {
+      const files = await buildSearchIndex(cwd);
+      return {
+        version,
+        builtAt: Date.now(),
+        files,
+        // Match the POSIX id: the incoming query is normalized to POSIX too, so
+        // search behaves identically on Windows (native `filename` uses `\`).
+        fuse: new Fuse(files, {
+          keys: ["id"],
+          threshold: SEARCH_FUSE_THRESHOLD,
+          includeMatches: true,
+        }),
+      };
+    })().finally(() => {
+      if (searchIndexBuilds.get(projectId) === build) {
+        searchIndexBuilds.delete(projectId);
+      }
+    });
+    searchIndexBuilds.set(projectId, build);
+    return build;
   }
 
   // ── Handlers ─────────────────────────────────────────────────────
@@ -218,11 +307,19 @@ export function createFilesystemState(ctx: BackendContext) {
     return `data:${mime};base64,${data}`;
   }
 
-  async function searchFiles({ projectId, query }: { projectId: string; query?: string }) {
+  async function searchFiles({
+    projectId,
+    query,
+    limit,
+  }: {
+    projectId: string;
+    query?: string;
+    limit?: number;
+  }) {
     const project = storage.getProject(projectId);
     if (!project) throw new Error("Project not found");
     const cwd = project.cwd;
-    const fileScene = new Set<string>();
+    const resultLimit = resolveSearchLimit(limit);
 
     if (!query || query.trim() === "") {
       const entries = await readdir(cwd).catch(() => []);
@@ -230,16 +327,18 @@ export function createFilesystemState(ctx: BackendContext) {
       for (const name of entries) {
         const full = join(cwd, name);
         if (hasForbiddenSegment(full, cwd, IGNORE_NAME_SET, SEARCH_IGNORE_NAME_SET)) continue;
-        if (fileScene.has(full)) continue;
-        fileScene.add(full);
         const s = await stat(full).catch(() => null);
         if (!s) continue;
         const rel = relative(cwd, full);
         results.push({ id: toPosixPath(rel), filename: rel, isFolder: s.isDirectory() });
-        if (results.length >= SEARCH_MAX_RESULTS) break;
       }
       results.sort((a, b) => a.filename.localeCompare(b.filename));
-      return results;
+      // Root entries follow the same visibility rule as the search index.
+      const ignored = await git.getGitIgnoredPaths(
+        cwd,
+        results.map((result) => result.id),
+      );
+      return results.filter((result) => !ignored.has(result.id)).slice(0, resultLimit);
     }
 
     const normalizedQuery = toPosixPath(query);
@@ -253,17 +352,26 @@ export function createFilesystemState(ctx: BackendContext) {
     ) {
       entry = cached;
     } else {
-      const files = await buildSearchIndex(cwd);
-      entry = {
-        version: currentVersion,
-        builtAt: Date.now(),
-        files,
-        fuse: new Fuse(files, { keys: ["filename"], threshold: SEARCH_FUSE_THRESHOLD }),
-      };
-      searchFileCache.set(projectId, entry);
+      entry = await buildSearchEntry(projectId, cwd, currentVersion);
+      // The project may have changed while the index was building; do not let an
+      // older index overwrite the cache for the current version.
+      if (getProjectFsVersion(projectId) === entry.version) {
+        searchFileCache.set(projectId, entry);
+      }
     }
 
-    return entry.fuse.search(normalizedQuery, { limit: SEARCH_MAX_RESULTS }).map((r) => r.item);
+    return entry.fuse
+      .search(normalizedQuery, { limit: resultLimit })
+      .map((result): SearchFileResult => {
+        const idMatches = result.matches?.filter((match) => match.key === "id") ?? [];
+        if (idMatches.length === 0) return result.item;
+        return {
+          ...result.item,
+          matches: idMatches.flatMap((match) =>
+            match.indices.map(([start, end]): [number, number] => [start, end]),
+          ),
+        };
+      });
   }
 
   async function readDir({

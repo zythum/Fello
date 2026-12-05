@@ -9,6 +9,9 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useMessage } from "../../providers/message";
 import { ROOT_DROP_TARGET } from "../tree/constants";
 import { FileTree } from "../tree/file-tree";
+import { FileSearchHeader } from "../search/file-search-header";
+import { FileSearchResults, fileSearchResultId } from "../search/file-search-results";
+import { useFilePanelSearch, type FileSearchResultItem } from "../search/use-file-panel-search";
 import { GIT_FOLDER_STATUS, GIT_SUMMARY_BADGES, type GitSummaryKey } from "../tree/git-status";
 import type { FileTreeActions, TreeNode } from "../tree/types";
 import {
@@ -43,6 +46,7 @@ import {
   Folders,
   Code,
   ListChevronsDownUp,
+  Search,
 } from "lucide-react";
 import { copyText } from "@/lib/clipboard";
 import { cn, extractErrorMessage } from "@/lib/utils";
@@ -53,6 +57,7 @@ import {
 } from "../../../lib/keyboard";
 
 type FileNavigationAction =
+  | "search"
   | "reveal"
   | "editor"
   | "new-file"
@@ -76,6 +81,8 @@ function filterHiddenPaths(nodes: TreeNode[], hidden: Set<string>): TreeNode[] {
       node.children ? { ...node, children: filterHiddenPaths(node.children, hidden) } : node,
     );
 }
+
+const EMPTY_HIDDEN_PATHS: string[] = [];
 
 export interface FilePanelProps {
   projectId: string;
@@ -114,7 +121,7 @@ export const FilePanel = memo(function FilePanel({
   persistOpenFolders = true,
   emptyHint,
   showAddToChat = true,
-  hiddenPaths = [],
+  hiddenPaths = EMPTY_HIDDEN_PATHS,
 }: FilePanelProps) {
   const { t } = useTranslation();
   // Keep the latest hidden list without re-creating load/refresh callbacks.
@@ -161,6 +168,22 @@ export const FilePanel = memo(function FilePanel({
   const dropTargetClearTimerRef = useRef<number | null>(null);
   const projects = useAppStore((s) => s.projects);
   const { confirm, toast } = useMessage();
+  const {
+    inputRef: searchInputRef,
+    open: searchOpen,
+    query: searchQuery,
+    hasQuery: hasSearchQuery,
+    results: searchResults,
+    loading: searchLoading,
+    activeIndex: searchActiveIndex,
+    deletedIds: searchDeletedIds,
+    openSearch,
+    closeSearch,
+    setQuery: setSearchQuery,
+    setActiveIndex: setSearchActiveIndex,
+    moveActive: moveSearchActive,
+    markDeleted: markSearchResultDeleted,
+  } = useFilePanelSearch({ projectId, hiddenPaths });
 
   const activeProjectId = projectId;
   const projectCwd = useMemo(() => {
@@ -463,6 +486,9 @@ export const FilePanel = memo(function FilePanel({
         { type: "action", action: "collapse" },
       );
     }
+    if (cwd) {
+      items.push({ type: "action", action: "search" });
+    }
     items.push(...flattenTree(data).map((id): FileNavigationItem => ({ type: "tree", id })));
     return items;
   }, [cwd, data, flattenTree, loading]);
@@ -543,10 +569,66 @@ export const FilePanel = memo(function FilePanel({
     selectedIds,
   ]);
 
-  useFocusTarget("file-tree-content", focusFileTree);
+  const focusSearchInput = useCallback(() => {
+    searchInputRef.current?.focus();
+  }, [searchInputRef]);
+
+  const focusSearchAction = useCallback(() => {
+    focusFileNavigationItem({ type: "action", action: "search" });
+  }, [focusFileNavigationItem]);
+
+  const handleCloseSearch = useCallback(() => {
+    closeSearch();
+    window.requestAnimationFrame(() => focusSearchAction());
+  }, [closeSearch, focusSearchAction]);
+
+  const selectSearchResult = useCallback(
+    (item: FileSearchResultItem) => {
+      if (searchDeletedIds.has(item.id)) return;
+      setSelectedIds(new Set([item.id]));
+      setLastSelectedId(item.id);
+      onPreviewFile(item.id);
+    },
+    [onPreviewFile, searchDeletedIds],
+  );
+
+  const handleSearchKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLInputElement>) => {
+      // 输入法组合中（拼音 / 假名候选未上屏）不处理 Enter / Escape。
+      if (event.nativeEvent.isComposing) return;
+
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        handleCloseSearch();
+        return;
+      }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        moveSearchActive(event.key === "ArrowDown" ? 1 : -1);
+        return;
+      }
+      if (event.key === "Enter") {
+        const item = searchResults[searchActiveIndex];
+        if (!item || searchDeletedIds.has(item.id)) return;
+        event.preventDefault();
+        selectSearchResult(item);
+      }
+    },
+    [
+      handleCloseSearch,
+      moveSearchActive,
+      searchActiveIndex,
+      searchDeletedIds,
+      searchResults,
+      selectSearchResult,
+    ],
+  );
+
+  useFocusTarget("file-tree-content", searchOpen ? focusSearchInput : focusFileTree);
 
   useEffect(() => {
-    if (!pendingFocusRestoreRef.current || loading) return;
+    if (!pendingFocusRestoreRef.current || loading || searchOpen) return;
 
     const visibleIds = flattenTree(data);
     const pendingId = pendingFocusIdRef.current;
@@ -562,7 +644,15 @@ export const FilePanel = memo(function FilePanel({
         focusFileNavigationItem(fallbackAction);
       }
     });
-  }, [data, fileActionItems, flattenTree, focusFileNavigationItem, focusTreeItem, loading]);
+  }, [
+    data,
+    fileActionItems,
+    flattenTree,
+    focusFileNavigationItem,
+    focusTreeItem,
+    loading,
+    searchOpen,
+  ]);
 
   // Sync openFolders to ProjectState whenever it changes, so folder expansion
   // state persists across session switches within the same project.
@@ -743,6 +833,8 @@ export const FilePanel = memo(function FilePanel({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // 输入法组合中的 Escape 是取消候选，不应顺带清空文件选中。
+      if (e.isComposing) return;
       if (e.key === "Escape") clearSelection();
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -898,10 +990,10 @@ export const FilePanel = memo(function FilePanel({
     pendingFocusRestoreRef.current = true;
   };
 
-  const deleteNode = async (ids: string[]) => {
-    if (ids.length === 0 || !activeProjectId) return;
+  const deleteNode = async (ids: string[]): Promise<boolean> => {
+    if (ids.length === 0 || !activeProjectId) return false;
 
-    await confirm({
+    const result = await confirm({
       title: t("filePanel.delete"),
       content:
         ids.length === 1
@@ -929,6 +1021,8 @@ export const FilePanel = memo(function FilePanel({
               }
             } catch (err) {
               console.error("Delete failed:", extractErrorMessage(err));
+              refresh();
+              return null;
             }
             prepareFocusAfterDelete(ids);
             setSelectedIds(new Set());
@@ -949,6 +1043,8 @@ export const FilePanel = memo(function FilePanel({
               );
             } catch (err) {
               console.error("Delete failed:", extractErrorMessage(err));
+              refresh();
+              return null;
             }
             prepareFocusAfterDelete(ids);
             setSelectedIds(new Set());
@@ -959,6 +1055,12 @@ export const FilePanel = memo(function FilePanel({
         },
       ],
     });
+    return result === "trashed" || result === "deleted";
+  };
+
+  const deleteSearchResult = async (item: FileSearchResultItem) => {
+    const succeeded = await deleteNode([item.id]);
+    if (succeeded) markSearchResultDeleted(item.id);
   };
 
   const isExternalDrag = useCallback(
@@ -1525,6 +1627,9 @@ export const FilePanel = memo(function FilePanel({
     event.stopPropagation();
 
     switch (action) {
+      case "search":
+        openSearch();
+        break;
       case "reveal":
         if (cwd) void revealInFinder(cwd);
         break;
@@ -1590,124 +1695,170 @@ export const FilePanel = memo(function FilePanel({
   return (
     <div className="flex h-full min-h-0 flex-col text-xs w-full">
       {/* Header */}
-      <div className="flex h-10 items-center gap-0.5 border-b border-border">
-        <div className="flex text-muted-foreground items-center gap-1 px-3">
-          <Folders className="size-3.5" />
-          <span className="text-xs font-medium text-nowrap">{t("filePanel.title")}</span>
+      {searchOpen ? (
+        <FileSearchHeader
+          inputRef={searchInputRef}
+          value={searchQuery}
+          resultsOpen={hasSearchQuery && searchResults.length > 0}
+          activeDescendantId={
+            hasSearchQuery && searchResults.length > 0
+              ? fileSearchResultId(searchActiveIndex)
+              : undefined
+          }
+          onChange={setSearchQuery}
+          onKeyDown={handleSearchKeyDown}
+          onClose={handleCloseSearch}
+        />
+      ) : (
+        <div className="flex h-10 items-center gap-0.5 border-b border-border">
+          <div className="flex text-muted-foreground items-center gap-1 px-3">
+            <Folders className="size-3.5" />
+            <span className="text-xs font-medium text-nowrap">{t("filePanel.title")}</span>
+          </div>
+          <div className="ml-auto mr-2 flex items-center gap-0.5">
+            {!isWebUI && (
+              <>
+                <Button
+                  ref={(element) => registerNavigationActionRef("reveal", element)}
+                  variant="ghost"
+                  size="icon"
+                  tabIndex={-1}
+                  className="size-6 text-muted-foreground hover:text-foreground"
+                  disabled={!cwd}
+                  onKeyDown={(event) => handleFileActionKeyDown(event, "reveal")}
+                  onFocus={() => {
+                    lastFocusedActionRef.current = "reveal";
+                  }}
+                  onClick={() => revealInFinder(cwd)}
+                  title={t("filePanel.revealInFinder")}
+                >
+                  <FolderOpen className="size-3.5" />
+                </Button>
+                <Button
+                  ref={(element) => registerNavigationActionRef("editor", element)}
+                  variant="ghost"
+                  size="icon"
+                  tabIndex={-1}
+                  className="size-6 text-muted-foreground hover:text-foreground"
+                  disabled={!cwd}
+                  onKeyDown={(event) => handleFileActionKeyDown(event, "editor")}
+                  onFocus={() => {
+                    lastFocusedActionRef.current = "editor";
+                  }}
+                  onClick={() => {
+                    if (!cwd) return;
+                    const editorName = useAppStore.getState().editor.name;
+                    void electron.openInEditor(cwd, editorName).catch((err) => {
+                      console.error("openInEditor failed:", extractErrorMessage(err));
+                    });
+                  }}
+                  title={t("filePanel.openInEditor", {
+                    editor: EDITOR_LABELS[useAppStore.getState().editor.name] ?? "Editor",
+                  })}
+                >
+                  <Code className="size-3.5" />
+                </Button>
+              </>
+            )}
+            <Button
+              ref={(element) => registerNavigationActionRef("new-file", element)}
+              variant="ghost"
+              size="icon"
+              tabIndex={-1}
+              className="size-6 text-muted-foreground hover:text-foreground"
+              disabled={loading}
+              onKeyDown={(event) => handleFileActionKeyDown(event, "new-file")}
+              onFocus={() => {
+                lastFocusedActionRef.current = "new-file";
+              }}
+              onClick={() => createIn(getSelectedFolder(), false)}
+              title={t("filePanel.newFile")}
+            >
+              <FilePlus className="size-3.5" />
+            </Button>
+            <Button
+              ref={(element) => registerNavigationActionRef("new-folder", element)}
+              variant="ghost"
+              size="icon"
+              tabIndex={-1}
+              className="size-6 text-muted-foreground hover:text-foreground"
+              disabled={loading}
+              onKeyDown={(event) => handleFileActionKeyDown(event, "new-folder")}
+              onFocus={() => {
+                lastFocusedActionRef.current = "new-folder";
+              }}
+              onClick={() => createIn(getSelectedFolder(), true)}
+              title={t("filePanel.newFolder")}
+            >
+              <FolderPlus className="size-3.5" />
+            </Button>
+            <Button
+              ref={(element) => registerNavigationActionRef("refresh", element)}
+              variant="ghost"
+              size="icon"
+              tabIndex={-1}
+              className="size-6 text-muted-foreground hover:text-foreground"
+              disabled={loading}
+              onKeyDown={(event) => handleFileActionKeyDown(event, "refresh")}
+              onFocus={() => {
+                lastFocusedActionRef.current = "refresh";
+              }}
+              onClick={refresh}
+              title={t("filePanel.refresh", "Refresh")}
+            >
+              <RefreshCw className="size-3.5" />
+            </Button>
+            <Button
+              ref={(element) => registerNavigationActionRef("collapse", element)}
+              variant="ghost"
+              size="icon"
+              tabIndex={-1}
+              className="size-6 text-muted-foreground hover:text-foreground"
+              disabled={loading}
+              onKeyDown={(event) => handleFileActionKeyDown(event, "collapse")}
+              onFocus={() => {
+                lastFocusedActionRef.current = "collapse";
+              }}
+              onClick={collapseAll}
+              title={t("filePanel.collapseFolders")}
+            >
+              <ListChevronsDownUp className="size-3.5" />
+            </Button>
+            <Button
+              ref={(element) => registerNavigationActionRef("search", element)}
+              variant="ghost"
+              size="icon"
+              tabIndex={-1}
+              className="size-6 text-muted-foreground hover:text-foreground"
+              disabled={!cwd}
+              onKeyDown={(event) => handleFileActionKeyDown(event, "search")}
+              onFocus={() => {
+                lastFocusedActionRef.current = "search";
+              }}
+              onClick={openSearch}
+              title={t("filePanel.search")}
+            >
+              <Search className="size-3.5" />
+            </Button>
+          </div>
         </div>
-        <div className="ml-auto mr-2 flex items-center gap-0.5">
-          {!isWebUI && (
-            <>
-              <Button
-                ref={(element) => registerNavigationActionRef("reveal", element)}
-                variant="ghost"
-                size="icon"
-                tabIndex={-1}
-                className="size-6 text-muted-foreground hover:text-foreground"
-                disabled={!cwd}
-                onKeyDown={(event) => handleFileActionKeyDown(event, "reveal")}
-                onFocus={() => {
-                  lastFocusedActionRef.current = "reveal";
-                }}
-                onClick={() => revealInFinder(cwd)}
-                title={t("filePanel.revealInFinder")}
-              >
-                <FolderOpen className="size-3.5" />
-              </Button>
-              <Button
-                ref={(element) => registerNavigationActionRef("editor", element)}
-                variant="ghost"
-                size="icon"
-                tabIndex={-1}
-                className="size-6 text-muted-foreground hover:text-foreground"
-                disabled={!cwd}
-                onKeyDown={(event) => handleFileActionKeyDown(event, "editor")}
-                onFocus={() => {
-                  lastFocusedActionRef.current = "editor";
-                }}
-                onClick={() => {
-                  if (!cwd) return;
-                  const editorName = useAppStore.getState().editor.name;
-                  void electron.openInEditor(cwd, editorName).catch((err) => {
-                    console.error("openInEditor failed:", extractErrorMessage(err));
-                  });
-                }}
-                title={t("filePanel.openInEditor", {
-                  editor: EDITOR_LABELS[useAppStore.getState().editor.name] ?? "Editor",
-                })}
-              >
-                <Code className="size-3.5" />
-              </Button>
-            </>
-          )}
-          <Button
-            ref={(element) => registerNavigationActionRef("new-file", element)}
-            variant="ghost"
-            size="icon"
-            tabIndex={-1}
-            className="size-6 text-muted-foreground hover:text-foreground"
-            disabled={loading}
-            onKeyDown={(event) => handleFileActionKeyDown(event, "new-file")}
-            onFocus={() => {
-              lastFocusedActionRef.current = "new-file";
-            }}
-            onClick={() => createIn(getSelectedFolder(), false)}
-            title={t("filePanel.newFile")}
-          >
-            <FilePlus className="size-3.5" />
-          </Button>
-          <Button
-            ref={(element) => registerNavigationActionRef("new-folder", element)}
-            variant="ghost"
-            size="icon"
-            tabIndex={-1}
-            className="size-6 text-muted-foreground hover:text-foreground"
-            disabled={loading}
-            onKeyDown={(event) => handleFileActionKeyDown(event, "new-folder")}
-            onFocus={() => {
-              lastFocusedActionRef.current = "new-folder";
-            }}
-            onClick={() => createIn(getSelectedFolder(), true)}
-            title={t("filePanel.newFolder")}
-          >
-            <FolderPlus className="size-3.5" />
-          </Button>
-          <Button
-            ref={(element) => registerNavigationActionRef("refresh", element)}
-            variant="ghost"
-            size="icon"
-            tabIndex={-1}
-            className="size-6 text-muted-foreground hover:text-foreground"
-            disabled={loading}
-            onKeyDown={(event) => handleFileActionKeyDown(event, "refresh")}
-            onFocus={() => {
-              lastFocusedActionRef.current = "refresh";
-            }}
-            onClick={refresh}
-            title={t("filePanel.refresh", "Refresh")}
-          >
-            <RefreshCw className="size-3.5" />
-          </Button>
-          <Button
-            ref={(element) => registerNavigationActionRef("collapse", element)}
-            variant="ghost"
-            size="icon"
-            tabIndex={-1}
-            className="size-6 text-muted-foreground hover:text-foreground"
-            disabled={loading}
-            onKeyDown={(event) => handleFileActionKeyDown(event, "collapse")}
-            onFocus={() => {
-              lastFocusedActionRef.current = "collapse";
-            }}
-            onClick={collapseAll}
-            title={t("filePanel.collapseFolders")}
-          >
-            <ListChevronsDownUp className="size-3.5" />
-          </Button>
-        </div>
-      </div>
+      )}
 
-      {data.length === 0 ? (
+      {searchOpen && hasSearchQuery ? (
+        <FileSearchResults
+          results={searchResults}
+          activeIndex={searchActiveIndex}
+          previewFileId={previewFileId}
+          gitStatusMap={gitStatusMap}
+          loading={searchLoading}
+          deletedIds={searchDeletedIds}
+          actions={actions}
+          showAddToChat={showAddToChat}
+          onSelect={selectSearchResult}
+          onActiveChange={setSearchActiveIndex}
+          onDelete={deleteSearchResult}
+        />
+      ) : data.length === 0 ? (
         <div
           className="flex-1 flex flex-col items-center justify-center text-muted-foreground"
           onDragOver={(e) => {

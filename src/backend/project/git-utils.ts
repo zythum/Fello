@@ -91,6 +91,46 @@ export async function getGitStatus(
 }
 
 /**
+ * Lists the files git considers visible: tracked files plus untracked files that
+ * are not excluded by .gitignore. Paths are POSIX and relative to `cwd`.
+ * Returns null when `cwd` is not inside a git repository or git is unavailable,
+ * so callers can fall back to a plain directory walk.
+ */
+export async function listNonIgnoredFiles(cwd: string): Promise<string[] | null> {
+  try {
+    const [{ stdout: listed }, { stdout: deleted }] = await Promise.all([
+      execFileAsync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+        cwd,
+        timeout: 5000,
+        maxBuffer: 64 * 1024 * 1024,
+      }),
+      execFileAsync("git", ["ls-files", "-z", "--deleted"], {
+        cwd,
+        timeout: 5000,
+        maxBuffer: 8 * 1024 * 1024,
+      }),
+    ]);
+
+    // Tracked files deleted from the worktree stay in the index; drop them.
+    const deletedPaths = new Set(
+      deleted
+        .split("\0")
+        .filter(Boolean)
+        .map((path) => toPosixPath(path)),
+    );
+    const files = new Set<string>();
+    for (const path of listed.split("\0")) {
+      if (!path) continue;
+      const posixPath = toPosixPath(path);
+      if (!deletedPaths.has(posixPath)) files.add(posixPath);
+    }
+    return [...files];
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Reads the HEAD version of the file at `targetPath` via `git show`, using the
  * file's directory as the working directory so the relative path resolves the
  * same way as in the repository. Returns an empty string when the file is not

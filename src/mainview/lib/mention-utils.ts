@@ -5,11 +5,15 @@ export interface SearchFileItem {
   id: string;
   filename: string;
   isFolder: boolean;
+  /** Fuse 匹配区间（闭区间，索引对应 POSIX `id`）。 */
+  matches?: Array<[number, number]>;
 }
 
 export interface SuggestItem {
   id: string;
   display: string;
+  /** 文件建议的匹配区间，供建议面板高亮使用。 */
+  matches?: Array<[number, number]>;
 }
 
 /** Max suggestions shown for skills / MCP in the @ mention autocomplete */
@@ -52,7 +56,7 @@ export function searchFileItemToSuggestItem(f: SearchFileItem): SuggestItem {
     : isImagePath(f.filename)
       ? `#image:${f.filename}`
       : `#file:${f.filename}`;
-  return { id: f.id, display };
+  return { id: f.id, display, matches: f.matches };
 }
 
 /**

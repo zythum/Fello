@@ -28,7 +28,6 @@ import {
   Keyboard,
   Clipboard,
   FileText,
-  Folder,
   Hash,
   ImageIcon,
   Library,
@@ -64,6 +63,7 @@ import {
 } from "../../lib/mention-utils";
 import { insertMentionTrigger, insertNewlineAtCaret } from "../../lib/textarea";
 import type { SkillInfo } from "../../../shared/schema";
+import { FileMatchRow } from "../common/file-match-row";
 import { VoiceInputButton, type VoiceInputButtonRef } from "../common/voice-input-button";
 import { useVoicePanelTarget } from "../../lib/peripherals/voice-panel-provider";
 
@@ -396,27 +396,27 @@ export interface ChatTextareaMention {
   renderSuggestion?: MentionSuggestionRenderer;
 }
 
-/** `#` 建议面板：文件夹 / 图片 / 文件图标 + 名称 + 去掉 `#` 前缀的类型提示 */
+/** `#` 建议面板：与文件面板搜索共用「图标 + 文件名 + 完整路径」行，并高亮匹配区间。 */
 function renderFileSuggestion(suggestion: SuggestionDataItem): ReactNode {
-  const name = String(suggestion.id).split("/").pop();
+  const path = String(suggestion.id);
+  const name = path.split("/").pop() ?? path;
   const display = suggestion.display ?? "";
   const isFolder = display.startsWith("#folder:");
-  const isImage = display.startsWith("#image:");
+  const { matches } = suggestion as SuggestionDataItem & {
+    matches?: Array<[number, number]>;
+  };
 
   return (
-    <div className="flex items-center gap-1">
-      {isFolder ? (
-        <Folder className="size-3.5 text-muted-foreground" />
-      ) : isImage ? (
-        <ImageIcon className="size-3.5 text-muted-foreground" />
-      ) : (
-        <FileText className="size-3.5 text-muted-foreground" />
-      )}
-      <span className="text-xs whitespace-nowrap text-foreground">{name}</span>
-      <span className="ml-1 text-[10px] text-muted-foreground/50 flex-1 truncate">
-        {display.slice(1)}
-      </span>
-    </div>
+    <FileMatchRow
+      name={name}
+      path={path}
+      matches={matches}
+      isFolder={isFolder}
+      className="w-full gap-1"
+      iconClassName="text-muted-foreground"
+      nameClassName="text-xs whitespace-nowrap text-foreground"
+      pathClassName="ml-1"
+    />
   );
 }
 

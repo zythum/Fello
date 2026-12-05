@@ -61,7 +61,7 @@
 | @xterm/addon-fit | ^0.11.0 | xterm 自适应容器尺寸 |
 | @xterm/addon-web-links | ^0.12.0 | xterm 链接识别 |
 | @parcel/watcher | ^2.6.0 | 文件系统监控 |
-| Fuse.js | ^7.5.0 | 文件提及模糊搜索（`searchFiles`） |
+| Fuse.js | ^7.5.0 | 文件提及与文件面板模糊搜索（`searchFiles`） |
 | web-tree-sitter | ^0.27.1 | WASM tree-sitter 绑定，用于文件大纲解析（File Outline Worker） |
 | sharp | ^0.35.5 | 图片处理（metadata/thumbnail/resize/convert），Toolbox 模块使用 |
 | qr-image | ^3.2.0 | QR 码生成（Toolbox `image_qrcode` 工具） |
