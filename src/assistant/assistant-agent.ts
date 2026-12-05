@@ -134,7 +134,15 @@ export type AssistantAgentOptions = {
   askUser: AskUserFn;
   filesystem: FilesystemModule;
   search: SearchFns;
-  onDreamStatus?: (status: { dreaming: boolean; error?: string }) => void;
+  onDreamStatus?: (status: DreamStatusUpdate) => void;
+};
+
+/** Dream 的生命周期状态。`reason` 只在结束时出现，供订阅方区分结果。 */
+export type DreamStatusUpdate = {
+  dreaming: boolean;
+  /** 结束原因：完成 / 失败 / 被取消（取消不算失败，状态里也不带 error）。 */
+  reason?: "completed" | "failed" | "cancelled";
+  error?: string;
 };
 
 class AgentClientProxy {
@@ -667,16 +675,17 @@ export class AssistantAgent {
     })();
     try {
       await this.dreamPending;
-      this.options.onDreamStatus?.({ dreaming: false });
+      this.options.onDreamStatus?.({ dreaming: false, reason: "completed" });
     } catch (error) {
       // A cancelled Dream is not a failure: nothing was written, and whoever awaited it
       // (dreamBeforePrompt) must be able to continue instead of failing the turn.
       if (abort.signal.aborted) {
-        this.options.onDreamStatus?.({ dreaming: false });
+        this.options.onDreamStatus?.({ dreaming: false, reason: "cancelled" });
         return;
       }
       this.options.onDreamStatus?.({
         dreaming: false,
+        reason: "failed",
         error: error instanceof Error ? error.message : String(error),
       });
       throw error;

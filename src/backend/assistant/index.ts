@@ -25,6 +25,7 @@ import { wasFired } from "../../shared/reminder";
 import { ASSISTANT_AGENT_ID } from "../../assistant/constants";
 import { AssistantBusyError } from "./errors";
 import { AssistantStorage, type AssistantMessageSegment } from "../../assistant/storage";
+import type { DreamStatusUpdate } from "../../assistant/assistant-agent";
 import {
   assistantPaths,
   createAssistantConfig,
@@ -577,6 +578,30 @@ function createAssistantRuntime(
     if (wasDreaming && !status.dreaming) resolveDreamWaiters();
   }
 
+  /**
+   * 把 Dream 的开始 / 结束 / 取消推到微信。
+   *
+   * 只推给「iLink 当前选中的正是这个助理」的用户，与普通回复的转发范围一致；
+   * 断连或重启（status 已不是 connected）时不推，避免关应用时冒出一条「已取消」。
+   */
+  function notifyIlinkDreamStatus(update: DreamStatusUpdate): void {
+    const ilinkBridge = deps.ilink.getBridge();
+    const userId = ilinkBridge?.userId;
+    if (!ilinkBridge?.isConnected || !userId) return;
+    if (deps.ilink.getActiveSessionId() !== assistantId) return;
+    if (status.connectionStatus !== "connected") return;
+    const key = update.dreaming
+      ? "ilink.dreamStarted"
+      : update.reason === "completed"
+        ? "ilink.dreamCompleted"
+        : update.reason === "cancelled"
+          ? "ilink.dreamCancelled"
+          : "ilink.dreamFailed";
+    ilinkBridge
+      .sendTextReply(userId, t(key))
+      .catch((err) => console.warn("[iLink] Failed to forward dream status:", err));
+  }
+
   const pendingToolCalls = new Map<string, ToolCallUpdate>();
   let activeMessageSegment: AssistantMessageSegment | null = null;
   let notificationTail = Promise.resolve();
@@ -724,11 +749,12 @@ function createAssistantRuntime(
             glob: deps.search.glob,
             fileOutline: deps.search.fileOutline,
           },
-          onDreamStatus: ({ dreaming, error }) => {
-            updateStatus({ dreaming, dreamError: error });
+          onDreamStatus: (update) => {
+            updateStatus({ dreaming: update.dreaming, dreamError: update.error });
+            notifyIlinkDreamStatus(update);
             // Dream 结束后先恢复 wake；待发送队列通过 onIdle 事件得到通知，
             // wake 清空后再继续；已暂停的队列仍等用户主动发送。
-            if (!dreaming) void drainWakes();
+            if (!update.dreaming) void drainWakes();
           },
         },
         cwd: paths.workspace,

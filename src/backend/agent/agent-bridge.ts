@@ -10,6 +10,7 @@ import {
   type FilesystemModule,
 } from "../../shared/filesystem";
 import type { AssistantStorage } from "../../assistant/storage";
+import type { DreamStatusUpdate } from "../../assistant/assistant-agent";
 import type { WorkerService } from "../../assistant/worker/types";
 import type { McpServer } from "@agentclientprotocol/sdk/unstable";
 import {
@@ -124,7 +125,7 @@ export type AssistantAgentInfo = {
   askUser: AskUserFn;
   shareToUser: ShareToUserFn;
   search: SearchFns;
-  onDreamStatus?: (status: { dreaming: boolean; error?: string }) => void;
+  onDreamStatus?: (status: DreamStatusUpdate) => void;
 };
 
 export type ACPBridgeAgentInfo = AgentInfo | AssistantAgentInfo;
