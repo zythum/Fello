@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Loader2, PanelRightOpen, RefreshCw, Settings2 } from "lucide-react";
+import { Loader2, PanelRightOpen, RefreshCw, Settings2, Square } from "lucide-react";
 import type { AssistantStatus, SessionInfo } from "../../../../shared/schema";
 import { request } from "../../../backend";
 import { electron } from "../../../electron";
@@ -180,6 +180,20 @@ export function AssistantChatHeader({
     }
   };
 
+  /**
+   * 取消正在执行的记忆沉淀。Dream 采用事务写入，取消不会留下半成品；
+   * 进度由 assistant-status-changed 回流，这里只提示取消请求本身的失败。
+   */
+  const handleCancelDream = async () => {
+    try {
+      await request.cancelAssistantDream({ assistantId });
+    } catch (error) {
+      toast.error(
+        extractErrorMessage(error) || t("assistant.dreamCancelFailed", "Failed to cancel Dream."),
+      );
+    }
+  };
+
   return (
     <header
       className={cn(
@@ -197,15 +211,30 @@ export function AssistantChatHeader({
         <span className="truncate text-[13px] font-normal text-sidebar-foreground/85">
           {assistantName}
         </span>
-        <span className="flex-1 text-[10px] text-muted-foreground truncate">
-          {isDreaming
-            ? t("assistant.dreaming", "Dreaming…")
-            : status?.connectionStatus === "connected"
-              ? t("assistant.ready", "Ready")
-              : status?.connectionStatus === "connecting"
-                ? t("assistant.connecting", "Connecting…")
-                : (status?.error ?? t("assistant.unavailable", "Unavailable"))}
-        </span>
+        <div className="flex min-w-0 flex-1 items-baseline gap-1">
+          <span className="min-w-0 truncate text-[10px] text-muted-foreground">
+            {isDreaming
+              ? t("assistant.dreaming", "Dreaming…")
+              : status?.connectionStatus === "connected"
+                ? t("assistant.ready", "Ready")
+                : status?.connectionStatus === "connecting"
+                  ? t("assistant.connecting", "Connecting…")
+                  : (status?.error ?? t("assistant.unavailable", "Unavailable"))}
+          </span>
+          {isDreaming && (
+            <button
+              type="button"
+              // 整个 header 是窗口拖拽区，按钮必须显式退出拖拽，否则点击会被吞掉。
+              style={{ WebkitAppRegion: "no-drag" }}
+              onClick={() => void handleCancelDream()}
+              title={t("assistant.cancelDream", "Cancel Dream")}
+              aria-label={t("assistant.cancelDream", "Cancel Dream")}
+              className="flex size-4 shrink-0 self-center items-center justify-center rounded text-muted-foreground/60 outline-none transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <Square className="size-2.5 fill-current" />
+            </button>
+          )}
+        </div>
       </div>
       <div className="ml-1 flex items-center shrink-0 gap-1" style={{ WebkitAppRegion: "no-drag" }}>
         <TtsReadoutButton />

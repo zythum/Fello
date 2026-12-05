@@ -1229,6 +1229,14 @@ export type FelloIPCRequests = {
     params: { assistantId: string };
     response: AssistantDreamStartResult;
   };
+  /**
+   * 取消正在执行的 Dream；返回是否确实中止了一个在跑的 Dream。
+   * `pausePendingPrompts` 供输入区停止按钮使用：与取消回合一致，先暂停待发送队列。
+   */
+  cancelAssistantDream: {
+    params: { assistantId: string; pausePendingPrompts?: boolean };
+    response: boolean;
+  };
   /** 获取助理数据目录（config.json / agent / diary / session）的绝对路径。 */
   getAssistantDataSystemPath: { params: { assistantId: string }; response: string };
   /** 获取助理当前的所有 worker 及其状态。 */

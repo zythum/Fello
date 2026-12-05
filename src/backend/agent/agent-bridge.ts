@@ -805,6 +805,14 @@ export class ACPBridge {
     return process.runDreamNow();
   }
 
+  /**
+   * 个人助理专用：取消正在执行的 Dream（记忆沉淀）。
+   * 返回是否确实中止了一个在跑的 Dream；Dream 结束仍通过状态事件广播。
+   */
+  cancelDream(): boolean {
+    return this.process?.cancelDream?.() ?? false;
+  }
+
   async cancel(params: CancelNotification): Promise<void> {
     if (!this.connection) return;
     let resPromise: null | undefined | Promise<void> = null;

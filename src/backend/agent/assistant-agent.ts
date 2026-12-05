@@ -30,6 +30,7 @@ export function spawnAssistantAgent(options: AssistantAgentOptions): AgentProces
     input: inputStream.writable,
     output: outputStream.readable,
     runDreamNow: () => impl.dreamNow(),
+    cancelDream: () => impl.cancelDream(),
     async close(): Promise<void> {
       await impl.abortAll();
       const writer = outputStream.writable.getWriter();

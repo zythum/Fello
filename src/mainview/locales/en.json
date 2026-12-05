@@ -159,6 +159,8 @@
     "busyDreaming": "Wait for Dream to finish.",
     "dreaming": "Dreaming…",
     "dreamFailed": "Dream failed",
+    "cancelDream": "Cancel Dream",
+    "dreamCancelFailed": "Failed to cancel Dream.",
     "dreamNow": "Dream now",
     "dreamEmpty": "Nothing to consolidate yet — chat a little first.",
     "dreamNoModel": "No model available, so Dream cannot run.",

@@ -78,6 +78,8 @@ export interface AssistantModule {
   dismissDreamError: () => void;
   /** Run a Dream now (manual trigger); returns why it did not start when it didn't. */
   dreamNow: () => Promise<AssistantDreamStartResult>;
+  /** Cancel the running Dream; returns whether one was actually running. */
+  cancelDream: () => boolean;
   listReminders: () => Promise<AssistantReminderList>;
   listDiaries: () => Promise<AssistantDiary[]>;
   readDiary: (file: string) => ReturnType<typeof readDiary>;
@@ -116,6 +118,8 @@ export interface AssistantManager {
   dismissDreamError: (assistantId: string) => void;
   /** Run a Dream now (manual trigger); returns why it did not start when it didn't. */
   dreamNow: (assistantId: string) => Promise<AssistantDreamStartResult>;
+  /** Cancel the running Dream; returns whether one was actually running. */
+  cancelDream: (assistantId: string) => boolean;
   start: (assistantId: string) => Promise<void>;
   create: (input: {
     name?: string;
@@ -965,6 +969,12 @@ function createAssistantRuntime(
       if (!bridge?.isConnected) return { started: false, reason: "not-connected" };
       return bridge.runDreamNow();
     },
+    cancelDream: () => {
+      // The status is authoritative for the UI; a stale `dreaming: true` without a live
+      // bridge simply stays until the Dream's own status update arrives.
+      if (!status.dreaming) return false;
+      return bridge?.cancelDream() ?? false;
+    },
     listReminders: async () => {
       // Loads reminders even before the assistant starts, so the calendar never shows an empty list.
       await reminders.load().catch((error) => {
@@ -1146,6 +1156,7 @@ export function createAssistantManager(
       runtimes.get(assistantId)?.dismissDreamError();
     },
     dreamNow: (assistantId) => requireRuntime(assistantId).dreamNow(),
+    cancelDream: (assistantId) => runtimes.get(assistantId)?.cancelDream() ?? false,
     start: async (assistantId) => {
       await requireRuntime(assistantId).start();
     },

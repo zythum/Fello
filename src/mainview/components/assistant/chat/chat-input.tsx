@@ -231,6 +231,21 @@ export function AssistantChatInput({
     [assistantId, isConnected, isStreaming, isDreaming, enqueuePending, sendNow, t, toast],
   );
 
+  /**
+   * 取消正在执行的记忆沉淀。Dream 采用事务写入，取消时不会留下半成品；
+   * 进度通过 assistant-status-changed 回流，这里只负责把失败提示出来。
+   */
+  const cancelDream = useCallback(async () => {
+    try {
+      // 与输入区的停止按钮语义一致：暂停待发送队列，避免 Dream 结束后自动续发。
+      await request.cancelAssistantDream({ assistantId, pausePendingPrompts: true });
+    } catch (error) {
+      toast.error(
+        extractErrorMessage(error) || t("assistant.dreamCancelFailed", "Failed to cancel Dream."),
+      );
+    }
+  }, [assistantId, t, toast]);
+
   const changeModel = useCallback(
     async (modelId: string) => {
       if (modelId === currentModelId) return;
@@ -339,7 +354,18 @@ export function AssistantChatInput({
             </>
           }
           primaryAction={
-            isStreaming ? (
+            isDreaming ? (
+              <Button
+                variant="destructive"
+                size="icon"
+                className="size-7 cursor-default rounded-lg"
+                title={t("assistant.cancelDream", "Cancel Dream")}
+                aria-label={t("assistant.cancelDream", "Cancel Dream")}
+                onClick={() => void cancelDream()}
+              >
+                <Square className="size-3.5" />
+              </Button>
+            ) : isStreaming ? (
               <Button
                 variant="destructive"
                 size="icon"

@@ -83,11 +83,12 @@ export interface SessionModule {
     sessionId: string;
     contents: ContentBlock[];
     /**
-     * 外部渠道（iLink）发起。会暂停待发送队列（保留内容）并等待 Dream 完成，
-     * 避免外部消息接管本轮后桌面端排队的后续消息继续自动发出。
+     * 外部渠道（iLink）发起。会暂停待发送队列（保留内容），因为微信端看不到、也管不了
+     * 桌面队列；助理正在 Dream 时先取消它再发送，避免手机端等完整一轮沉淀。
      */
     source?: "ilink";
   }) => Promise<{ stopReason: string; usage?: Usage | null; error?: string }>;
+  /** 取消当前回合；一定会暂停待发送队列（autoSend 置 false）。 */
   cancelPrompt: (params: { sessionId: string }) => Promise<void>;
   enqueuePendingPrompt: (params: {
     sessionId: string;
@@ -99,6 +100,11 @@ export interface SessionModule {
   sendPendingPromptNow: (params: { sessionId: string; id: string }) => void;
   /** 会话被关闭 / 删除时清空它的待发送队列（不广播给已不存在的会话）。 */
   clearPendingPrompts: (sessionId: string) => void;
+  /**
+   * 暂停自动发送（保留队列内容）。用于「用户主动停止」类操作：
+   * 停止回合（cancelPrompt）与从输入区停止 Dream。
+   */
+  pausePendingPrompts: (sessionId: string) => void;
   updateSession: (params: { sessionId: string; [key: string]: unknown }) => Promise<void>;
   changeWorkDir: () => Promise<{ ok: boolean; cwd: null }>;
   closeSession: (params: { sessionId: string }) => Promise<void>;
@@ -281,7 +287,12 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     if (source === "ilink") {
       // 外部接管：保留已写好的队列，但暂停自动发送，避免 Dream 结束后自动续发抢先。
       pausePendingQueue(sessionId);
-      if (assistant.isAssistantSession(sessionId)) await assistant.waitForDream(sessionId);
+      if (assistant.isAssistantSession(sessionId)) {
+        // 微信消息优先于记忆沉淀：取消正在进行的 Dream，等它收尾（取消后几乎立即结束）
+        // 再发送这条消息。桌面端消息仍走待发送队列，等 Dream 自然结束。
+        assistant.cancelDream(sessionId);
+        await assistant.waitForDream(sessionId);
+      }
     } else if (resumePendingQueue(sessionId)) {
       // 用户直接发新消息：解除暂停；该轮正常结束后队列继续 FIFO。
       broadcastPendingPrompts(sessionId);
@@ -1116,7 +1127,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
   }
 
   async function cancelPrompt({ sessionId }: { sessionId: string }) {
-    // 用户主动停止时直接暂停待发送队列；不能依赖回合 finally，因为 wake 回合
+    // 取消一定暂停待发送队列；不能依赖回合 finally，因为 wake 回合
     // 走 assistant 内部的 sendPrompt，不经过 finishPromptTurn。
     pausePendingQueue(sessionId);
     if (assistant.isAssistantSession(sessionId)) {
@@ -1436,6 +1447,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     cancelPendingPrompt,
     sendPendingPromptNow,
     clearPendingPrompts,
+    pausePendingPrompts: pausePendingQueue,
     updateSession,
     changeWorkDir,
     closeSession,

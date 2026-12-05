@@ -158,6 +158,8 @@
     "busyDreaming": "请等待记忆沉淀完成。",
     "dreaming": "正在沉淀记忆…",
     "dreamFailed": "记忆沉淀失败",
+    "cancelDream": "取消记忆沉淀",
+    "dreamCancelFailed": "取消记忆沉淀失败。",
     "dreamNow": "沉淀记忆",
     "dreamEmpty": "还没有可沉淀的对话，先聊几句吧。",
     "dreamNoModel": "还没有可用的模型，无法沉淀。",

@@ -141,6 +141,7 @@ sendPrompt: {
 | `readAssistantDiary` | `{ assistantId, file }` | `{ file, content, truncated }` | 读取日记原文 |
 | `readAssistantMemory` | `{ assistantId }` | `{ content }` | 读取 `memory.md` |
 | `runAssistantDream` | `{ assistantId }` | `AssistantDreamStartResult` | 手动触发记忆沉淀 |
+| `cancelAssistantDream` | `{ assistantId, pausePendingPrompts? }` | `boolean` | 取消正在进行的记忆沉淀（返回是否真在跑）；`pausePendingPrompts` 用于输入区停止按钮，先暂停待发送队列 |
 | `dismissAssistantDreamError` | `{ assistantId }` | `void` | 清空 Dream 失败提示 |
 | `listAssistantWorkers` | `{ assistantId }` | `AssistantWorkerInfo[]` | Worker 列表 |
 | `getAssistantWorkerHistorySegment` | `{ assistantId, workerId, segmentId? }` | `AssistantWorkerHistorySegment` | Worker 只读转写分段 |

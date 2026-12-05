@@ -375,7 +375,7 @@ ChatInput submit
 - ChatTextarea 的 topSlot 渲染待发送列表，cancelPendingPrompt 可随时取消。
 - 队列只存在 backend 内存：关闭/重开窗口不丢，backend 进程退出才清空；关闭/删除会话、删除/禁用助理时清空。
 - 流式期间键盘与语音提交都入队，不再 cancelPrompt 打断当前回合；自动发送失败发 pending-prompt-failed，该条已出队且不会自动重试，渲染层弹 toast。事件只带原始 error / stopReason，不携带 backend 本地化文案。
-- iLink 普通消息 / snippet 以 source=ilink 调用 sendPrompt：先把 autoSend 置 false（保留已写好的队列，避免 Dream 结束后自动续发抢先），助理 Dream 期间再 waitForDream 等它完成（不打断），最后取消当前回合并发送；桌面端排队内容保留为暂停状态，等用户手动继续。
+- iLink 普通消息 / snippet 以 source=ilink 调用 sendPrompt：先把 autoSend 置 false（保留已写好的队列，避免自动续发抢先）；助理正在 Dream 时先 cancelDream，再 waitForDream 等它收尾，最后取消当前回合并发送 —— 手机端消息不陪 Dream 等待。桌面端排队内容保留为暂停状态，等用户手动继续。
 - iLink 错误只回推 source=ilink 的轮次；桌面 / 待发送轮次的失败只走前端 toast（含 pending-prompt-failed），技术错误不原样透传到微信。iLink 轮次的技术错误也统一回落为 errorProcessing，已知 stopReason 用各自的友好文案。
 - 会话与助理共用 preparePromptTurn / finishPromptTurn：前者处理队列暂停恢复与上一轮 ask-user 清理，后者处理 iLink 收尾与正常结束后的 autoSend 状态迁移；差异只在执行器本身（ACP session vs 助理 agent）。
 

@@ -431,6 +431,14 @@ export function initBackend(
     async runAssistantDream({ assistantId }) {
       return assistant.dreamNow(assistantId);
     },
+    async cancelAssistantDream({ assistantId, pausePendingPrompts }) {
+      // 同步调用：abort 的完成回调在微任务里，先记下「是否真的取消」，再暂停队列，
+      // 不会出现 Dream 结束通知抢在暂停之前把队列放走。
+      const cancelled = assistant.cancelDream(assistantId);
+      // 输入区的停止按钮与取消回合同语义：Dream 结束后不要自动续发排队的消息。
+      if (cancelled && pausePendingPrompts) session.pausePendingPrompts(assistantId);
+      return cancelled;
+    },
     async getAssistantDataSystemPath({ assistantId }) {
       if (!assistant.isAssistantSession(assistantId)) {
         throw new Error(`Assistant ${assistantId} does not exist.`);

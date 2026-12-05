@@ -106,6 +106,10 @@ A manual run only requires the assistant to be connected, idle, have a model, an
 
 > ⚠️ Dream clears the model-visible history. The UI transcript remains, but the assistant no longer re-reads the old conversation word by word — it relies on memory and diary. Make sure anything important is clearly stated before running it.
 
+### Cancelling
+
+While Dream is running, a stop button appears next to "Dreaming…" in the chat header, and the primary button in the input area also turns into a stop button. Both cancel the Dream, but the input-area button also pauses the pending-message queue (same as stopping a normal reply), while the header button only stops the Dream and leaves the queue alone. Cancelling only stops that model request and writes nothing half-done: the diary, memory and history stay as they were, and notes carry over to the next Dream. A scheduled Dream is re-armed for the next planned time; if the context is still over the limit, it tries again after the next turn.
+
 ### If It Fails
 
 If the model returns an invalid structure, a dismissible error appears below the chat header. Dismissing it also clears the backend state, so it does not reappear when you leave and return. A failure does not loop on the same target: the next scheduled run is armed instead, and if the context is still over the limit it will try again after the next turn.

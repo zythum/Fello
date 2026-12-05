@@ -79,6 +79,12 @@ const DEFAULT_THOUGHT_LEVEL = "auto";
 const DEFAULT_CONTEXT_WINDOW_TOKENS = 128_000;
 const DREAM_TIMER_MAX_DELAY_MS = 15 * 60_000;
 /**
+ * After a Dream is cancelled on purpose, the next prompt skips its required Dream for this
+ * long. Cancelling exists so that turn can continue; starting another Dream right away would
+ * simply undo the cancel.
+ */
+const DREAM_CANCEL_GRACE_MS = 60_000;
+/**
  * New history token count that makes a Dream worth running at the preferred time. The
  * trigger is an absolute amount of material, not a ratio of maxContextTokens: a percentage
  * band shrinks with the budget and leaves too little room to absorb a fresh conversation.
@@ -345,6 +351,8 @@ export class AssistantAgent {
     this.connection?.sessionUpdate({ sessionId: this.options.sessionId, update }) ??
     Promise.resolve();
   private dreamPending: Promise<void> | null = null;
+  private dreamAbort: AbortController | null = null;
+  private dreamCancelledAt = 0;
   private dreamTimer: ReturnType<typeof setTimeout> | null = null;
   private mcp: AssistantMcpTools | null = null;
   private mcpPending: Promise<AssistantMcpTools | null> | null = null;
@@ -636,6 +644,8 @@ export class AssistantAgent {
     if (this.dreamPending) return this.dreamPending;
     if (!session.history.length || !session.modelId) return;
     const modelId = session.modelId;
+    const abort = new AbortController();
+    this.dreamAbort = abort;
     this.options.onDreamStatus?.({ dreaming: true });
     this.dreamPending = (async () => {
       const notes = await this.options.storage.loadNotes();
@@ -649,6 +659,7 @@ export class AssistantAgent {
         session,
         end: new Date(),
         storage: this.options.storage,
+        signal: abort.signal,
       });
       // Everything below is already committed, including the consumed notes: the Dream is
       // all-or-nothing, so there is nothing else to clear here.
@@ -658,12 +669,19 @@ export class AssistantAgent {
       await this.dreamPending;
       this.options.onDreamStatus?.({ dreaming: false });
     } catch (error) {
+      // A cancelled Dream is not a failure: nothing was written, and whoever awaited it
+      // (dreamBeforePrompt) must be able to continue instead of failing the turn.
+      if (abort.signal.aborted) {
+        this.options.onDreamStatus?.({ dreaming: false });
+        return;
+      }
       this.options.onDreamStatus?.({
         dreaming: false,
         error: error instanceof Error ? error.message : String(error),
       });
       throw error;
     } finally {
+      if (this.dreamAbort === abort) this.dreamAbort = null;
       this.dreamPending = null;
       // The attempt is over, successful or not: drop the target and arm the next one, so a
       // failure cannot retry in a loop.
@@ -671,6 +689,26 @@ export class AssistantAgent {
       this.scheduleDream(session);
       await this.persistSession(session);
     }
+  }
+
+  /**
+   * Stops the running Dream. Only the model call is aborted; nothing is written because the
+   * transaction starts after generation, and the next Dream is scheduled like after a failure.
+   */
+  cancelDream(): boolean {
+    const abort = this.dreamAbort;
+    if (!abort || abort.signal.aborted) return false;
+    abort.abort();
+    this.dreamCancelledAt = Date.now();
+    return true;
+  }
+
+  /** True at most once, right after a deliberate cancellation; see DREAM_CANCEL_GRACE_MS. */
+  private consumeDreamCancellation(): boolean {
+    const cancelled =
+      this.dreamCancelledAt > 0 && Date.now() - this.dreamCancelledAt <= DREAM_CANCEL_GRACE_MS;
+    this.dreamCancelledAt = 0;
+    return cancelled;
   }
 
   /**
@@ -692,6 +730,9 @@ export class AssistantAgent {
       await this.persistSession(session);
     }
     if (this.dreamPending) await this.dreamPending;
+    // The Dream this turn just cancelled (e.g. an iLink message interrupting it) must not be
+    // restarted here: the turn happened because the user chose to skip that consolidation.
+    if (this.consumeDreamCancellation()) return;
     if (session.dreamUrgency === "required" && session.history.length) await this.runDream(session);
   }
 
@@ -977,6 +1018,7 @@ export class AssistantAgent {
       this.session.abortController?.abort();
       if (this.dreamTimer) clearTimeout(this.dreamTimer);
       this.dreamTimer = null;
+      this.cancelDream();
       await this.dreamPending?.catch(() => {});
       await this.closeMcp();
       await this.persistSession(this.session);
@@ -993,6 +1035,7 @@ export class AssistantAgent {
   async abortAll(): Promise<void> {
     if (this.dreamTimer) clearTimeout(this.dreamTimer);
     this.dreamTimer = null;
+    this.cancelDream();
     if (!this.session) {
       await this.dreamPending?.catch(() => {});
       await this.closeMcp();

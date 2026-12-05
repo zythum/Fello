@@ -120,6 +120,8 @@ export type DreamInput = {
   end: Date;
   /** Commits every Dream output as one transaction; see `AssistantStorage.commitDream`. */
   storage: AssistantStorage;
+  /** Aborting leaves all files untouched: nothing is written before the model has finished. */
+  signal?: AbortSignal;
 };
 
 export type DreamOutput = {
@@ -268,6 +270,7 @@ async function condenseMemory(input: DreamInput, memory: MemoryRecord): Promise<
       output: Output.object({ schema: memorySchema }),
       maxOutputTokens: DREAM_MAX_OUTPUT_TOKENS,
       providerOptions: reasoningOptions(input.thoughtLevel),
+      abortSignal: input.signal,
     });
     const after = memoryChars(result.output);
     if (after >= before || after < MEMORY_CONDENSE_FLOOR) {
@@ -278,6 +281,8 @@ async function condenseMemory(input: DreamInput, memory: MemoryRecord): Promise<
     }
     return result.output;
   } catch (error) {
+    // An abort must reach runDream: swallowing it here would commit an uncancelled Dream.
+    if (input.signal?.aborted) throw error;
     const message = error instanceof Error ? error.message : String(error);
     console.error(`[dream] memory condense failed, keeping original: ${message}`);
     return memory;
@@ -401,6 +406,7 @@ async function generateDream(
       output: Output.object({ schema: dreamResultSchema }),
       maxOutputTokens: DREAM_MAX_OUTPUT_TOKENS,
       providerOptions: reasoningOptions(input.thoughtLevel),
+      abortSignal: input.signal,
     });
     return result.output;
   } catch (error) {
@@ -416,6 +422,9 @@ async function generateDream(
 
 export async function runDream(input: DreamInput): Promise<DreamOutput> {
   if (input.history.length === 0) return { session: input.session, history: input.history };
+  // A cancel can land before the first model call; do not pay for a request nobody wants.
+  input.signal?.throwIfAborted();
+
   const startValue = input.session.historyStartedAt;
   if (!startValue) throw new Error("Dream period start is unavailable.");
   const start = new Date(startValue);
@@ -434,6 +443,8 @@ export async function runDream(input: DreamInput): Promise<DreamOutput> {
       const retry = await generateDream(input, start, EMPTY_MEMORY_CORRECTION);
       if (memoryChars(retry.memory) > 0) parsed = retry;
     } catch (error) {
+      // Cancelling during the correction round still has to stop the whole Dream.
+      if (input.signal?.aborted) throw error;
       const message = error instanceof Error ? error.message : String(error);
       console.error(`[dream] memory correction failed: ${message}`);
     }
@@ -465,6 +476,8 @@ export async function runDream(input: DreamInput): Promise<DreamOutput> {
     dreamScheduledFor: null,
   };
 
+  // A cancel that arrives after the model finished must not commit an unwanted Dream.
+  input.signal?.throwIfAborted();
   // Diary, memory, history, session state and the consumed notes are one commit: a failure
   // or a crash leaves either all of them applied or none of them.
   await input.storage.commitDream({

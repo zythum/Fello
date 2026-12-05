@@ -195,6 +195,14 @@ Dream 采用整体重写而不是追加；如果模型返回不符合 schema 的
 
 用量 Popover 的「立即沉淀」→ `runAssistantDream`。只要求：已连接、非流式、非 Dream 中、有模型、有历史；**不检查 8k token 门槛，也不检查是否超限**。返回 `{ started: true }` 或原因（`not-connected` / `busy` / `empty` / `no-model`），前端据此提示。
 
+### 取消
+
+Dream 进行中时，聊天头部「正在沉淀记忆…」旁会出现停止按钮，输入区的主按钮也会变成停止按钮；点击走 `cancelAssistantDream`（后端 `cancelDream` → `AssistantAgent.cancelDream()` 中止 `AbortController`）。取消只中止模型请求：生成阶段尚未写盘，事务不会开始，因此没有任何半成品；笔记也保留到下一次 Dream。与失败一样，收到取消后清空 `dreamScheduledFor` 并排下一次目标，进度通过 `assistant-status-changed` 回流。
+
+两个入口的队列语义不同：**输入区**的停止按钮带 `pausePendingPrompts: true`，与取消回合同语义，先暂停待发送队列（Dream 结束后不自动续发）；**聊天头部**状态旁的按钮只中止 Dream，不影响队列。后端先同步取 `cancelDream()` 的返回值，只有确实取消了一个在跑的 Dream 才暂停，避免状态过期时的无效暂停。
+
+取消后 60 秒内，下一次提问不会再触发 `required` Dream（`dreamCancelledAt` 由 `dreamBeforePrompt` 消费一次），否则会变成「一取消就又开一轮」。超过这个窗口，或某一轮正常结束后，超限仍会照常触发。桌面 / Web 端在 Dream 期间发送的消息仍进入待发送队列，等 Dream 自然结束（或用户手动取消）后再发；**iLink 消息相反**：`preparePromptTurn` 会先 `cancelDream` 再 `waitForDream`，等 Dream 收尾后立即处理微信消息，不让手机端等一整轮沉淀。
+
 ## 笔记（Notes）
 
 笔记是助理两次 Dream 之间的「待处理收件箱」：随手记，Dream 时并入长期记忆和日记，然后清空。它不是第二份长期记忆，需要长期保留的内容由 Dream 写进 `memory.md`。
@@ -373,7 +381,7 @@ Worker 是助理驱动的普通 ACP 会话，不是 Fello 的 session 记录，�
 | `listAssistantWorkers` / `getAssistantWorkerHistorySegment` | worker 列表与只读转写 |
 | `getAssistantDataSystemPath` | 助理数据目录绝对路径 |
 
-发送 / 取消 / 模型 / 思考等级由助理页直接走会话入口 `sendPrompt` / `cancelPrompt` / `setModel` / `setThoughtLevel`（`sessionId` = `assistantId`）。会话层还按 `assistant.isAssistantSession(sessionId)` 分派 `sendPrompt` / `cancelPrompt` / `getHistorySegment` / `models` / `thoughtLevels` / `isSessionStreaming`；`updateSession` / `deleteSession` 显式拒绝助理 id。流式期间的待发送队列（`enqueuePendingPrompt` / `listPendingPrompts` / `cancelPendingPrompt` / `sendPendingPromptNow`）同样支持助理 id，正文与附件保存在 backend 内存；只有正常结束才自动发送，取消 / 失败时暂停等用户决定。助理的活跃 wake（提醒 / worker 事件）优先于待发送队列，手动点「发送」也会等活跃 wake 清空后再执行；退避重试中的失败 wake 不算活跃。Dream 期间队列等待；Dream 结束后先恢复 wake，活跃 wake 清空后继续自动续发；已暂停的队列仍等用户点「发送」。iLink 消息会把队列置为暂停（保留内容），Dream 期间不会打断记忆沉淀，会等 Dream 完成后再处理。
+发送 / 取消 / 模型 / 思考等级由助理页直接走会话入口 `sendPrompt` / `cancelPrompt` / `setModel` / `setThoughtLevel`（`sessionId` = `assistantId`）。会话层还按 `assistant.isAssistantSession(sessionId)` 分派 `sendPrompt` / `cancelPrompt` / `getHistorySegment` / `models` / `thoughtLevels` / `isSessionStreaming`；`updateSession` / `deleteSession` 显式拒绝助理 id。流式期间的待发送队列（`enqueuePendingPrompt` / `listPendingPrompts` / `cancelPendingPrompt` / `sendPendingPromptNow`）同样支持助理 id，正文与附件保存在 backend 内存；只有正常结束才自动发送，取消 / 失败时暂停等用户决定。助理的活跃 wake（提醒 / worker 事件）优先于待发送队列，手动点「发送」也会等活跃 wake 清空后再执行；退避重试中的失败 wake 不算活跃。Dream 期间队列等待；Dream 结束后先恢复 wake，活跃 wake 清空后继续自动续发；已暂停的队列仍等用户点「发送」。iLink 消息会把队列置为暂停（保留内容）；助理正在 Dream 时会先取消 Dream，等它收尾后立即处理这条消息，不再等完整一轮沉淀（详见「取消」）。
 
 ## 已知取舍
 
