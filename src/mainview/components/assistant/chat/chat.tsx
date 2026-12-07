@@ -5,11 +5,14 @@ import type { AssistantStatus, SessionInfo } from "../../../../shared/schema";
 import { ASSISTANT_AGENT_ID } from "../../../../assistant/constants";
 import { assistantProjectId } from "../../../../shared/assistant";
 import { request } from "../../../backend";
+import { useAppStore } from "../../../store";
 import { loadPreviousSessionHistory } from "../../../lib/session-lifecycle";
 import { ChatArea } from "../../chat/chat-area";
 import { AskUserDialog } from "../../chat/chat-ask-user-dialog";
 import { AssistantChatHeader } from "./chat-header";
 import { AssistantChatInput } from "./chat-input";
+import { AssistantChatStatus } from "./chat-status";
+import type { ChatConnectionView } from "../../chat/chat-connection-panel";
 
 /** The assistant's pseudo session, shaped so the shared chat components can render it. */
 function assistantSession(
@@ -78,6 +81,20 @@ export function AssistantChat({
   );
   // Dream 失败提示的显示完全由 status.dreamError 决定；关闭时由后端清空并广播。
   const dreamError = status?.dreamError ?? null;
+  // 助理 status 往往很快就是 connected，但历史等初始化数据还要单独拉；
+  // 这段期间也要保持加载态，避免先露出空聊天区。
+  const isHistoryLoading = useAppStore(
+    (s) => s.sessionStates.get(assistantId)?.isLoading ?? status?.connectionStatus !== "connected",
+  );
+  // 与 Session 一致：只有 connected 且初始化完成才挂载 chat-area / chat-input。
+  const connectionView: ChatConnectionView | "connected" =
+    status?.connectionStatus === "connected"
+      ? isHistoryLoading
+        ? "connecting"
+        : "connected"
+      : status === null || status.connectionStatus === "connecting"
+        ? "connecting"
+        : "failed";
 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
@@ -123,27 +140,40 @@ export function AssistantChat({
         </div>
       )}
 
-      <ChatArea
-        session={session}
-        showTimeline={false}
-        loadPreviousHistory={() => loadPreviousSessionHistory(assistantId)}
-        avatar={HatGlasses}
-        name={assistantName}
-        // Dream 不产生 ACP 通知，所以用消息列表末尾的独立状态行持续展示「正在沉淀记忆」。
-        activityText={status?.dreaming ? t("assistant.dreaming", "Dreaming…") : null}
-      />
+      {connectionView === "connected" ? (
+        <div className="relative flex flex-1 min-h-0 flex-col">
+          <ChatArea
+            session={session}
+            showTimeline={false}
+            loadPreviousHistory={() => loadPreviousSessionHistory(assistantId)}
+            avatar={HatGlasses}
+            name={assistantName}
+            // Dream 不产生 ACP 通知，所以用消息列表末尾的独立状态行持续展示「正在沉淀记忆」。
+            activityText={status?.dreaming ? t("assistant.dreaming", "Dreaming…") : null}
+          />
 
-      <AssistantChatInput
-        assistantId={assistantId}
-        assistantName={assistantName}
-        status={status}
-        onStatusChange={onStatusChange}
-      />
+          <AssistantChatInput
+            assistantId={assistantId}
+            assistantName={assistantName}
+            status={status}
+            onStatusChange={onStatusChange}
+          />
 
-      {/* 与 session 的挂法一致：弹层只覆盖 chat 列，不盖住右侧 panel。 */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <AskUserDialog sessionId={assistantId} />
-      </div>
+          {/* 与 session 的挂法一致：弹层只覆盖 chat 列，不盖住右侧 panel；未连接时不挂载。 */}
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            <AskUserDialog sessionId={assistantId} />
+          </div>
+        </div>
+      ) : (
+        // 连接中 / 失败时整列替换 chat 内容；panel 与 header 不受影响。
+        <AssistantChatStatus
+          assistantId={assistantId}
+          status={status}
+          state={connectionView}
+          onStatusChange={onStatusChange}
+          loading={status?.connectionStatus === "connected" && isHistoryLoading}
+        />
+      )}
     </div>
   );
 }

@@ -43,6 +43,7 @@ function emptyWorkerSessionState(): SessionState {
     completedAt: null,
     completedStatus: null,
     loadedAt: null,
+    connectionError: null,
   };
 }
 

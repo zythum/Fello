@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Loader2 } from "lucide-react";
 import type { AssistantDiary, AssistantStatus, AssistantWorkerInfo } from "../../../shared/schema";
 import type { FilePreviewTarget } from "../../../shared/file-source";
 import { assistantProjectId } from "../../../shared/assistant";
@@ -39,9 +38,6 @@ export function Assistant({ assistantId }: { assistantId: string }) {
   const [detailWorker, setDetailWorker] = useState<AssistantWorkerInfo | null>(null);
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null);
   const [compact, setCompact] = useState(false);
-  const isHistoryLoading = useAppStore(
-    (state) => state.sessionStates.get(assistantId)?.isLoading ?? true,
-  );
   const panelOpen = useAppStore((state) => state.panelOpen);
   const setPanelOpen = useAppStore((state) => state.setPanelOpen);
   const [status, setStatus] = useState<AssistantStatus | null>(null);
@@ -122,9 +118,6 @@ export function Assistant({ assistantId }: { assistantId: string }) {
     return () => observer.disconnect();
   }, [mainEl]);
 
-  const isInitializing =
-    status === null || status.connectionStatus === "connecting" || isHistoryLoading;
-
   const hasDetail =
     detailFile !== null || detailDiary !== null || detailMemory || detailWorker !== null;
 
@@ -161,13 +154,8 @@ export function Assistant({ assistantId }: { assistantId: string }) {
       ref={setMainEl}
       className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background"
     >
-      {/* Content stays mounted and fades in once initialization finishes, like Session's chat area. */}
-      <ResizablePanelGroup
-        className={cn(
-          "flex h-full min-h-0 flex-1 transition-opacity duration-500",
-          isInitializing && "pointer-events-none opacity-0",
-        )}
-      >
+      {/* 与 Session 一致：UI 始终挂载，连接状态只影响 chat 列。 */}
+      <ResizablePanelGroup className="flex h-full min-h-0 flex-1">
         {/* 与 Session 一致：外层永远两个 panel，detail 只影响左侧内层 group，右侧 panel 宽度稳定。 */}
         <ResizablePanel id="left" defaultSize={600} minSize={600}>
           <ResizablePanelGroup className="flex h-full min-h-0">
@@ -263,18 +251,6 @@ export function Assistant({ assistantId }: { assistantId: string }) {
           />
         </ResizablePanel>
       </ResizablePanelGroup>
-
-      {isInitializing && (
-        <div
-          className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-background animate-in fade-in"
-          style={{ WebkitAppRegion: "drag" }}
-        >
-          <Loader2 className="size-8 animate-spin text-primary" />
-          <p className="text-sm font-normal text-muted-foreground/60">
-            {t("assistant.connecting", "Connecting…")}
-          </p>
-        </div>
-      )}
     </main>
   );
 }

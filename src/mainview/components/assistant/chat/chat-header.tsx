@@ -217,9 +217,9 @@ export function AssistantChatHeader({
               ? t("assistant.dreaming", "Dreaming…")
               : status?.connectionStatus === "connected"
                 ? t("assistant.ready", "Ready")
-                : status?.connectionStatus === "connecting"
+                : !status || status.connectionStatus === "connecting"
                   ? t("assistant.connecting", "Connecting…")
-                  : (status?.error ?? t("assistant.unavailable", "Unavailable"))}
+                  : (status.error ?? t("assistant.unavailable", "Unavailable"))}
           </span>
           {isDreaming && (
             <button

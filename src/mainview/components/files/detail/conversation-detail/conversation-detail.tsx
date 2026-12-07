@@ -86,6 +86,7 @@ function replayNotifications(notifications: SessionNotificationFelloExt[]) {
     completedAt: null,
     completedStatus: null,
     loadedAt: null,
+    connectionError: null,
   };
 
   // Extract the real session ID from the first notification to match the reducer's logic.
@@ -237,6 +238,7 @@ export function ConversationDetail({ source, file }: ConversationDetailProps) {
         completedAt: null,
         completedStatus: null,
         loadedAt: null,
+        connectionError: null,
       };
       map.set(conversationSessionId, {
         ...base,

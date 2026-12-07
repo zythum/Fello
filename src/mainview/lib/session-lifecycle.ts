@@ -3,6 +3,7 @@ import { request } from "../backend";
 import { useAppStore } from "../store";
 import { createNotificationHistoryController, reduceNotifications } from "./notification-history";
 import { reduceFlushStreaming } from "./session-state-reducer";
+import { extractErrorMessage } from "./utils";
 
 export type RestartSessionErrorStage = "update" | "load";
 
@@ -101,6 +102,24 @@ function finishLoadingSession(sessionId: string): void {
   sessionHistoryController(sessionId).finishLoading();
 }
 
+/**
+ * 连接失败状态统一落在 SessionState 上，供 chat 列的状态面板读取。
+ * `RestartSessionError` 的 message 只是笼统的 "Failed to load session."，
+ * 真正原因在 cause 里，这里解包后保存。
+ */
+function setSessionConnectionError(sessionId: string, error: unknown): void {
+  const cause = error instanceof RestartSessionError ? error.cause : error;
+  useAppStore.getState().updateSessionState(sessionId, () => ({
+    connectionError: extractErrorMessage(cause),
+  }));
+}
+
+export function clearSessionConnectionError(sessionId: string): void {
+  const store = useAppStore.getState();
+  if (store.getSessionState(sessionId).connectionError === null) return;
+  store.updateSessionState(sessionId, () => ({ connectionError: null }));
+}
+
 function restoreSessionHistory(sessionId: string, keepLoading: boolean): Promise<Set<string>> {
   return sessionHistoryController(sessionId).loadInitial({ keepLoading });
 }
@@ -122,6 +141,7 @@ export async function loadSession(
 ): Promise<void> {
   return withSessionLifecycleLock(sessionId, "load", async () => {
     let loadingStarted = false;
+    clearSessionConnectionError(sessionId);
     try {
       if (loadHistory) {
         useAppStore.getState().updateSessionState(sessionId, (currentState) => ({
@@ -131,13 +151,37 @@ export async function loadSession(
         loadingStarted = true;
       }
 
-      await request.loadSession({ sessionId, force });
-      if (loadHistory) {
-        await restoreSessionHistory(sessionId, false);
-        useAppStore.getState().updateSessionState(sessionId, () => ({
-          loadedAt: Date.now(),
-        }));
+      // 历史读盘与 agent 连接互不依赖：并行发起，历史可以立刻显示。
+      // keepLoading=true 让连接期间到达的通知继续排队，等两边都结束后统一收尾，
+      // 避免「历史重放」与实时通知交错造成重复/丢失。
+      const historyPromise = loadHistory ? restoreSessionHistory(sessionId, true) : null;
+
+      let connectionError: unknown = null;
+      try {
+        await request.loadSession({ sessionId, force });
+      } catch (error) {
+        connectionError = error;
+        // 先把失败态落到 store，让 chat 列立即切到失败；历史可能仍在读盘。
+        setSessionConnectionError(sessionId, error);
       }
+
+      if (historyPromise) {
+        let historyError: unknown = null;
+        try {
+          await historyPromise;
+        } catch (error) {
+          historyError = error;
+        }
+        finishLoadingSession(sessionId);
+        if (!historyError && !connectionError) {
+          useAppStore.getState().updateSessionState(sessionId, () => ({
+            loadedAt: Date.now(),
+          }));
+        }
+        if (historyError && !connectionError) throw historyError;
+      }
+
+      if (connectionError) throw connectionError;
     } catch (error) {
       if (loadingStarted) finishLoadingSession(sessionId);
       throw error;
@@ -165,6 +209,7 @@ export async function restartSession(options: RestartSessionOptions): Promise<vo
       permissionMode,
     } = options;
     let loadingStarted = false;
+    clearSessionConnectionError(session.id);
 
     try {
       const store = useAppStore.getState();
@@ -220,6 +265,7 @@ export async function restartSession(options: RestartSessionOptions): Promise<vo
       });
     } catch (error) {
       if (loadingStarted) finishLoadingSession(session.id);
+      setSessionConnectionError(session.id, error);
       throw error;
     }
   });

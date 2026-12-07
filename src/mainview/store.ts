@@ -99,6 +99,12 @@ export interface SessionState {
   completedStatus: "success" | "error" | null;
   /** 会话历史加载完成的时间戳（毫秒） */
   loadedAt: number | null;
+  /**
+   * 最近一次连接 / 重载失败的原始错误；null 表示没有失败。
+   * 由 session-lifecycle 统一写入（Session 挂载、header 重启、sidebar 重启都会经过它），
+   * chat 列的连接状态面板共用这一份状态。
+   */
+  connectionError: string | null;
 }
 
 const emptySessionState = (): SessionState => ({
@@ -120,6 +126,7 @@ const emptySessionState = (): SessionState => ({
   completedAt: null,
   completedStatus: null,
   loadedAt: null,
+  connectionError: null,
 });
 
 export interface AppState {

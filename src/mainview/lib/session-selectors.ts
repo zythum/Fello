@@ -46,6 +46,14 @@ export function useSessionIsLoading(sessionId: string | null): boolean {
   });
 }
 
+/** 只订阅最近一次连接失败的错误信息；null 表示没有失败。 */
+export function useSessionConnectionError(sessionId: string | null): string | null {
+  return useAppStore((s) => {
+    const state = sessionId ? s.sessionStates.get(sessionId) : undefined;
+    return state?.connectionError ?? null;
+  });
+}
+
 /**
  * 只订阅 askUserRequests 数组。
  *
