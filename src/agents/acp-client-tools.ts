@@ -1,10 +1,11 @@
 import { resolve } from "path";
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
-import type { ToolCall, ToolCallUpdate, Plan, PlanEntry } from "@agentclientprotocol/sdk";
+import type { ToolCall, ToolCallUpdate } from "@agentclientprotocol/sdk";
 import { AgentClientProxy, TerminalHandle } from "./agent-client-proxy";
 import { ensureToolPermission, type ToolPermissionMemory } from "./permission";
 import { toEnvVariables } from "./utils";
+import { PLAN_TOOL_DESCRIPTION, planToolInputSchema, toPlanUpdate } from "../shared/node/plan-tool";
 
 export type ACPAgentTerminalMap = Map<string, TerminalHandle>;
 export type ACPSessionTools = {
@@ -572,27 +573,8 @@ Output returned to you is capped at 30720 bytes: beyond that only the tail is ke
       },
     }),
     Plan: tool({
-      description: `Create or update an execution plan for the current session.
-Plans consist of multiple entries representing tasks or goals.
-Each entry has a content description, priority (high/medium/low), and status (pending/in_progress/completed).
-This tool directly sends a plan update to the client, which replaces the entire plan with the provided entries.`,
-      inputSchema: z.object({
-        entries: z
-          .array(
-            z.object({
-              content: z.string().describe("Human-readable description of the task."),
-              priority: z
-                .enum(["high", "medium", "low"])
-                .describe("Relative importance of the task."),
-              status: z
-                .enum(["pending", "in_progress", "completed"])
-                .describe("Current execution status of the task."),
-            }),
-          )
-          .describe(
-            "The list of plan entries. The client replaces the entire plan with this list.",
-          ),
-      }),
+      description: PLAN_TOOL_DESCRIPTION,
+      inputSchema: planToolInputSchema,
       execute: async ({ entries }) => {
         const connection = params.getConnection();
         if (!connection) {
@@ -600,18 +582,11 @@ This tool directly sends a plan update to the client, which replaces the entire 
         }
 
         // Send the plan update directly
-        const plan: Plan = {
-          entries: entries.map((entry): PlanEntry => ({
-            content: entry.content,
-            priority: entry.priority,
-            status: entry.status,
-          })),
-        };
         await connection.sessionUpdate({
           sessionId: params.sessionId,
           update: {
             sessionUpdate: "plan",
-            ...plan,
+            ...toPlanUpdate(entries),
           },
         });
 

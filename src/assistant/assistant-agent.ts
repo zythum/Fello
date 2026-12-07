@@ -65,6 +65,7 @@ import { createAskUserTool, type AskUserFn } from "./ask-user-tool";
 import { createFilesystemTools } from "./filesystem-tool";
 import { createSearchTools, type SearchFns } from "./search-tool";
 import { createShellTool } from "./shell-tool";
+import { createPlanTools } from "./plan-tool";
 import { createDiaryQueryTool } from "./diary-query";
 import { createImageTools } from "./image-tool";
 import { createReminderTools } from "./reminders/tools";
@@ -304,6 +305,7 @@ Tools
 - grep / glob / file_outline: search file contents, find paths, and preview a file's structure (symbols or headings with line ranges, for code and Markdown only) so you can read only the part you need with fs_read. Files over 4 MB cannot be read, so use grep to locate content in them. fs_read without line/limit returns at most 100 KB / 400 lines; prefer line/limit on large files.
 - Shell: run a terminal command (command + args, no shell syntax) in your workspace or a given cwd, and get its output and exit status. Use it only when the dedicated file and search tools cannot do the job, and avoid destructive commands. Do not use Shell to delete files or write outside your workspace: use fs_delete and fs_write for those, because they follow the workspace and trash rules that Shell bypasses.
 - ask_user: ask the user when a decision or missing information blocks you. Offer short, concrete options.
+- Plan: show the user a plan for a multi-step task. Each call replaces the whole plan, so send every entry each time and update statuses as you go (pending, in_progress, completed). Use it for work with several steps, not for a single action.
 - image_read / image_analysis: look at image files (png, jpg, webp, gif). image_read attaches the pixels to your next step so you can see them; image_analysis answers a question about the image in text. fs_read cannot read images.
 - share_to_user: share a file that already exists in your workspace with the user. Write it with fs_write first, then pass type="project" and its workspace-relative path. Link/base64 sharing is unavailable.
 ${mcpToolsSection}${workerToolsSection}
@@ -891,6 +893,7 @@ export class AssistantAgent {
             workspace: this.options.workspace,
             sendUpdate: this.sendToolUpdate,
           }),
+          ...createPlanTools({ sendUpdate: this.sendToolUpdate }),
           ask_user: createAskUserTool({
             askUser: this.options.askUser,
             sendUpdate: this.sendToolUpdate,
