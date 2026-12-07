@@ -138,6 +138,8 @@ export const FilePanel = memo(function FilePanel({
   const [data, setData] = useState<TreeNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [showLoading, setShowLoading] = useState(false);
+  /** 当前目录是否至少完成过一次读取；用来区分「还没加载」和「确实为空」。 */
+  const [hasLoaded, setHasLoaded] = useState(false);
 
   useEffect(() => {
     if (!loading) {
@@ -199,6 +201,7 @@ export const FilePanel = memo(function FilePanel({
     setEditingId(null);
     setGitStatus(null);
     setData([]);
+    setHasLoaded(false);
   }, [cwd]);
 
   // When switching to a different project, restore openFolders from the store
@@ -286,6 +289,7 @@ export const FilePanel = memo(function FilePanel({
     } finally {
       if (refreshSeqRef.current === seq) {
         setLoading(false);
+        setHasLoaded(true);
       }
     }
   }, []);
@@ -302,7 +306,11 @@ export const FilePanel = memo(function FilePanel({
   }, []);
 
   const refresh = useCallback(() => {
-    if (!cwd || !activeProjectId) return;
+    if (!cwd || !activeProjectId) {
+      // 没有可读目录时直接按「已加载」处理，沿用原空态，而不是一直转圈。
+      setHasLoaded(true);
+      return;
+    }
 
     const seq = refreshSeqRef.current + 1;
     refreshSeqRef.current = seq;
@@ -1664,7 +1672,9 @@ export const FilePanel = memo(function FilePanel({
     );
   }
 
-  if (showLoading && data.length === 0) {
+  // 还没完成首次读取时不要落到「空目录」提示：直接按加载中展示。
+  // 已加载过的情况仍沿用 500ms 延迟，避免刷新空目录时 spinner 闪烁。
+  if (data.length === 0 && (!hasLoaded || showLoading)) {
     return (
       <div className="flex h-full flex-col items-center justify-center text-muted-foreground">
         <div className="size-10 rounded-full bg-muted flex items-center justify-center mb-3">
