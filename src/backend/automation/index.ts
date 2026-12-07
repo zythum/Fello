@@ -42,10 +42,12 @@ export function createAutomationModule(
   // ── Scheduler state ────────────────────────────────────────────────
 
   const scheduledCrons = new Map<string, Cron>();
-  const runningTasks = new Set<string>();
+  /** scheduleId → 正在运行的任务 id（同一计划同时只跑一个任务） */
+  const runningTasks = new Map<string, string>();
   /**
    * 运行期间被用户删除的任务（「scheduleId:taskId」）。运行无法中断，收尾时不能再写回
-   * task.json 与会话快照，否则已删除的任务会以幽灵任务的形式复活。
+   * task.json、会话快照与 schedule.json，否则已删除的任务 / 计划会以幽灵形式复活。
+   * 删除整个计划时，会把它的运行中任务一并登记（见 deleteSchedule）。
    */
   const deletedTasks = new Set<string>();
 
@@ -271,8 +273,8 @@ export function createAutomationModule(
     if (source === "cron" && isRunLimitReached(schedule))
       throw new Error("Schedule run limit reached");
 
-    runningTasks.add(scheduleId);
     const taskId = String(Date.now());
+    runningTasks.set(scheduleId, taskId);
     const startedAt = Date.now();
     const task: Task = {
       id: taskId,
@@ -316,9 +318,12 @@ export function createAutomationModule(
 
       writeTaskConversation(schedule, taskId, startedAt, result.notifications, result.terminalLogs);
 
-      schedule.updatedAt = Date.now();
-      store.saveSchedule(schedule);
-      sendEvent("schedules-changed", undefined);
+      // 计划可能在运行期间被删除：只丢弃本轮结果，不再把 schedule.json 写回来
+      if (!deletedTasks.has(taskKey(scheduleId, taskId))) {
+        schedule.updatedAt = Date.now();
+        store.saveSchedule(schedule);
+        sendEvent("schedules-changed", undefined);
+      }
 
       task.completedAt = Date.now();
       task.status = "success";
@@ -358,10 +363,21 @@ export function createAutomationModule(
       return task;
     } finally {
       runningTasks.delete(scheduleId);
-      // 运行期间被删除的任务：工具写入可能已经把目录建回来，收尾时再清一次并通知列表
+      // 运行期间被删除的任务：工具写入可能已经把目录建回来，收尾时再清一次并通知列表。
+      // 若整个计划也已删除，则连计划目录一起清掉（否则会留下没有 schedule.json 的空壳）。
       if (deletedTasks.delete(taskKey(scheduleId, taskId))) {
-        store.deleteTask(scheduleId, taskId);
-        sendEvent("tasks-changed", { scheduleId });
+        try {
+          if (store.getSchedule(scheduleId)) {
+            store.deleteTask(scheduleId, taskId);
+            sendEvent("tasks-changed", { scheduleId });
+          } else {
+            store.deleteSchedule(scheduleId);
+            sendEvent("schedules-changed", undefined);
+          }
+        } catch (err) {
+          // 清理是 best-effort：文件可能被短暂占用（Windows），不能让异常覆盖本次运行的结果
+          console.error("[Automation] Failed to clean up deleted task/schedule:", err);
+        }
       }
     }
   }
@@ -406,6 +422,10 @@ export function createAutomationModule(
   }
 
   function deleteSchedule(scheduleId: string) {
+    // 运行中的任务一并作废：登记墓碑后，收尾既不会写回 task.json / 会话快照，
+    // 也不会把 schedule.json 建回来；finally 里再把计划目录清一次。
+    const runningTaskId = runningTasks.get(scheduleId);
+    if (runningTaskId) deletedTasks.add(taskKey(scheduleId, runningTaskId));
     unscheduleCron(scheduleId);
     store.deleteSchedule(scheduleId);
   }

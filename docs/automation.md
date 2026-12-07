@@ -113,7 +113,7 @@ src/backend/automation/
 - `restoreActiveSchedules()` — 模块初始化时自动恢复活跃计划：周期直接恢复；单次仅在「未触发且未过期」时恢复，其余（已触发 / 已错过）不注册
 - `stopAllCrons()` — 应用退出时优雅清理
 - `getNextRun(schedule)` — 获取下次执行时间（单次计划直接返回 `at`，不走 `nextDate()`，避免时间点已过去时 cron 库抛错）
-- 并发保护：`runningTasks` Set 确保同一计划不会并发执行
+- 并发保护：`runningTasks`（`scheduleId → taskId`）确保同一计划不会并发执行
 
 ### runner — 任务执行（index.ts）
 
@@ -131,7 +131,8 @@ src/backend/automation/
 8. 将对话记录写入 `.fello-conversation.json`（含 meta、notifications、terminalLogs）
 9. 更新 Schedule 的 `updatedAt`
 10. 标记 Task 为 `success` 或 `error`（周期计划自动触发时，执行失败同样已消耗一次配额）
-11. 运行中的任务也允许删除：`deleteTask` 对它登记墓碑（`deletedTasks`，键为 `scheduleId:taskId`）；收尾的成功 / 失败路径都不再写回 `task.json` 与会话快照，`finally` 中再删一次目录并广播 `tasks-changed`。Agent 运行本身无法中断，墓碑只保证已删除的任务不会以幽灵任务复活
+11. 运行中的任务也允许删除：`deleteTask` 对它登记墓碑（`deletedTasks`，键为 `scheduleId:taskId`）；收尾的成功 / 失败路径都不再写回 `task.json`、会话快照与 `schedule.json`，`finally` 中再删一次目录并广播 `tasks-changed`。Agent 运行本身无法中断，墓碑只保证已删除的任务不会以幽灵任务复活
+12. 删除计划时若该计划有运行中任务，`deleteSchedule` 会把它的任务 id 一并登记进 `deletedTasks`；收尾不再写回任何文件，`finally` 中检测到 `schedule.json` 已不存在时连同计划目录整体清掉并广播 `schedules-changed`，避免「删了计划、任务跑完又把它写回来」
 
 权限处理：InferenceModule 内部自动选择 `allow_always` > `allow_once` > 第一个选项，无需人工干预。
 
