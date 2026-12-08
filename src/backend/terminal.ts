@@ -1,4 +1,5 @@
 import { homedir } from "os";
+import { execFileSync } from "child_process";
 import { spawn as spawnPty } from "node-pty";
 import { createHash } from "crypto";
 import { chmod, stat } from "fs/promises";
@@ -9,6 +10,28 @@ import { resolveSafePath } from "../shared/node/path-utils";
 import type { ACPBridge } from "./agent/agent-bridge";
 
 const nodeRequire = createRequire(import.meta.url);
+
+let cachedUtf8Locale: string | null = null;
+
+// Pick a UTF-8 locale that the system actually has. Used only when LANG/LC_CTYPE are unset.
+function resolveUtf8Locale(): string {
+  if (cachedUtf8Locale) return cachedUtf8Locale;
+  const fallback = process.platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8";
+  try {
+    const available = execFileSync("locale", ["-a"], { encoding: "utf8", timeout: 2000 })
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    const normalize = (name: string) => name.toLowerCase().replace(/-/g, "");
+    const match = ["en_US.UTF-8", "C.UTF-8"]
+      .map((want) => available.find((name) => normalize(name) === normalize(want)))
+      .find((name) => name !== undefined);
+    cachedUtf8Locale = match ?? fallback;
+  } catch {
+    cachedUtf8Locale = fallback;
+  }
+  return cachedUtf8Locale;
+}
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -115,7 +138,16 @@ export function createTerminalModule(
         cols: Math.max(20, Math.floor(initialSize?.cols ?? 80)),
         rows: Math.max(6, Math.floor(initialSize?.rows ?? 24)),
         name: "xterm-256color",
-        env: { ...process.env, TERM: "xterm-256color" },
+        env: {
+          ...process.env,
+          TERM: "xterm-256color",
+          ...(process.platform === "win32"
+            ? {}
+            : {
+                LANG: process.env.LANG || resolveUtf8Locale(),
+                LC_CTYPE: process.env.LC_CTYPE || resolveUtf8Locale(),
+              }),
+        },
       });
       return {
         write: (data: string) => pty.write(data),
