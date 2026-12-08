@@ -44,6 +44,7 @@ import type {
   WorkerTypeInfo,
 } from "../../../assistant/worker/types";
 import { WorkerStore, type WorkerRecord, type WorkerTurn } from "./store";
+import { formatLocalIso } from "../../../shared/local-time";
 
 /** A permission request left unanswered is denied after this long. */
 const PERMISSION_TIMEOUT_MS = 10 * 60 * 1000;
@@ -939,7 +940,7 @@ export class WorkerManager implements WorkerService {
     const event = error ? "failed" : "finished";
     const typeLabel = handle.record.typeName ?? handle.record.typeId ?? "worker";
     const lines = [
-      `[Worker id="${handle.record.id}" type="${typeLabel}" event="${event}" turn="${turnId}"] ${handle.record.name}`,
+      `[Worker id="${handle.record.id}" type="${typeLabel}" event="${event}" turn="${turnId}" at="${formatLocalIso(endedAt)}"] ${handle.record.name}`,
     ];
     if (error) lines.push(`Error: ${error}`);
     else if (stopReason) lines.push(`Stop reason: ${stopReason}`);
@@ -1005,7 +1006,7 @@ export class WorkerManager implements WorkerService {
       const kinds = [...new Set(options.map((option) => option.kind))];
       this.options.notify(
         [
-          `[Worker id="${handle.record.id}" type="${handle.record.typeName ?? handle.record.typeId ?? "worker"}" event="permission" permission="${permissionId}"] ${handle.record.name} requests permission`,
+          `[Worker id="${handle.record.id}" type="${handle.record.typeName ?? handle.record.typeId ?? "worker"}" event="permission" permission="${permissionId}" at="${formatLocalIso(Date.now())}"] ${handle.record.name} requests permission`,
           `Tool: ${title}`,
           input ? truncate(input, 800) : null,
           `Options: ${kinds.join(", ") || "none"}`,

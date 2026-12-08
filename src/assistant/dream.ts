@@ -60,7 +60,7 @@ const diarySchema = z.object({
             .string()
             .max(100)
             .describe(
-              "Time only when the exchange itself states it, for example 2025-06-03 14:20. Otherwise use an empty string: the period is known from the header, and a guessed time is worse than none. Never use relative words like today. Always include this field.",
+              "Local time of the exchange as YYYY-MM-DD HH:mm, taken from the Sent at block of the user message or the at attribute of the event, for example 2025-06-03 14:20. Use an empty string when the conversation gives no time: a guessed time is worse than none. Never use relative words like today. Always include this field.",
             ),
         ),
         topic: text.describe("Short label for the exchange or event."),
@@ -170,6 +170,7 @@ Deliver the result by calling the ${DREAM_TOOL_NAME} tool exactly once. Its inpu
 
 ## Event messages
 - Messages that start with [Reminder ...] or [Worker ...] were injected by the application, not written by the user. Never record them as things the user said, asked for, or decided.
+- Times in the conversation: every user message ends with a [META] block "Sent at ..." and every [Reminder ...] or [Worker ...] event has an at="..." attribute. These are the application's record of when the message was sent or the event happened, in local time with the UTC offset. They are not something the user said, so never record the block itself as content.
 
 ## Diary voice
 - The diary is the assistant's own note addressed to the user: call the user "you" and refer to yourself as "I" (in Chinese 你 and 我). Never write "the user", "the assistant", or a name in third person.
@@ -179,7 +180,7 @@ Deliver the result by calling the ${DREAM_TOOL_NAME} tool exactly once. Its inpu
 ## Diary format
 - title: a short title for the whole period, without the date and without quotation marks.
 - tags: 3 to 8 short labels for the people, projects, tools, places and topics in this period, using the words the user used.
-- timeline time: fill it only when the exchange itself states a time. Otherwise always include the field as an empty string; the period is already in the header, and a guessed time is worse than none.
+- timeline time: use the "Sent at" time of the user message that starts the exchange, or the at="..." of the event, written as YYYY-MM-DD HH:mm in that local time. When an exchange has no such time (for example an older message without a [META] block) and the text itself states none, use an empty string: a guessed time is worse than none. Always include the field.
 
 ## Diary recap rules
 - summary: a few sentences covering what the user worked on, asked about, and decided during the period.

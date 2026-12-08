@@ -332,6 +332,7 @@ Worker 是助理驱动的普通 ACP 会话，不是 Fello 的 session 记录，�
 
 - leading tag（`[Reminder id="…"]`、`[Worker …]`）在 user 气泡里换成 badge，正文从 tag 之后开始显示；未登记的类型保持原文。
 - block tag（`[META] … [/META]`）是携带 app 元数据、不展示的脚手架文本（例如 worker prompt 末尾的报告契约）：可出现在消息任意位置，可出现多次，user 气泡与时间线预览会把它们整块删除。
+- 时间戳：助理每条用户消息末尾追加 `[META]\nSent at 2026-06-03T14:20:00+08:00 (Wednesday)\n[/META]`（本地时区 + UTC 偏移，`withSentAt`），让聊天时的模型知道当前时间，也让 Dream 能给 timeline 填准时间；以 `[Reminder` / `[Worker` 开头的事件不追加，它们的 leading tag 自带 `at="…"`（提醒为到期时间，worker 为事件发生时间，重投保持不变）。格式化在 `src/shared/local-time.ts`，与 `reminder_create` 的 `at` 输入格式一致。
 - leading tag 与 block tag 都在 `src/shared/message-tag.ts` 里解析（`parseLeadingTag` / `stripHiddenBlockTags`）；复制按钮两种标记都保留原文。
 
 ### 事件

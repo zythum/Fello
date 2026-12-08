@@ -57,6 +57,7 @@ import {
 } from "../session/notifications";
 import { WorkerManager } from "./worker/manager";
 import { t } from "../i18n";
+import { formatLocalIso } from "../../shared/local-time";
 
 export interface AssistantModule {
   start: () => Promise<void>;
@@ -459,8 +460,12 @@ function createAssistantRuntime(
           const id = reminder?.id ?? due.id;
           // retry counts retries, not attempts: the second delivery carries retry="1".
           const retry = attempt - 1;
+          // at is the due time, not the delivery time, so a retry keeps the same value.
+          const at = formatLocalIso(due.dueAt);
           const tag =
-            retry > 0 ? `[Reminder id="${id}" retry="${retry}"]` : `[Reminder id="${id}"]`;
+            retry > 0
+              ? `[Reminder id="${id}" at="${at}" retry="${retry}"]`
+              : `[Reminder id="${id}" at="${at}"]`;
           return `${tag} ${reminder?.text ?? ""}`;
         },
         at: due.dueAt,
