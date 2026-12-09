@@ -1,7 +1,8 @@
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useFile } from "../common/use-file";
 import { LoadingState } from "../../../common/loading-state";
+import { TerminalLogsContext } from "../../../common/terminal-logs-context";
 import { MessageBubble } from "../../../chat-bubbles/message-bubble";
 import { isValidMessageToDisplay } from "../../../../lib/chat-message";
 import {
@@ -9,7 +10,6 @@ import {
   reduceFlushStreaming,
 } from "../../../../lib/session-state-reducer";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { useAppStore } from "../../../../store";
 import { Bot, CircleAlert, Clock, MessageSquareText } from "lucide-react";
 import type { SessionNotificationFelloExt, SessionInfo } from "../../../../../shared/schema";
 import type { FileSource } from "../../../../../shared/file-source";
@@ -161,16 +161,13 @@ export function ConversationDetail({ source, file }: ConversationDetailProps) {
     maxSize: 64 * 1024 * 1024,
   });
 
-  /**
-   * Pseudo-session id used only for this viewer: MessageBubble needs a SessionInfo,
-   * and ToolBubble looks up terminal logs from sessionStates by session id.
-   */
+  /** Pseudo-session id used only for this viewer: MessageBubble needs a SessionInfo. */
   const conversationSessionId = useMemo(
     () => `conversation:${source.projectId}:${filePath}`,
     [source.projectId, filePath],
   );
 
-  /** Stub session using the conversation-scoped ID so AgentTerminalOutput can find logs */
+  /** Stub session; terminal logs are provided via TerminalLogsContext, not the store */
   const stubSession: SessionInfo = useMemo(
     () => ({
       id: conversationSessionId,
@@ -209,54 +206,6 @@ export function ConversationDetail({ source, file }: ConversationDetailProps) {
     return replayNotifications(data.notifications);
   }, [data]);
 
-  // Inject terminal logs into the global store so AgentTerminalOutput can read them
-  useEffect(() => {
-    if (!data?.terminalLogs) return;
-    const terminalLogs = data.terminalLogs;
-    if (Object.keys(terminalLogs).length === 0) return;
-
-    // Directly inject into sessionStates to bypass the sessions-list guard in updateSessionState
-    useAppStore.setState((state) => {
-      const map = new Map(state.sessionStates);
-      const current = map.get(conversationSessionId);
-      const base: SessionState = current ?? {
-        messages: [],
-        isLoading: false,
-        terminalLogs: {},
-        askUserRequests: [],
-        activeToolCalls: new Map(),
-        activeSubagents: new Map(),
-        activeCompactions: new Map(),
-        pendingNotifications: [],
-        historySegments: [],
-        liveHistoryNotifications: [],
-        previousHistorySegmentId: undefined,
-        draftInput: "",
-        draftAttachments: [],
-        pendingSubmits: [],
-        pendingAutoSend: true,
-        completedAt: null,
-        completedStatus: null,
-        loadedAt: null,
-        connectionError: null,
-      };
-      map.set(conversationSessionId, {
-        ...base,
-        terminalLogs: { ...base.terminalLogs, ...terminalLogs },
-      });
-      return { sessionStates: map };
-    });
-
-    // Cleanup: remove the injected session state on unmount
-    return () => {
-      useAppStore.setState((state) => {
-        const map = new Map(state.sessionStates);
-        map.delete(conversationSessionId);
-        return { sessionStates: map };
-      });
-    };
-  }, [data, conversationSessionId]);
-
   if (loading) return <LoadingState />;
   if (errorMsg) {
     return (
@@ -276,21 +225,23 @@ export function ConversationDetail({ source, file }: ConversationDetailProps) {
   }
 
   return (
-    <ScrollArea className="h-full">
-      <div className="max-w-3xl mx-auto p-4">
-        {data?.meta && <MetaHeader meta={data.meta} />}
-        {messages.length === 0 ? (
-          <p className="py-6 text-center text-xs text-muted-foreground">
-            {t("fileDetail.noConversation", "No conversation data")}
-          </p>
-        ) : (
-          <div className="space-y-1">
-            {messages.filter(isValidMessageToDisplay).map((msg, i) => (
-              <MessageBubble key={msg.displayId ?? i} session={stubSession} message={msg} />
-            ))}
-          </div>
-        )}
-      </div>
-    </ScrollArea>
+    <TerminalLogsContext.Provider value={data?.terminalLogs ?? null}>
+      <ScrollArea className="h-full">
+        <div className="max-w-3xl mx-auto p-4">
+          {data?.meta && <MetaHeader meta={data.meta} />}
+          {messages.length === 0 ? (
+            <p className="py-6 text-center text-xs text-muted-foreground">
+              {t("fileDetail.noConversation", "No conversation data")}
+            </p>
+          ) : (
+            <div className="space-y-1">
+              {messages.filter(isValidMessageToDisplay).map((msg, i) => (
+                <MessageBubble key={msg.displayId ?? i} session={stubSession} message={msg} />
+              ))}
+            </div>
+          )}
+        </div>
+      </ScrollArea>
+    </TerminalLogsContext.Provider>
   );
 }

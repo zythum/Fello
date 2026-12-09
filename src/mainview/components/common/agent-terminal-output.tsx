@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useContext, useEffect, useMemo, useRef } from "react";
 import { useAppStore } from "../../store";
 import { request } from "../../backend";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useTranslation } from "react-i18next";
+import { TerminalLogsContext } from "./terminal-logs-context";
 
 export function AgentTerminalOutput({
   sessionId,
@@ -12,14 +13,16 @@ export function AgentTerminalOutput({
   terminalId: string;
 }) {
   const { t } = useTranslation();
+  const staticLogs = useContext(TerminalLogsContext);
   const sessionState = useAppStore((state) => state.getSessionState(sessionId));
-  const log = sessionState?.terminalLogs?.[terminalId];
+  const log = staticLogs ? staticLogs[terminalId] : sessionState?.terminalLogs?.[terminalId];
   const setTerminalLog = useAppStore((state) => state.setTerminalLog);
   const containerRef = useRef<HTMLPreElement>(null);
   // 只用于「每次挂载只拉取一次」的一次性标记，与渲染无关，因此用 ref 而非 state
   const hasFetchedRef = useRef(false);
 
   useEffect(() => {
+    if (staticLogs) return;
     if (hasFetchedRef.current) return;
     hasFetchedRef.current = true;
     request
@@ -30,7 +33,7 @@ export function AgentTerminalOutput({
         }
       })
       .catch(console.error);
-  }, [sessionId, terminalId, setTerminalLog]);
+  }, [staticLogs, sessionId, terminalId, setTerminalLog]);
 
   useEffect(() => {
     if (containerRef.current) {
