@@ -2,6 +2,8 @@ import { useTranslation } from "react-i18next";
 import { FileDetail } from "../../files/detail/file-detail";
 import { TerminalDetail } from "./terminal/terminal-detail";
 import { TokenUsageDetail } from "./token-usage/token-usage-detail";
+import { DetailFrame } from "../../common/detail-frame";
+import type { DetailHistoryNav } from "../../../lib/detail-history";
 import type { SessionInfo } from "../../../../shared/schema";
 import type { FilePreviewTarget } from "../../../../shared/file-source";
 
@@ -15,6 +17,7 @@ interface DetailProps {
   terminalId: string | null;
   session: SessionInfo | null;
   onClose: () => void;
+  history: DetailHistoryNav;
 }
 
 export function Detail({
@@ -25,44 +28,34 @@ export function Detail({
   terminalId,
   session,
   onClose,
+  history,
 }: DetailProps) {
   const { t } = useTranslation();
 
   if (!detailType) return null;
 
   return (
-    <div className="flex flex-col h-full min-h-0 overflow-hidden bg-background">
-      {detailType === "file" && fileTarget && (
-        <FileDetail
-          compact={compact}
-          source={fileTarget}
-          file={fileTarget.relativePath}
-          onClose={onClose}
-        />
-      )}
+    <DetailFrame compact={compact} onClose={onClose} history={history}>
+      <div className="flex flex-col h-full min-h-0 overflow-hidden bg-background">
+        {detailType === "file" && fileTarget && (
+          <FileDetail source={fileTarget} file={fileTarget.relativePath} />
+        )}
 
-      {detailType === "terminal" && projectId && terminalId && (
-        <TerminalDetail
-          compact={compact}
-          key={terminalId}
-          terminalId={terminalId}
-          projectId={projectId}
-          onClose={onClose}
-        />
-      )}
+        {detailType === "terminal" && projectId && terminalId && (
+          <TerminalDetail key={terminalId} terminalId={terminalId} projectId={projectId} />
+        )}
 
-      {detailType === "token-usage" && session && (
-        <TokenUsageDetail compact={compact} session={session} onClose={onClose} />
-      )}
+        {detailType === "token-usage" && session && <TokenUsageDetail session={session} />}
 
-      {(!detailType ||
-        (detailType === "file" && !fileTarget) ||
-        (detailType === "terminal" && (!projectId || !terminalId)) ||
-        (detailType === "token-usage" && !session)) && (
-        <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-          <span>{t("detail.noContent", "No content")}</span>
-        </div>
-      )}
-    </div>
+        {(!detailType ||
+          (detailType === "file" && !fileTarget) ||
+          (detailType === "terminal" && (!projectId || !terminalId)) ||
+          (detailType === "token-usage" && !session)) && (
+          <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+            <span>{t("detail.noContent", "No content")}</span>
+          </div>
+        )}
+      </div>
+    </DetailFrame>
   );
 }

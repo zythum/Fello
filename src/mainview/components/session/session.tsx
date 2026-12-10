@@ -12,8 +12,26 @@ import {
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
 import { cn, extractErrorMessage } from "@/lib/utils";
 import type { SessionInfo } from "../../../shared/schema";
-import type { FilePreviewTarget } from "../../../shared/file-source";
+import { fileSourceKey, type FilePreviewTarget } from "../../../shared/file-source";
 import { useMessage } from "../providers/message";
+import { useDetailHistory } from "../../lib/detail-history";
+
+/** Everything the session detail column can show. Each one is an entry in the back/forward history. */
+type SessionDetailEntry =
+  | { type: "file"; target: FilePreviewTarget }
+  | { type: "terminal"; terminalId: string }
+  | { type: "token-usage" };
+
+function isSameSessionDetail(a: SessionDetailEntry, b: SessionDetailEntry): boolean {
+  if (a.type === "file" && b.type === "file") {
+    return (
+      fileSourceKey(a.target) === fileSourceKey(b.target) &&
+      a.target.relativePath === b.target.relativePath
+    );
+  }
+  if (a.type === "terminal" && b.type === "terminal") return a.terminalId === b.terminalId;
+  return a.type === b.type;
+}
 
 export { type PanelTab } from "./panel/panel";
 
@@ -42,19 +60,20 @@ function SessionImpl({ session }: { session: SessionInfo }) {
     return () => observer.disconnect();
   }, [mainEl]);
 
-  // Detail state
-  const [detailType, setDetailType] = useState<DetailType | null>(null);
-  const [detailFile, setDetailFile] = useState<FilePreviewTarget | null>(null);
-  const [detailTerminalId, setDetailTerminalId] = useState<string | null>(null);
-
-  const detailOpen = detailType !== null;
+  // Detail state: one back/forward history. Closing the detail clears it.
+  const detailHistory = useDetailHistory<SessionDetailEntry>(isSameSessionDetail);
+  const { push: pushDetail, close: closeDetail } = detailHistory;
+  const detailEntry = detailHistory.current;
+  const detailType: DetailType | null = detailEntry?.type ?? null;
+  const detailOpen = detailEntry !== null;
+  const detailFile = detailEntry?.type === "file" ? detailEntry.target : null;
+  const detailTerminalId = detailEntry?.type === "terminal" ? detailEntry.terminalId : null;
 
   // Handle preview file from file tree
-  const handlePreviewFile = useCallback((target: FilePreviewTarget) => {
-    setDetailType("file");
-    setDetailFile(target);
-    setDetailTerminalId(null);
-  }, []);
+  const handlePreviewFile = useCallback(
+    (target: FilePreviewTarget) => pushDetail({ type: "file", target }),
+    [pushDetail],
+  );
 
   const handlePreviewProjectFile = useCallback(
     (file: string) => {
@@ -65,26 +84,15 @@ function SessionImpl({ session }: { session: SessionInfo }) {
   );
 
   // Handle select terminal from terminal tab list
-  const handleSelectTerminal = useCallback((terminalId: string) => {
-    setDetailType("terminal");
-    setDetailTerminalId(terminalId);
-    setDetailFile(null);
-  }, []);
-
-  // Handle detail close
-  const handleDetailClose = useCallback(() => {
-    setDetailType(null);
-    setDetailFile(null);
-    setDetailTerminalId(null);
-  }, []);
+  const handleSelectTerminal = useCallback(
+    (terminalId: string) => pushDetail({ type: "terminal", terminalId }),
+    [pushDetail],
+  );
 
   // Clear detail on session change
   useEffect(() => {
-    // eslint-disable-next-line react/set-state-in-effect
-    setDetailType(null);
-    setDetailFile(null);
-    setDetailTerminalId(null);
-  }, [sessionId]);
+    closeDetail();
+  }, [sessionId, closeDetail]);
 
   // Listen for fello-preview-file events (from tool-bubble, etc.)
   useEffect(() => {
@@ -104,14 +112,10 @@ function SessionImpl({ session }: { session: SessionInfo }) {
 
   // Listen for fello-open-token-usage events (from UsageButton)
   useEffect(() => {
-    const handleOpenTokenUsage = () => {
-      setDetailType("token-usage");
-      setDetailFile(null);
-      setDetailTerminalId(null);
-    };
+    const handleOpenTokenUsage = () => pushDetail({ type: "token-usage" });
     document.addEventListener("fello-open-token-usage", handleOpenTokenUsage);
     return () => document.removeEventListener("fello-open-token-usage", handleOpenTokenUsage);
-  }, []);
+  }, [pushDetail]);
 
   // 进入会话时先清掉上一次挂载遗留的失败态（真正的重试紧随其后）。
   // 用 layout effect 保证在浏览器绘制前完成，避免首帧闪一下失败页再回到 loading。
@@ -179,7 +183,8 @@ function SessionImpl({ session }: { session: SessionInfo }) {
                       fileTarget={detailFile}
                       terminalId={detailTerminalId}
                       session={session}
-                      onClose={handleDetailClose}
+                      onClose={closeDetail}
+                      history={detailHistory}
                     />
                   </ResizablePanel>
                 </>

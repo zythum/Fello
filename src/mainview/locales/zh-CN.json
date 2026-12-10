@@ -1182,7 +1182,10 @@
   },
   "detail": {
     "noConversation": "暂无对话记录",
-    "noContent": "无内容"
+    "noContent": "无内容",
+    "back": "后退",
+    "forward": "前进",
+    "close": "关闭"
   },
   "fileDetail": {
     "fileNotFound": "文件不存在",

@@ -1,6 +1,7 @@
+import { DetailHeader } from "../../common/detail-frame";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Award, CpuAi, FolderOpen, SquareChevronRight, X } from "lucide-react";
+import { Award, CpuAi, FolderOpen, SquareChevronRight } from "lucide-react";
 import type {
   AssistantWorkerInfo,
   SessionInfo,
@@ -8,7 +9,7 @@ import type {
 } from "../../../../shared/schema";
 import { request, subscribe } from "../../../backend";
 import { electron } from "../../../electron";
-import { useAppStore, type SessionState } from "../../../store";
+import { type SessionState } from "../../../store";
 import { reduceNotifications } from "../../../lib/notification-history";
 import { ChatAreaView } from "../../chat/chat-area";
 import { ErrorState } from "../../common/loading-state";
@@ -66,19 +67,11 @@ function replayWorkerNotifications(
 export function WorkerDetail({
   assistantId,
   worker,
-  compact,
-  onClose,
 }: {
   assistantId: string;
   worker: AssistantWorkerInfo;
-  compact: boolean;
-  onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const sidebarOpen = useAppStore((s) => s.sidebarOpen);
-  const isMacApp = useAppStore((s) => s.isMacApp);
-  const isFullScreen = useAppStore((s) => s.isFullScreen);
-  const showMacTrafficLightSpace = compact && isMacApp && !isFullScreen;
 
   const [info, setInfo] = useState(worker);
   const [missing, setMissing] = useState(false);
@@ -277,31 +270,12 @@ export function WorkerDetail({
 
   return (
     <div className="relative flex h-full w-full min-w-0 flex-col overflow-hidden">
-      <div
-        className={cn(
-          "flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-2 transition-[padding]",
-          !compact ? "" : sidebarOpen ? "pl-2.5" : showMacTrafficLightSpace ? "pl-27" : "pl-10",
-        )}
-        style={{ WebkitAppRegion: "drag" }}
-      >
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <SquareChevronRight className="size-4 shrink-0 text-sky-500 dark:text-sky-400" />
-          <span
-            className="min-w-0 truncate text-xs text-foreground/80"
-            title={info.name || info.id}
-          >
-            {info.name || info.id}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted-foreground/10 hover:text-foreground"
-          style={{ WebkitAppRegion: "no-drag" }}
-        >
-          <X className="size-3.5" />
-        </button>
-      </div>
+      <DetailHeader>
+        <SquareChevronRight className="size-4 shrink-0 text-sky-500 dark:text-sky-400" />
+        <span className="min-w-0 truncate text-xs text-foreground/80" title={info.name || info.id}>
+          {info.name || info.id}
+        </span>
+      </DetailHeader>
 
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {error ? (

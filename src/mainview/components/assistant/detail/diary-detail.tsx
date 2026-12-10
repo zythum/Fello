@@ -1,11 +1,10 @@
+import { DetailHeader } from "../../common/detail-frame";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { BookBookmark, Clock, CpuAi, X } from "lucide-react";
+import { BookBookmark, Clock, CpuAi } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { cn } from "@/lib/utils";
 import { formatDiaryPeriod } from "@/lib/diary-format";
 import { request } from "../../../backend";
-import { useAppStore } from "../../../store";
 import type { AssistantDiary } from "../../../../shared/schema";
 import { StreamMarkdown } from "../../common/stream-markdown";
 import { ErrorState, LoadingState } from "../../common/loading-state";
@@ -97,21 +96,13 @@ export function DiaryDetail({
   assistantId,
   diary,
   timeZone,
-  compact,
-  onClose,
 }: {
   assistantId: string;
   diary: AssistantDiary;
   /** Server time zone, the same one the calendar uses for day labels. */
   timeZone: string;
-  compact: boolean;
-  onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const sidebarOpen = useAppStore((s) => s.sidebarOpen);
-  const isMacApp = useAppStore((s) => s.isMacApp);
-  const isFullScreen = useAppStore((s) => s.isFullScreen);
-  const showMacTrafficLightSpace = compact && isMacApp && !isFullScreen;
   const [entry, setEntry] = useState<DiaryContent | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -135,32 +126,12 @@ export function DiaryDetail({
 
   return (
     <div className="flex flex-col w-full h-full min-w-0 relative overflow-hidden">
-      <div
-        className={cn(
-          "h-12 shrink-0 border-b border-border flex items-center justify-between gap-2 px-2 bg-background transition-[padding]",
-          !compact ? "" : sidebarOpen ? "pl-2.5" : showMacTrafficLightSpace ? "pl-27" : "pl-10",
-        )}
-        style={{ WebkitAppRegion: "drag" }}
-      >
-        <div className="flex items-center min-w-0 flex-1">
-          <div className="min-w-0 flex items-center gap-1.5">
-            <BookBookmark className="size-4 shrink-0 text-amber-500/70 dark:text-amber-400/70" />
-            <div className="flex flex-col min-w-0">
-              <span className="text-xs truncate leading-tight text-foreground/60">
-                {diary.title ?? diary.file}
-              </span>
-            </div>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="flex size-6 shrink-0 items-center justify-center rounded hover:bg-muted-foreground/10 text-muted-foreground hover:text-foreground transition-colors"
-          style={{ WebkitAppRegion: "no-drag" }}
-        >
-          <X className="size-3.5" />
-        </button>
-      </div>
+      <DetailHeader>
+        <BookBookmark className="size-4 shrink-0 text-amber-500/70 dark:text-amber-400/70" />
+        <span className="min-w-0 truncate text-xs leading-tight text-foreground/60">
+          {diary.title ?? diary.file}
+        </span>
+      </DetailHeader>
 
       <div className="relative flex-1 min-h-0 overflow-hidden">
         {error ? (

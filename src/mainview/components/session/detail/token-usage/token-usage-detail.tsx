@@ -1,3 +1,4 @@
+import { DetailHeader } from "../../../common/detail-frame";
 import { useEffect, useState, type ComponentType } from "react";
 import {
   ChevronDown,
@@ -6,7 +7,6 @@ import {
   Layers,
   MessageSquare,
   Wrench,
-  X,
   Zap,
   MessagesSquare,
 } from "lucide-react";
@@ -14,7 +14,6 @@ import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { request, subscribe, type BackendEvents } from "../../../../backend";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { useAppStore } from "../../../../store";
 import type {
   SessionInfo,
   SessionTokenBreakdown,
@@ -27,22 +26,15 @@ import type {
 } from "../../../../../shared/schema";
 
 interface TokenUsageDetailProps {
-  compact: boolean;
   session: SessionInfo;
-  onClose: () => void;
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
-export function TokenUsageDetail({ compact, session, onClose }: TokenUsageDetailProps) {
+export function TokenUsageDetail({ session }: TokenUsageDetailProps) {
   const { t } = useTranslation();
   const [records, setRecords] = useState<SessionTokenUsage[]>([]);
   const [loading, setLoading] = useState(true);
-
-  const sidebarOpen = useAppStore((s) => s.sidebarOpen);
-  const isMacApp = useAppStore((s) => s.isMacApp);
-  const isFullScreen = useAppStore((s) => s.isFullScreen);
-  const showMacTrafficLightSpace = compact && isMacApp && !isFullScreen;
 
   useEffect(() => {
     let cancelled = false;
@@ -91,41 +83,23 @@ export function TokenUsageDetail({ compact, session, onClose }: TokenUsageDetail
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <div
-        className={cn(
-          "h-12 shrink-0 border-b border-border flex items-center justify-between gap-2 px-3 bg-background/95 transition-[padding]",
-          !compact ? "" : sidebarOpen ? "pl-2.5" : showMacTrafficLightSpace ? "pl-27" : "pl-10",
-        )}
-        style={{ WebkitAppRegion: "drag" }}
-      >
-        <div className="flex items-center gap-1.5 min-w-0">
-          <div className="flex size-4 shrink-0 items-center justify-center">
-            <Zap className="size-3.5 text-amber-500/80" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-foreground/60">
-              <span className="text-xs font-semibold truncate">
-                {t("tokenUsage.title", "Token Usage Breakdown")}
-              </span>
-              {displayRecords.length > 0 && (
-                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums shrink-0">
-                  {t("tokenUsage.promptCount", "{{count}} prompts", {
-                    count: displayRecords.length,
-                  })}
-                </span>
-              )}
-            </div>
-          </div>
+      <DetailHeader>
+        <div className="flex size-4 shrink-0 items-center justify-center">
+          <Zap className="size-3.5 text-amber-500/80" />
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="flex size-6 shrink-0 items-center justify-center rounded hover:bg-muted-foreground/10 text-muted-foreground hover:text-foreground transition-colors"
-          style={{ WebkitAppRegion: "no-drag" }}
-        >
-          <X className="size-3.5" />
-        </button>
-      </div>
+        <div className="flex min-w-0 items-center gap-2 text-foreground/60">
+          <span className="truncate text-xs font-semibold">
+            {t("tokenUsage.title", "Token Usage Breakdown")}
+          </span>
+          {displayRecords.length > 0 && (
+            <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums">
+              {t("tokenUsage.promptCount", "{{count}} prompts", {
+                count: displayRecords.length,
+              })}
+            </span>
+          )}
+        </div>
+      </DetailHeader>
 
       <ScrollArea className="flex-1 min-h-0" viewportClassName="p-4">
         <div>

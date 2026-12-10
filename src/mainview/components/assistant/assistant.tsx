@@ -6,6 +6,8 @@ import { assistantProjectId } from "../../../shared/assistant";
 import { request, subscribe } from "../../backend";
 import { useAppStore } from "../../store";
 import { loadSession, SessionLifecycleBusyError } from "../../lib/session-lifecycle";
+import { useDetailHistory, type IsSameEntry } from "../../lib/detail-history";
+import { DetailFrame } from "../common/detail-frame";
 import { FileDetail } from "../files/detail/file-detail";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { cn } from "@/lib/utils";
@@ -15,6 +17,20 @@ import { DiaryDetail } from "./detail/diary-detail";
 import { MemoryDetail } from "./detail/memory-detail";
 import { WorkerDetail } from "./detail/worker-detail";
 import { Panel, type PanelTab } from "./panel/panel";
+
+/** Everything the assistant detail column can show. Each one is an entry in the back/forward history. */
+type AssistantDetailEntry =
+  | { kind: "file"; file: string }
+  | { kind: "diary"; diary: AssistantDiary; timeZone: string }
+  | { kind: "memory" }
+  | { kind: "worker"; worker: AssistantWorkerInfo };
+
+const isSameAssistantDetail: IsSameEntry<AssistantDetailEntry> = (a, b) => {
+  if (a.kind === "file" && b.kind === "file") return a.file === b.file;
+  if (a.kind === "diary" && b.kind === "diary") return a.diary.file === b.diary.file;
+  if (a.kind === "worker" && b.kind === "worker") return a.worker.id === b.worker.id;
+  return a.kind === b.kind;
+};
 
 /**
  * 个人助理页面：负责状态订阅、详情 / 面板布局与初始化遮罩。
@@ -29,13 +45,11 @@ export function Assistant({ assistantId }: { assistantId: string }) {
   const projectId = assistantProjectId(assistantId);
 
   const [panelTab, setPanelTab] = useState<PanelTab>("calendar");
-  const [detailFile, setDetailFile] = useState<string | null>(null);
-  const [detailDiary, setDetailDiary] = useState<{
-    diary: AssistantDiary;
-    timeZone: string;
-  } | null>(null);
-  const [detailMemory, setDetailMemory] = useState(false);
-  const [detailWorker, setDetailWorker] = useState<AssistantWorkerInfo | null>(null);
+  // Detail column: one back/forward history. Closing the detail clears it.
+  const detailHistory = useDetailHistory<AssistantDetailEntry>(isSameAssistantDetail);
+  const { push: pushDetail, close: closeDetail } = detailHistory;
+  const detailEntry = detailHistory.current;
+  const detailFile = detailEntry?.kind === "file" ? detailEntry.file : null;
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null);
   const [compact, setCompact] = useState(false);
   const panelOpen = useAppStore((state) => state.panelOpen);
@@ -44,7 +58,6 @@ export function Assistant({ assistantId }: { assistantId: string }) {
   // Keep the source object stable so the memoized FileDetail does not re-render
   // on every assistant stream/status update.
   const fileSource = useMemo(() => ({ source: "project" as const, projectId }), [projectId]);
-  const closeDetailFile = useCallback(() => setDetailFile(null), []);
   useTtsAutoRead(assistantId);
 
   useEffect(() => {
@@ -100,14 +113,11 @@ export function Assistant({ assistantId }: { assistantId: string }) {
       if (!detail?.relativePath) return;
       if (detail.source === "share") return;
       if (detail.projectId !== projectId) return;
-      setDetailMemory(false);
-      setDetailDiary(null);
-      setDetailWorker(null);
-      setDetailFile(detail.relativePath);
+      pushDetail({ kind: "file", file: detail.relativePath });
     };
     document.addEventListener("fello-preview-file", handlePreviewFile);
     return () => document.removeEventListener("fello-preview-file", handlePreviewFile);
-  }, [projectId]);
+  }, [projectId, pushDetail]);
 
   useEffect(() => {
     if (!mainEl) return;
@@ -118,36 +128,21 @@ export function Assistant({ assistantId }: { assistantId: string }) {
     return () => observer.disconnect();
   }, [mainEl]);
 
-  const hasDetail =
-    detailFile !== null || detailDiary !== null || detailMemory || detailWorker !== null;
+  const hasDetail = detailEntry !== null;
 
-  const openFile = useCallback((file: string) => {
-    setDetailMemory(false);
-    setDetailDiary(null);
-    setDetailWorker(null);
-    setDetailFile(file);
-  }, []);
+  const openFile = useCallback((file: string) => pushDetail({ kind: "file", file }), [pushDetail]);
 
-  const openDiary = useCallback((diary: AssistantDiary, timeZone: string) => {
-    setDetailMemory(false);
-    setDetailFile(null);
-    setDetailWorker(null);
-    setDetailDiary({ diary, timeZone });
-  }, []);
+  const openDiary = useCallback(
+    (diary: AssistantDiary, timeZone: string) => pushDetail({ kind: "diary", diary, timeZone }),
+    [pushDetail],
+  );
 
-  const openMemory = useCallback(() => {
-    setDetailFile(null);
-    setDetailDiary(null);
-    setDetailWorker(null);
-    setDetailMemory(true);
-  }, []);
+  const openMemory = useCallback(() => pushDetail({ kind: "memory" }), [pushDetail]);
 
-  const openWorker = useCallback((worker: AssistantWorkerInfo) => {
-    setDetailFile(null);
-    setDetailDiary(null);
-    setDetailMemory(false);
-    setDetailWorker(worker);
-  }, []);
+  const openWorker = useCallback(
+    (worker: AssistantWorkerInfo) => pushDetail({ kind: "worker", worker }),
+    [pushDetail],
+  );
 
   return (
     <main
@@ -183,37 +178,26 @@ export function Assistant({ assistantId }: { assistantId: string }) {
                   <ResizableHandle className="bg-border/70 data-[separator=hover]:bg-ring/50 data-[separator=focus]:bg-ring/50 data-[separator=active]:bg-ring/80 duration-250" />
                 )}
                 <ResizablePanel id="detail" defaultSize={500} minSize={300}>
-                  {detailFile ? (
-                    <FileDetail
-                      compact={compact}
-                      source={fileSource}
-                      file={detailFile}
-                      onClose={closeDetailFile}
-                    />
-                  ) : detailDiary ? (
-                    <DiaryDetail
-                      key={detailDiary.diary.file}
-                      assistantId={assistantId}
-                      diary={detailDiary.diary}
-                      timeZone={detailDiary.timeZone}
-                      compact={compact}
-                      onClose={() => setDetailDiary(null)}
-                    />
-                  ) : detailMemory ? (
-                    <MemoryDetail
-                      assistantId={assistantId}
-                      compact={compact}
-                      onClose={() => setDetailMemory(false)}
-                    />
-                  ) : detailWorker ? (
-                    <WorkerDetail
-                      key={detailWorker.id}
-                      assistantId={assistantId}
-                      worker={detailWorker}
-                      compact={compact}
-                      onClose={() => setDetailWorker(null)}
-                    />
-                  ) : null}
+                  <DetailFrame compact={compact} onClose={closeDetail} history={detailHistory}>
+                    {detailEntry?.kind === "file" ? (
+                      <FileDetail source={fileSource} file={detailEntry.file} />
+                    ) : detailEntry?.kind === "diary" ? (
+                      <DiaryDetail
+                        key={detailEntry.diary.file}
+                        assistantId={assistantId}
+                        diary={detailEntry.diary}
+                        timeZone={detailEntry.timeZone}
+                      />
+                    ) : detailEntry?.kind === "memory" ? (
+                      <MemoryDetail assistantId={assistantId} />
+                    ) : detailEntry?.kind === "worker" ? (
+                      <WorkerDetail
+                        key={detailEntry.worker.id}
+                        assistantId={assistantId}
+                        worker={detailEntry.worker}
+                      />
+                    ) : null}
+                  </DetailFrame>
                 </ResizablePanel>
               </>
             )}

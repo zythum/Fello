@@ -1183,7 +1183,10 @@
   },
   "detail": {
     "noConversation": "No conversation data",
-    "noContent": "No content"
+    "noContent": "No content",
+    "back": "Back",
+    "forward": "Forward",
+    "close": "Close"
   },
   "fileDetail": {
     "fileNotFound": "File not found",

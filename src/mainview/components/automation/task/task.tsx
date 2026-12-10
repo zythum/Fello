@@ -5,7 +5,9 @@ import { FileText, FileX, LoaderCircle } from "lucide-react";
 import { request, subscribe, type BackendEvents } from "../../../backend";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { FileDetail } from "../../files/detail/file-detail";
+import { DetailFrame } from "../../common/detail-frame";
 import { FilePanel } from "../../files/panel/file-panel";
+import { useDetailHistory } from "../../../lib/detail-history";
 
 const CONVERSATION_FILE = ".fello-conversation.json";
 const README_FILE = "readme.md";
@@ -24,6 +26,9 @@ function pickDefaultFile(files: string[]): string | null {
     null
   );
 }
+
+/** Two previews of the same file in a row are one history entry. */
+const isSameFile = (a: string, b: string) => a === b;
 
 /** Empty state shown in the detail column before a file is selected. */
 function EmptyPreview({ hasFiles }: { hasFiles: boolean }) {
@@ -63,7 +68,10 @@ export function Task() {
   const { scheduleId, taskId } = useParams<{ scheduleId: string; taskId: string }>();
   const [project, setProject] = useState<TaskProject | null>(null);
   const [hasFiles, setHasFiles] = useState(false);
-  const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  // Back/forward history of previewed files. Reset on every load (task switch or refresh).
+  const fileHistory = useDetailHistory<string>(isSameFile);
+  const { push: pushFile, close: resetFileHistory } = fileHistory;
+  const selectedFile = fileHistory.current;
   const [loading, setLoading] = useState(true);
   const [refreshToken, setRefreshToken] = useState(0);
   const projectId = project?.projectId ?? null;
@@ -87,17 +95,20 @@ export function Task() {
       // default selection and the "no files" decision (it still shows in the tree).
       const generated = entries.filter((entry) => entry.name !== "task.json");
       setHasFiles(generated.length > 0);
-      setSelectedFile(
-        pickDefaultFile(generated.filter((entry) => !entry.isFolder).map((entry) => entry.id)),
+      resetFileHistory();
+      const defaultFile = pickDefaultFile(
+        generated.filter((entry) => !entry.isFolder).map((entry) => entry.id),
       );
+      // The default file is the starting point of the history, not a navigation step.
+      if (defaultFile) pushFile(defaultFile);
     } catch {
       setProject(null);
       setHasFiles(false);
-      setSelectedFile(null);
+      resetFileHistory();
     } finally {
       setLoading(false);
     }
-  }, [scheduleId, taskId]);
+  }, [scheduleId, taskId, resetFileHistory, pushFile]);
 
   useEffect(() => {
     // eslint-disable-next-line react/set-state-in-effect
@@ -139,14 +150,15 @@ export function Task() {
     <ResizablePanelGroup className="h-full">
       <ResizablePanel id="fileDetail" defaultSize={500} minSize={250}>
         {selectedFile ? (
-          <FileDetail
-            compact={false}
-            source={fileSource}
-            file={selectedFile}
-            showAddToChat={false}
-            // 自动化里这是二级标题：与右侧 FilePanel 的 header 齐平，且不参与窗口拖拽
-            headerLevel="secondary"
-          />
+          <DetailFrame compact={false} history={fileHistory}>
+            <FileDetail
+              source={fileSource}
+              file={selectedFile}
+              showAddToChat={false}
+              // 自动化里这是二级标题：与右侧 FilePanel 的 header 齐平，且不参与窗口拖拽
+              headerLevel="secondary"
+            />
+          </DetailFrame>
         ) : (
           <EmptyPreview hasFiles={hasFiles} />
         )}
@@ -163,7 +175,7 @@ export function Task() {
           projectId={project.projectId}
           cwd={project.cwd}
           previewFileId={selectedFile}
-          onPreviewFile={setSelectedFile}
+          onPreviewFile={pushFile}
           refreshToken={refreshToken}
           persistOpenFolders={false}
           showAddToChat={false}
