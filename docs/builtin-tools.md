@@ -104,10 +104,12 @@ Fello 为 API Agent 内置了一套文件系统和执行工具，定义在 `src/
 | `env` | `Record<string, string>` | 否 | 环境变量 |
 | `outputByteLimit` | `number` | 否 | 输出保留字节限制 |
 | `timeoutSeconds` | `number` | 否 | 超时时间（不指定则无超时，等待命令结束） |
+| `purpose` | `string` | 否 | 一句话说明这条命令的用途，用作工具调用的标题（`Shell: <purpose>`）；不传则标题为命令行。不影响命令执行 |
 
 ### 行为说明
 
 - 存在命令执行权限检查（`permissionMode`）
+- `purpose` 由模型填写，只用于聊天里的标题，取首行并截断到 80 字符；权限请求的标题仍显示真实命令行
 - 超时可选：仅在指定 `timeoutSeconds` 时才启用超时自动终止，未指定则等待进程退出
 - 输出截断（`truncated` 字段标识）
 - 优先使用可用的 Search MCP 工具（`grep`、`glob`、`file_outline`）替代 Shell 进行文件检索和结构分析

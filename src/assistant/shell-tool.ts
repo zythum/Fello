@@ -2,6 +2,7 @@ import { spawn } from "child_process";
 import { tool } from "ai";
 import { z } from "zod";
 import { resolveUserPath, toPosixPath } from "../shared/node/path-utils";
+import { formatShellTitle, shellPurposeSchema } from "../shared/node/shell-title";
 import { runWithToolUpdates, type ToolUpdateSender } from "./tool-updates";
 
 /**
@@ -224,18 +225,18 @@ Output returned to you is capped at 30720 bytes: beyond that only the tail is ke
           .positive()
           .optional()
           .describe("Timeout before killing the command. Omit it to wait until the command exits."),
+        purpose: shellPurposeSchema,
       }),
       execute: async (
-        { command, args, cwd, env, outputByteLimit, timeoutSeconds },
+        { command, args, cwd, env, outputByteLimit, timeoutSeconds, purpose },
         { toolCallId, abortSignal },
       ) => {
         const target = resolveUserPath(cwd ?? ".", workspace);
-        const commandLine = [command, ...(args ?? [])].join(" ");
         return runWithToolUpdates(
           sendUpdate,
           {
             toolCallId,
-            title: `Shell ${commandLine}`,
+            title: formatShellTitle({ command, args, purpose }),
             kind: "execute",
             rawInput: {
               command,
@@ -244,6 +245,7 @@ Output returned to you is capped at 30720 bytes: beyond that only the tail is ke
               env,
               outputByteLimit,
               timeoutSeconds,
+              purpose,
             },
           },
           async () => {

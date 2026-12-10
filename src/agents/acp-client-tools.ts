@@ -5,6 +5,11 @@ import type { ToolCall, ToolCallUpdate } from "@agentclientprotocol/sdk";
 import { AgentClientProxy, TerminalHandle } from "./agent-client-proxy";
 import { ensureToolPermission, type ToolPermissionMemory } from "./permission";
 import { toEnvVariables } from "./utils";
+import {
+  formatShellCommandTitle,
+  formatShellTitle,
+  shellPurposeSchema,
+} from "../shared/node/shell-title";
 import { PLAN_TOOL_DESCRIPTION, planToolInputSchema, toPlanUpdate } from "../shared/node/plan-tool";
 
 export type ACPAgentTerminalMap = Map<string, TerminalHandle>;
@@ -429,9 +434,10 @@ Output returned to you is capped at 30720 bytes: beyond that only the tail is ke
           .positive()
           .optional()
           .describe("Timeout before killing command."),
+        purpose: shellPurposeSchema,
       }),
       execute: async (
-        { command, args, cwd, env, outputByteLimit, timeoutSeconds },
+        { command, args, cwd, env, outputByteLimit, timeoutSeconds, purpose },
         { toolCallId },
       ) => {
         const connection = params.getConnection();
@@ -439,14 +445,10 @@ Output returned to you is capped at 30720 bytes: beyond that only the tail is ke
           throw new Error("ACP connection is not available.");
         }
 
-        const rawInput = { command, args, cwd, env, outputByteLimit, timeoutSeconds };
-        let title = `Shell ${command}`;
-        if (args && args.length) {
-          title += " " + args.join(" ");
-        }
+        const rawInput = { command, args, cwd, env, outputByteLimit, timeoutSeconds, purpose };
         const toolCall: ToolCall = {
           toolCallId,
-          title,
+          title: formatShellTitle({ command, args, purpose }),
           kind: "execute",
           status: "in_progress",
           rawInput,
@@ -460,10 +462,11 @@ Output returned to you is capped at 30720 bytes: beyond that only the tail is ke
         });
 
         try {
+          // The purpose is written by the model, so the approval request names the real command.
           await ensureToolPermission(
             connection,
             params.sessionId,
-            toolCall,
+            { ...toolCall, title: formatShellCommandTitle(command, args) },
             params.permissionMemory,
           );
 
