@@ -1,3 +1,4 @@
+import { statSync } from "fs";
 import { z } from "zod";
 import { isPowerShellToolAvailable } from "./powershell-script";
 
@@ -31,4 +32,16 @@ export const SHELL_TIMEOUT_MAX_SECONDS = 24 * 60 * 60;
  */
 export function shellTimeoutMs(seconds: number): number {
   return Math.min(SHELL_TIMEOUT_MAX_SECONDS * 1000, Math.max(1000, Math.floor(seconds * 1000)));
+}
+
+/**
+ * Why `cwd` cannot be used, or null when it can. Without this check Node reports a missing
+ * directory as `spawn /bin/sh ENOENT`, which reads as if the shell were missing.
+ */
+export function cwdProblem(cwd: string): string | null {
+  try {
+    return statSync(cwd).isDirectory() ? null : `cwd is not a directory: ${cwd}`;
+  } catch {
+    return `cwd does not exist: ${cwd}`;
+  }
 }

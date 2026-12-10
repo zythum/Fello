@@ -1,4 +1,4 @@
-import { resolve } from "path";
+import { isAbsolute, resolve } from "path";
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 import type { ToolCall, ToolCallUpdate } from "@agentclientprotocol/sdk";
@@ -14,6 +14,7 @@ import {
 } from "../shared/node/powershell-script";
 import {
   SHELL_TIMEOUT_MAX_SECONDS,
+  cwdProblem,
   shellCommandSchema,
   shellLaunchDescription,
   shellTimeoutMs,
@@ -170,6 +171,13 @@ export function createACPClientTools(params: CreateACPClientToolsParams): ACPSes
     try {
       // Built here so a script that is rejected shows up as a failed tool call.
       const resolvedArgs = typeof args === "function" ? args() : args;
+      // Checked before asking the user to approve a command that could not run. A relative path
+      // would be resolved against the app's directory, not the session's.
+      if (cwd !== undefined) {
+        if (!isAbsolute(cwd)) throw new Error(`cwd must be an absolute path: ${cwd}`);
+        const problem = cwdProblem(cwd);
+        if (problem) throw new Error(problem);
+      }
       await ensureToolPermission(
         connection,
         params.sessionId,

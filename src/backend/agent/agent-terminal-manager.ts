@@ -89,15 +89,21 @@ export class AgentTerminalManager {
     proc.stdout?.on("data", handleData);
     proc.stderr?.on("data", handleData);
 
-    proc.on("exit", (code, signal) => {
+    const finishTerminal = (code: number | null, signal: string | null) => {
+      if (terminal.isFinished) return;
       terminal.isFinished = true;
       terminal.exitCode = code;
       terminal.signal = signal;
       terminal.onExit(code, signal);
-    });
+    };
+
+    proc.on("exit", (code, signal) => finishTerminal(code, signal));
 
     proc.on("error", (err) => {
       handleData(Buffer.from(`\n[Error: ${err.message}]\n`));
+      // A process that could not start, such as a missing cwd, never emits `exit`. Without this,
+      // `waitForExit` would wait for ever. Other errors (a failed kill) leave a live process.
+      if (proc.pid === undefined) finishTerminal(null, null);
     });
 
     this.terminals.set(terminalId, terminal);

@@ -1,11 +1,11 @@
 import { spawn } from "child_process";
-import { statSync } from "fs";
 import { tool } from "ai";
 import { z } from "zod";
 import { resolveUserPath, toPosixPath } from "../shared/node/path-utils";
 import { reapProcessGroup, terminateProcess } from "../shared/node/process-tree";
 import {
   SHELL_TIMEOUT_MAX_SECONDS,
+  cwdProblem,
   shellCommandSchema,
   shellLaunchDescription,
   shellTimeoutMs,
@@ -139,18 +139,6 @@ class TailBuffer {
     const bytes = Buffer.concat(this.chunks);
     if (this.encoding === "utf-8") return bytes.toString("utf8");
     return new TextDecoder(this.encoding, { fatal: false }).decode(bytes);
-  }
-}
-
-/**
- * Why `cwd` cannot be used, or null when it can. Without this check Node reports a missing
- * directory as `spawn /bin/sh ENOENT`, which reads as if the shell were missing.
- */
-function cwdProblem(cwd: string): string | null {
-  try {
-    return statSync(cwd).isDirectory() ? null : `cwd is not a directory: ${cwd}`;
-  } catch {
-    return `cwd does not exist: ${cwd}`;
   }
 }
 
