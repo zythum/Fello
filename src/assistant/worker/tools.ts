@@ -1,6 +1,8 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
+import { truncateToByteBudget } from "../output-limits";
 import { runWithToolUpdates, type ToolUpdateSender } from "../tool-updates";
+import { formatWorkerRead } from "./format-read";
 import type { WorkerService } from "./types";
 
 /**
@@ -179,32 +181,13 @@ export function createWorkerTools({
 
     worker_read: tool({
       description:
-        "Read one turn of a worker's conversation in the same shape as the JSON export: agent messages and thoughts, tool calls, plans, compactions and nested subagents. Defaults to the latest turn, including one still running. summary (default) truncates long text and strips raw tool payloads; full keeps raw payloads and uses much larger text limits. Use afterEntry to continue a large turn. Turn ids come from worker_run, worker_send, worker_status or the [Worker ...] event. Read the turn before summarising it to the user.",
+        "Read what a worker's agent said in one turn, as Markdown: a YAML header (worker, turn, status, stop_reason, error, started_at, duration, prompt) followed by the agent's messages. Tool calls and reasoning are not included. Defaults to the latest turn, including one still running. Turn ids come from worker_run, worker_send, worker_status or the [Worker ...] event.",
       inputSchema: z.object({
         workerId: z.string().min(1).describe("Worker id."),
         turnId: z
           .string()
           .optional()
           .describe("Turn to read. Omit for the latest turn, including one still running."),
-        afterEntry: z
-          .number()
-          .int()
-          .min(0)
-          .optional()
-          .describe(
-            "Only return entries with an index greater than this value. Use the last returned index to continue a large turn.",
-          ),
-        limit: z.number().int().min(1).max(100).optional().describe("Max entries. Default 20."),
-        mode: z
-          .enum(["summary", "full"])
-          .optional()
-          .describe(
-            "summary truncates long text (default); full returns up to 8k chars per entry.",
-          ),
-        includeThoughts: z
-          .boolean()
-          .optional()
-          .describe("Include the worker agent's reasoning. Default false."),
       }),
       execute: async (input, { toolCallId }) =>
         runWithToolUpdates(
@@ -215,7 +198,7 @@ export function createWorkerTools({
             kind: "read",
             rawInput: input,
           },
-          () => worker.read(input),
+          async () => truncateToByteBudget(formatWorkerRead(await worker.read(input))),
         ),
     }),
 

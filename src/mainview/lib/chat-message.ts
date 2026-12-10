@@ -146,3 +146,20 @@ export function isValidMessageToDisplay(message: ChatMessage): boolean {
   }
   return true;
 }
+
+/**
+ * The agent's replies in `messages`, one string per agent_message: its text blocks, trimmed and
+ * joined by a newline. Reasoning, tool calls and everything else are left out.
+ */
+export function agentReplyTexts(messages: readonly ChatMessage[]): string[] {
+  const replies: string[] = [];
+  for (const message of messages) {
+    if (message.role !== "agent_message") continue;
+    const text = message.contents
+      .flatMap((block) => (block.type === "text" ? [block.text.trim()] : []))
+      .filter(Boolean)
+      .join("\n");
+    if (text) replies.push(text);
+  }
+  return replies;
+}

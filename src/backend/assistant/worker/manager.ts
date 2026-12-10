@@ -23,11 +23,7 @@ import { generateSocketPath, startSocketServer, type SocketServer } from "../../
 import { buildMcpServersConfig } from "../../session/mcp-config";
 import type { FeatureModules } from "../../feature-modules";
 import type { FilesystemModule } from "../../../shared/filesystem";
-import {
-  buildConversationTurns,
-  truncateConversationTurn,
-  type ConversationTurn,
-} from "../../../shared/conversation";
+import { buildConversationTurns, type ConversationTurn } from "../../../shared/conversation";
 import type {
   WorkerConnectionStatus,
   WorkerCreateInput,
@@ -68,13 +64,6 @@ const WORKER_REPORT_FOOTER = [
   "```",
   "[/META]",
 ].join("\n");
-
-const SUMMARY_ASSISTANT_CHARS = 600;
-const FULL_ASSISTANT_CHARS = 8_000;
-const SUMMARY_PROMPT_CHARS = 200;
-const FULL_PROMPT_CHARS = 2_000;
-const SUMMARY_TOOL_CHARS = 200;
-const FULL_TOOL_CHARS = 4_000;
 
 type PermissionOption = { optionId: string; kind: string; name: string };
 
@@ -128,6 +117,31 @@ export type WorkerManagerOptions = {
 
 function truncate(text: string, limit: number): string {
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
+}
+
+/** Characters of agent text a finished/failed event carries when the turn has no report. */
+const WORKER_EVENT_TEXT_CHARS = 3_000;
+
+/**
+ * Builds the output shown in a [Worker ...] finished/failed event. The footer asks the worker
+ * to end its reply with a fenced report containing `Status: done|blocked`; when the turn ends
+ * with one, the event carries only that block. Without it the event carries the end of the
+ * agent text, where the conclusion is, and says how much was left out. worker_read returns the
+ * whole text of the turn.
+ */
+function formatWorkerEventOutput(text: string): string {
+  const trimmed = text.trim();
+  const last = [...trimmed.matchAll(/```[^\n]*\n[\s\S]*?```/g)].at(-1);
+  if (
+    last?.index !== undefined &&
+    last.index + last[0].length === trimmed.length &&
+    /^Status:[ \t]*(?:done|blocked)\b/im.test(last[0])
+  ) {
+    return last[0];
+  }
+  if (trimmed.length <= WORKER_EVENT_TEXT_CHARS) return trimmed;
+  const omitted = trimmed.length - WORKER_EVENT_TEXT_CHARS;
+  return `[Earlier output omitted: ${omitted} of ${trimmed.length} characters. worker_read returns the full text.]\n${trimmed.slice(-WORKER_EVENT_TEXT_CHARS)}`;
 }
 
 function enrich(notification: SessionNotification): SessionNotificationFelloExt {
@@ -444,17 +458,12 @@ export class WorkerManager implements WorkerService {
     const record = this.store.get(input.workerId);
     if (!record) throw new Error(`Worker ${input.workerId} does not exist.`);
 
-    const summary = (input.mode ?? "summary") === "summary";
-    const limit = Math.min(Math.max(input.limit ?? 20, 1), 100);
     const segments = await this.store.listSegments(record.id);
     const turnMetas = new Map(
       (await this.store.readTurns(record.id)).map((turn) => [turn.turnId, turn]),
     );
 
-    let segmentIndex = -1;
-    let turns: ConversationTurn[] = [];
-    let turnIndex = -1;
-
+    let found: ConversationTurn | null = null;
     // Turns remember their segment, so reading a specific turn does not have to
     // scan every newer segment first.
     const hintedSegment = input.turnId ? turnMetas.get(input.turnId)?.segmentId : undefined;
@@ -466,76 +475,29 @@ export class WorkerManager implements WorkerService {
         segments[index],
       );
       if (input.turnId) {
-        const found = candidate.findIndex((turn) => turn.id === input.turnId);
-        if (found >= 0) {
-          segmentIndex = index;
-          turns = candidate;
-          turnIndex = found;
-          break;
-        }
-      } else if (candidate.length > 0) {
-        segmentIndex = index;
-        turns = candidate;
-        turnIndex = candidate.length - 1;
-        break;
+        found = candidate.find((turn) => turn.id === input.turnId) ?? null;
+      } else {
+        found = candidate.at(-1) ?? null;
       }
+      if (found) break;
     }
+    if (!found) return { workerId: record.id, turn: null };
 
-    if (turnIndex < 0) {
-      return {
-        workerId: record.id,
-        turn: null,
-        entryCount: 0,
-        nextAfterEntry: null,
-        hasMoreInTurn: false,
-        previousTurnId: null,
-      };
-    }
-
-    const turn = turns[turnIndex];
-    const turnMeta = turnMetas.get(turn.id);
-    const allEntries = turn.entries.filter(
-      (entry) => input.includeThoughts || entry.kind !== "agent_thought",
-    );
-    const after = input.afterEntry ?? -1;
-    const candidates = allEntries.filter((entry) => entry.index > after);
-    const selected = candidates.slice(0, limit);
-
-    const previousTurnId =
-      turnIndex > 0
-        ? turns[turnIndex - 1].id
-        : await this.previousTurnAcrossSegments(
-            record.id,
-            record.resumeId ?? undefined,
-            segments,
-            segmentIndex,
-          );
-
-    // Reuse the same turn/entry shape as the JSON export. Reads only page and trim it.
-    const pagedTurn = truncateConversationTurn(
-      {
-        ...turn,
-        startedAt: turnMeta?.startedAt ?? turn.startedAt,
-        endedAt: turnMeta?.endedAt ?? turn.endedAt,
-        stopReason: turnMeta?.stopReason ?? null,
-        error: turnMeta?.error ?? null,
-        entries: selected,
-      },
-      {
-        prompt: summary ? SUMMARY_PROMPT_CHARS : FULL_PROMPT_CHARS,
-        text: summary ? SUMMARY_ASSISTANT_CHARS : FULL_ASSISTANT_CHARS,
-        toolText: summary ? SUMMARY_TOOL_CHARS : FULL_TOOL_CHARS,
-        keepToolRaw: !summary,
-      },
-    );
-
+    const meta = turnMetas.get(found.id);
     return {
       workerId: record.id,
-      turn: pagedTurn,
-      entryCount: allEntries.length,
-      nextAfterEntry: selected.at(-1)?.index ?? input.afterEntry ?? null,
-      hasMoreInTurn: candidates.length > selected.length,
-      previousTurnId,
+      turn: {
+        id: found.id,
+        startedAt: meta?.startedAt ?? found.startedAt,
+        endedAt: meta?.endedAt ?? null,
+        prompt: found.prompt,
+        stopReason: meta?.stopReason ?? null,
+        error: meta?.error ?? null,
+        // Top-level agent messages only: reasoning, tool calls and subagents are not read.
+        replies: found.entries.flatMap((entry) =>
+          entry.kind === "agent_message" ? [entry.text] : [],
+        ),
+      },
     };
   }
 
@@ -945,7 +907,7 @@ export class WorkerManager implements WorkerService {
     if (error) lines.push(`Error: ${error}`);
     else if (stopReason) lines.push(`Stop reason: ${stopReason}`);
     const tail = text.trim();
-    lines.push(tail ? truncate(tail, 1_500) : "(no assistant output)");
+    lines.push(tail ? formatWorkerEventOutput(tail) : "(no assistant output)");
     this.options.notify(lines.join("\n"));
   }
 
@@ -1040,19 +1002,6 @@ export class WorkerManager implements WorkerService {
     const turns = buildConversationTurns(notifications, { sessionId: mainSessionId });
     this.segmentCache.set(key, { size: info.size, mtimeMs: info.mtimeMs, turns });
     return turns;
-  }
-
-  private async previousTurnAcrossSegments(
-    workerId: string,
-    mainSessionId: string | undefined,
-    segments: number[],
-    segmentIndex: number,
-  ): Promise<string | null> {
-    for (let index = segmentIndex - 1; index >= 0; index -= 1) {
-      const turns = await this.turnsForSegment(workerId, mainSessionId, segments[index]);
-      if (turns.length > 0) return turns.at(-1)!.id;
-    }
-    return null;
   }
 }
 

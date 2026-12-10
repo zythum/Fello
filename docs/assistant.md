@@ -247,14 +247,14 @@ Worker 是助理驱动的普通 ACP 会话，不是 Fello 的 session 记录，�
 | `worker_send` | 发送一轮并立即返回；worker 未连接时先重连同一 ACP 会话 |
 | `worker_status` | 生命周期、连接状态、最近 10 轮、pending 权限 |
 | `worker_list` | 列出该助理的 worker |
-| `worker_read` | 读取一轮对话（默认最新一轮），支持 `afterEntry` 分页、`summary` / `full`、是否包含思考 |
+| `worker_read` | 按 `turnId` 读取一轮（默认最新一轮），返回 Markdown：YAML 头（worker、turn、status、stop_reason、error、started_at、duration、prompt）加该轮全部 agent 消息；不含工具调用和思考 |
 | `worker_cancel` | 取消当前轮，保留进程 |
 | `worker_close` | 杀掉 Agent 进程但保留记录与转写；下次 `worker_send` 重连 |
 | `worker_terminate` | 删除记录与转写；**不删除 workspace** |
 | `worker_permission` | 回答 worker 的权限请求（`allow_once` / `allow_always` / `deny`） |
 
 - 每轮 prompt 末尾都会追加 `[META]…[/META]` 报告契约（Status / Done / Files / Blockers）：worker 是别人的 Agent，无法修改其系统提示词，所以契约只能随 prompt 传递；该块属于脚手架文本，展示时被整块隐藏（复制仍保留）。
-- 一轮结束或失败后，通过 wake 注入 `[Worker ... event="finished|failed"]`，带末尾 1500 字符输出；权限请求注入 `[Worker ... event="permission"]`。worker / reminder wake 投递失败都会进入 60 秒退避重试；`failedAttempts > 0` 的退避 wake 不算活跃，不会阻塞待发送队列。提醒 wake 仍有 1 小时过期上限。
+- 一轮结束或失败后，通过 wake 注入 `[Worker ... event="finished|failed"]`，末尾带 `Status: done|blocked` 的代码块时只带该代码块；没有时带 agent 文本的末尾 3000 字符，被截断时开头有 `[Earlier output omitted: ...]` 说明，完整文本用 `worker_read` 读取；权限请求注入 `[Worker ... event="permission"]`。worker / reminder wake 投递失败都会进入 60 秒退避重试；`failedAttempts > 0` 的退避 wake 不算活跃，不会阻塞待发送队列。提醒 wake 仍有 1 小时过期上限。
 - 权限请求 10 分钟未回答自动拒绝（`cancelled`）；`permissionMode: "allow-all"` 时直接选择 allow。
 - 应用正常退出会把运行中的 worker 取消并标记 `idle`；崩溃后下次启动由 `init()` 标记为 `interrupted`，助理可通过 `worker_status` / `worker_list` 看到状态并自行决定是否继续。
 - 状态：`running` / `awaiting_permission` / `idle` / `failed` / `closed` / `interrupted`；连接状态：`connected` / `connecting` / `disconnected`。

@@ -1,4 +1,3 @@
-import type { ConversationTurn } from "../../shared/conversation";
 import type { Feature } from "../../shared/schema";
 
 /** Lifecycle of one worker record. `closed` keeps the record (and its files) for later reads. */
@@ -105,22 +104,22 @@ export type WorkerReadInput = {
   workerId: string;
   /** Turn id returned by worker_send or found in worker_status.turns. Defaults to the latest turn. */
   turnId?: string;
-  /** Return entries with an index greater than this value. */
-  afterEntry?: number;
-  limit?: number;
-  mode?: "summary" | "full";
-  includeThoughts?: boolean;
 };
 
 export type WorkerReadResult = {
   workerId: string;
-  /** Same shape as one turn in an exported conversation; entries are paged/truncated. */
-  turn: ConversationTurn | null;
-  /** Entries in the turn after the includeThoughts filter. */
-  entryCount: number;
-  nextAfterEntry: number | null;
-  hasMoreInTurn: boolean;
-  previousTurnId: string | null;
+  /** Null when the worker has no such turn yet. */
+  turn: {
+    id: string;
+    startedAt: number;
+    /** Null while the turn is still running. */
+    endedAt: number | null;
+    prompt: string;
+    stopReason: string | null;
+    error: string | null;
+    /** The agent's messages in order; reasoning, tool calls and subagents are not included. */
+    replies: string[];
+  } | null;
 };
 
 /**
