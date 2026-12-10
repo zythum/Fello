@@ -100,7 +100,8 @@
 | `reminder_create` / `reminder_list` / `reminder_occurrences` / `reminder_update` / `reminder_delete` | 用户提醒 |
 | `fs_list` / `fs_stat` / `fs_read` / `fs_write` / `fs_edit` / `fs_move` / `fs_delete` | 文件列出、查看状态、读写、编辑、移动、删除 |
 | `grep` / `glob` / `file_outline` | 搜索与文件结构预览。参数、描述和返回文本与会话的 search MCP 完全一致（共用 `mcp-search-schema.ts`，其中也放结果文本的格式化函数），实现是 `SearchModule` 的进程内方法 |
-| `Shell` | 在 workspace 或指定目录执行终端命令（`command` + `args`，不经 shell；`cwd`、`env`、`outputByteLimit`（上限 4 MB）、`timeoutSeconds`）。输出去除颜色码、保留尾部，返回模型的部分不超过 30 KB；删除文件和 workspace 外写入仍应使用 `fs_delete` / `fs_write` |
+| `Shell` | 在 workspace 或指定目录执行终端命令。`command` 是整条命令行，经系统 shell 启动（macOS / Linux 为 `sh`，Windows 为 `cmd.exe`），引号由模型自行处理。参数：`command`、`cwd`、`env`、`outputByteLimit`（上限 4 MB）、`timeoutSeconds`、`purpose`。命令退出后不再等待它遗留的后台任务，并会结束这些任务（先 SIGTERM，1 秒后仍未退出则 SIGKILL）；`timeoutSeconds` 为 1 到 86400 秒，`command` 不能为空，`cwd` 不存在时直接报出路径。输出去除颜色码、保留尾部，返回模型的部分不超过 30 KB；删除文件和 workspace 外写入仍应使用 `fs_delete` / `fs_write` |
+| `PowerShell` | 仅 Windows 提供。执行一段 PowerShell 脚本（Windows PowerShell 5.1；`script`、`cwd`、`timeoutSeconds`、`purpose`）。脚本经 `-EncodedCommand` 传入，固定带 `-NoProfile -NonInteractive -ExecutionPolicy Bypass`，脚本上限 2500 字符；不改 PowerShell 的输出编码，输出按系统代码页解码（与 `Shell` 一致）。用于需要 PowerShell 语法的脚本和管道。退出码取最后一条原生命令的退出码，最后一条语句失败时为 1。超时和取消在 Windows 上用 `taskkill /t /f` 结束整个进程树 |
 | `image_read` / `image_analysis` | 读图，详见「图片与 MCP 媒体」。`image_read` 把图片附到下一步给模型直接看，`image_analysis` 返回关于图片的文字回答 |
 | `ask_user` | 阻塞式提问，直接复用会话的 Ask User 通道（`sessionId = assistantId`） |
 | `share_to_user` | 进程内直接执行的分享工具（不经 socket server / MCP 子进程），只允许分享 workspace 内已存在的文件（`type="project"`），不支持 link / base64 |

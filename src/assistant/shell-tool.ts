@@ -1,27 +1,39 @@
 import { spawn } from "child_process";
+import { statSync } from "fs";
 import { tool } from "ai";
 import { z } from "zod";
 import { resolveUserPath, toPosixPath } from "../shared/node/path-utils";
+import { reapProcessGroup, terminateProcess } from "../shared/node/process-tree";
+import {
+  SHELL_TIMEOUT_MAX_SECONDS,
+  shellCommandSchema,
+  shellLaunchDescription,
+  shellTimeoutMs,
+} from "../shared/node/shell-launch";
 import { formatShellTitle, shellPurposeSchema } from "../shared/node/shell-title";
+import {
+  getTerminalOutputEncoding,
+  type TerminalOutputEncoding,
+} from "../shared/node/terminal-encoding";
 import { runWithToolUpdates, type ToolUpdateSender } from "./tool-updates";
 
 /**
  * Output retained for the run, and the most the model receives. Same default and same rule as
  * the ACP Shell tool: only the tail is kept, so the head is dropped when the limit is exceeded.
  */
-const SHELL_OUTPUT_BYTE_LIMIT = 30 * 1024;
+export const SHELL_OUTPUT_BYTE_LIMIT = 30 * 1024;
 /** Upper bound for a caller-chosen retention limit. Matches the largest file `fs_read` accepts. */
 const SHELL_OUTPUT_RETENTION_MAX_BYTES = 4 * 1024 * 1024;
 
 const SHELL_OUTPUT_TRUNCATED_NOTICE =
-  "[Shell output: earlier output exceeded the output limit and was dropped, only the tail is shown. Narrow the command (e.g. pipe through head/tail/grep) to see the part you need.]\n";
+  "[Shell output: earlier output exceeded the output limit and was dropped, only the tail is shown. Narrow the command (e.g. add flags like -n or --no-pager) to see the part you need.]\n";
 
 export type ShellToolDeps = {
   workspace: string;
   sendUpdate: ToolUpdateSender;
 };
 
-type ShellRunOptions = {
+export type ShellRunOptions = {
   command: string;
   args: string[];
   cwd: string;
@@ -29,9 +41,30 @@ type ShellRunOptions = {
   outputByteLimit: number;
   timeoutSeconds?: number;
   signal?: AbortSignal;
+  /** How the output bytes are decoded. Defaults to the console encoding of this system. */
+  outputEncoding?: TerminalOutputEncoding;
+  /**
+   * Starts the command through the system shell (`sh`, or `cmd.exe` on Windows), with `command`
+   * as the whole command line. Off by default: the PowerShell tool starts its executable
+   * directly, with `args`.
+   */
+  shell?: boolean;
 };
 
-type ShellRunResult = {
+/** Time a command gets to end on SIGTERM before it is killed with SIGKILL. */
+const KILL_GRACE_MS = 3000;
+
+/**
+ * Time to wait for the output pipes to close after the command has exited. They close at once
+ * unless the command left a background job that still holds them (`server &`). That job is
+ * stopped, and the call returns without waiting for it.
+ */
+const EXIT_GRACE_MS = 500;
+
+/** Time what a finished command left running gets to end on SIGTERM before SIGKILL. */
+const KILL_REAP_GRACE_MS = 1000;
+
+export type ShellRunResult = {
   output: string;
   headDropped: boolean;
   exitCode: number | null;
@@ -61,7 +94,10 @@ class TailBuffer {
   private size = 0;
   headDropped = false;
 
-  constructor(private readonly limit: number) {}
+  constructor(
+    private readonly limit: number,
+    private readonly encoding: TerminalOutputEncoding,
+  ) {}
 
   push(chunk: Buffer): void {
     this.chunks.push(chunk);
@@ -84,8 +120,9 @@ class TailBuffer {
         excess = 0;
       }
     }
-    // The retained text must not start in the middle of a character.
-    while (this.chunks.length > 0) {
+    // The retained text must not start in the middle of a character. Only UTF-8 can be aligned
+    // this way; a GBK text that starts on a trail byte may begin with one garbled character.
+    while (this.encoding === "utf-8" && this.chunks.length > 0) {
       const head = this.chunks[0];
       const start = startOfCharacter(head, 0);
       if (start < head.length) {
@@ -99,19 +136,52 @@ class TailBuffer {
   }
 
   text(): string {
-    return Buffer.concat(this.chunks).toString("utf8");
+    const bytes = Buffer.concat(this.chunks);
+    if (this.encoding === "utf-8") return bytes.toString("utf8");
+    return new TextDecoder(this.encoding, { fatal: false }).decode(bytes);
   }
 }
 
-function runCommand(options: ShellRunOptions): Promise<ShellRunResult> {
+/**
+ * Why `cwd` cannot be used, or null when it can. Without this check Node reports a missing
+ * directory as `spawn /bin/sh ENOENT`, which reads as if the shell were missing.
+ */
+function cwdProblem(cwd: string): string | null {
+  try {
+    return statSync(cwd).isDirectory() ? null : `cwd is not a directory: ${cwd}`;
+  } catch {
+    return `cwd does not exist: ${cwd}`;
+  }
+}
+
+export function runCommand(options: ShellRunOptions): Promise<ShellRunResult> {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(options.command, options.args, {
+    const problem = cwdProblem(options.cwd);
+    if (problem) {
+      reject(new Error(problem));
+      return;
+    }
+    // On POSIX a shell runs the command as its child, so the shell leads its own process group
+    // and the whole group is signaled to stop it. Passing one string, which is what Node builds
+    // from command and args anyway, avoids Node's warning about args together with a shell.
+    const group = options.shell === true && process.platform !== "win32";
+    const spawnOptions = {
       cwd: options.cwd,
       env: { ...process.env, ...options.env },
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["ignore", "pipe", "pipe"] as ["ignore", "pipe", "pipe"],
       windowsHide: true,
-    });
-    const tail = new TailBuffer(options.outputByteLimit);
+    };
+    const child = options.shell
+      ? spawn([options.command, ...options.args].join(" "), {
+          ...spawnOptions,
+          shell: true,
+          detached: group,
+        })
+      : spawn(options.command, options.args, spawnOptions);
+    const tail = new TailBuffer(
+      options.outputByteLimit,
+      options.outputEncoding ?? getTerminalOutputEncoding(),
+    );
     let timedOut = false;
     let settled = false;
 
@@ -121,20 +191,27 @@ function runCommand(options: ShellRunOptions): Promise<ShellRunResult> {
 
     const timer =
       options.timeoutSeconds !== undefined
-        ? setTimeout(
-            () => {
-              timedOut = true;
-              child.kill("SIGTERM");
-            },
-            Math.max(1000, Math.floor(options.timeoutSeconds * 1000)),
-          )
+        ? setTimeout(() => {
+            timedOut = true;
+            stop();
+          }, shellTimeoutMs(options.timeoutSeconds))
         : null;
-    const onAbort = () => child.kill("SIGTERM");
+    // SIGTERM first. A command that ignores it, or a child that keeps the output pipes open, would
+    // leave the call waiting for ever, so SIGKILL follows after a short grace period.
+    let killTimer: NodeJS.Timeout | null = null;
+    const stop = () => {
+      terminateProcess(child, "SIGTERM", { group });
+      killTimer ??= setTimeout(() => terminateProcess(child, "SIGKILL", { group }), KILL_GRACE_MS);
+    };
+    const onAbort = () => stop();
     if (options.signal?.aborted) onAbort();
     options.signal?.addEventListener("abort", onAbort, { once: true });
 
+    let exitTimer: NodeJS.Timeout | null = null;
     const finish = () => {
       if (timer) clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
+      if (exitTimer) clearTimeout(exitTimer);
       options.signal?.removeEventListener("abort", onAbort);
     };
 
@@ -144,7 +221,7 @@ function runCommand(options: ShellRunOptions): Promise<ShellRunResult> {
       finish();
       reject(error);
     });
-    child.once("close", (exitCode, signal) => {
+    const settle = (exitCode: number | null, signal: NodeJS.Signals | null) => {
       if (settled) return;
       settled = true;
       finish();
@@ -155,6 +232,18 @@ function runCommand(options: ShellRunOptions): Promise<ShellRunResult> {
         signal,
         timedOut,
       });
+    };
+    child.once("close", settle);
+    // `close` waits for every holder of the output pipes, so a background job would keep the call
+    // open. After `exit`, what the command left running is stopped, and the call stops waiting
+    // once the pipes had a moment to drain.
+    child.once("exit", (exitCode, signal) => {
+      if (group && child.pid !== undefined) reapProcessGroup(child.pid, KILL_REAP_GRACE_MS);
+      exitTimer = setTimeout(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        settle(exitCode, signal);
+      }, EXIT_GRACE_MS);
     });
   });
 }
@@ -174,33 +263,48 @@ function stripAnsi(text: string): string {
  * output is stripped of color codes, then capped to the model budget, because the retention
  * limit may be set higher. The chat bubble shows this same string, so it gets the same clean text.
  */
-function formatShellResultForModel(result: ShellRunResult): string {
+export function formatShellResultForModel(
+  result: ShellRunResult,
+  truncatedNotice: string = SHELL_OUTPUT_TRUNCATED_NOTICE,
+): string {
   const notes: string[] = [];
   if (result.timedOut) notes.push("timed out and was killed");
   if (result.exitCode !== null && result.exitCode !== 0)
     notes.push(`exited with code ${result.exitCode}`);
   if (result.signal) notes.push(`killed by signal ${result.signal}`);
 
-  const full = Buffer.from(stripAnsi(result.output), "utf8");
+  // NUL bytes come from binary output and would end up in the chat and in the saved text.
+  const full = Buffer.from(stripAnsi(result.output).replaceAll("\0", ""), "utf8");
   const kept = tailBytes(full, SHELL_OUTPUT_BYTE_LIMIT);
   const truncated = result.headDropped || kept.length < full.length;
   const text = kept.toString("utf8");
-  const body = truncated ? SHELL_OUTPUT_TRUNCATED_NOTICE + text : text;
+  const body = truncated ? truncatedNotice + text : text;
   if (notes.length === 0) return body;
-  return `${body}\n[command ${notes.join("; ")}]`;
+  const status = `[command ${notes.join("; ")}]`;
+  return body === "" ? status : `${body}\n${status}`;
+}
+
+/**
+ * What the model reads about the Shell tool: how the command is started, when to use other tools,
+ * and the limits, so the model does not have to find them out by failing.
+ */
+export function shellToolDescription(platform: NodeJS.Platform = process.platform): string {
+  return `Run one command and return its output and exit status. ${shellLaunchDescription(platform)}
+Prefer the dedicated tools: fs_list / fs_read / fs_edit / fs_write to work with files, grep / glob / file_outline to search and inspect code. Use Shell for what they cannot do, such as git, build tools, package managers and test runners.
+Do not use it to delete files or write outside your workspace: use fs_delete and fs_write, because they follow the workspace and trash rules that Shell bypasses. Avoid other destructive commands.
+Every call is a new process, so cd and environment changes do not carry over: pass \`cwd\` (default: your workspace root) instead of cd. Shell profiles and aliases are not loaded. stdin is closed, so use non-interactive flags.
+You can send several independent Shell calls in the same step; run dependent commands one after another, or chain them in one command.
+Without \`timeoutSeconds\` the call waits until the command exits, so set it for anything that might hang. Do not start servers or watchers: when the command exits, anything it left running in the background is stopped.
+Stdout and stderr are merged in the order they arrive, which can differ from the order they were written. A non-zero exit, a timeout or a signal is added as a \`[command ...]\` line. Output returned to you is limited to 30720 bytes, plus a short notice or status line: beyond that only the tail is kept, so narrow large output with flags such as -n or --no-pager, or filter it before it reaches you.`;
 }
 
 /** Creates the assistant's Shell tool. Parameters match the ACP Shell tool in docs/builtin-tools.md. */
 export function createShellTool({ workspace, sendUpdate }: ShellToolDeps) {
   return {
     Shell: tool({
-      description: `Run a terminal command and return its output and exit status (similar to bash/sh execution, without a shell: \`command\` is the executable and \`args\` are its arguments).
-Prefer the dedicated tools first: fs_list / fs_read to read files, grep / glob / file_outline to search and inspect code. Use Shell only when they cannot complete the task.
-Avoid destructive commands and prefer deterministic, non-interactive commands.
-Output returned to you is capped at 30720 bytes: beyond that only the tail is kept and a notice is prepended. When output may be large, narrow it in the command itself (pipe through head/tail/grep, or add flags like --no-pager).`,
+      description: shellToolDescription(),
       inputSchema: z.strictObject({
-        command: z.string().describe("Executable command."),
-        args: z.array(z.string()).optional().describe("Command arguments."),
+        command: shellCommandSchema,
         cwd: z
           .string()
           .optional()
@@ -218,17 +322,20 @@ Output returned to you is capped at 30720 bytes: beyond that only the tail is ke
           .max(SHELL_OUTPUT_RETENTION_MAX_BYTES)
           .optional()
           .describe(
-            "Output retention limit in bytes, at most 4194304. Defaults to 30720, which is also the cap on the output returned to you.",
+            "Output retention limit in bytes, at most 4194304. Defaults to 30720, which is also the limit on the output returned to you.",
           ),
         timeoutSeconds: z
           .number()
-          .positive()
+          .min(1)
+          .max(SHELL_TIMEOUT_MAX_SECONDS)
           .optional()
-          .describe("Timeout before killing the command. Omit it to wait until the command exits."),
+          .describe(
+            "Timeout in seconds, 1 to 86400, before killing the command. Omit it to wait until the command exits.",
+          ),
         purpose: shellPurposeSchema,
       }),
       execute: async (
-        { command, args, cwd, env, outputByteLimit, timeoutSeconds, purpose },
+        { command, cwd, env, outputByteLimit, timeoutSeconds, purpose },
         { toolCallId, abortSignal },
       ) => {
         const target = resolveUserPath(cwd ?? ".", workspace);
@@ -236,11 +343,10 @@ Output returned to you is capped at 30720 bytes: beyond that only the tail is ke
           sendUpdate,
           {
             toolCallId,
-            title: formatShellTitle({ command, args, purpose }),
+            title: formatShellTitle({ command, purpose }),
             kind: "execute",
             rawInput: {
               command,
-              args,
               cwd: toPosixPath(target),
               env,
               outputByteLimit,
@@ -251,12 +357,13 @@ Output returned to you is capped at 30720 bytes: beyond that only the tail is ke
           async () => {
             const result = await runCommand({
               command,
-              args: args ?? [],
+              args: [],
               cwd: target,
               env: env ?? {},
               outputByteLimit: outputByteLimit ?? SHELL_OUTPUT_BYTE_LIMIT,
               timeoutSeconds,
               signal: abortSignal,
+              shell: true,
             });
             return formatShellResultForModel(result);
           },

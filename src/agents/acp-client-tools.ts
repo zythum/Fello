@@ -6,6 +6,21 @@ import { AgentClientProxy, TerminalHandle } from "./agent-client-proxy";
 import { ensureToolPermission, type ToolPermissionMemory } from "./permission";
 import { toEnvVariables } from "./utils";
 import {
+  POWERSHELL_OUTPUT_TRUNCATED_NOTICE,
+  POWERSHELL_SCRIPT_MAX_CHARS,
+  POWERSHELL_SYNTAX_NOTE,
+  buildPowerShellArgs,
+  isPowerShellToolAvailable,
+} from "../shared/node/powershell-script";
+import {
+  SHELL_TIMEOUT_MAX_SECONDS,
+  shellCommandSchema,
+  shellLaunchDescription,
+  shellTimeoutMs,
+} from "../shared/node/shell-launch";
+import {
+  formatPowerShellScriptTitle,
+  formatPowerShellTitle,
   formatShellCommandTitle,
   formatShellTitle,
   shellPurposeSchema,
@@ -33,7 +48,7 @@ export type CreateACPClientToolsParams = {
 const SHELL_OUTPUT_BYTE_LIMIT = 30 * 1024;
 
 const SHELL_OUTPUT_TRUNCATED_NOTICE =
-  "[Shell output: earlier output exceeded the output limit and was dropped, only the tail is shown. Narrow the command (e.g. pipe through head/tail/grep) to see the part you need.]\n";
+  "[Shell output: earlier output exceeded the output limit and was dropped, only the tail is shown. Narrow the command (e.g. add flags like -n or --no-pager, or filter its output) to see the part you need.]\n";
 
 /**
  * 按字节预算保留尾部（与终端缓冲区裁剪方式一致，仅作用于返回给模型的文本）。
@@ -77,12 +92,193 @@ function formatShellResultForModel(params: {
   const signal = params.exitStatus?.signal ?? null;
   if (signal) notes.push(`killed by signal ${signal}`);
 
-  if (notes.length === 0) return params.output;
-  return `${params.output}\n[command ${notes.join("; ")}]`;
+  // NUL bytes come from binary output and would end up in the chat and in the saved text.
+  const output = params.output.replaceAll("\0", "");
+  if (notes.length === 0) return output;
+  const status = `[command ${notes.join("; ")}]`;
+  return output === "" ? status : `${output}\n${status}`;
+}
+
+/** One command started in an ACP terminal, shared by the Shell and PowerShell tools. */
+type TerminalCommandRun = {
+  toolCallId: string;
+  /** Title of the tool call in the chat. */
+  title: string;
+  /** Title of the approval request. It names the real command, never model-written text. */
+  permissionTitle: string;
+  rawInput: unknown;
+  command: string;
+  /** A function builds the arguments inside the tool call, so an error shows up as a failure. */
+  args?: string[] | (() => string[]);
+  cwd?: string;
+  env?: Record<string, string>;
+  outputByteLimit?: number;
+  timeoutSeconds?: number;
+  /** Prepended to the output returned to the model when its head was dropped. */
+  truncatedNotice: string;
+};
+
+/**
+ * What the model reads about the Shell tool: how the command is started, when to use other tools,
+ * and the limits, so the model does not have to find them out by failing.
+ */
+export function shellToolDescription(platform: NodeJS.Platform = process.platform): string {
+  return `Run a terminal command and return its output and exit status. ${shellLaunchDescription(platform)}
+Prefer the dedicated tools: ReadFile / EditFile / WriteFile for files, and the Search MCP's grep / glob / file_outline to search and inspect code. Use Shell for what they cannot do, such as listing directories, git, build tools, package managers and test runners.
+Avoid destructive commands and prefer deterministic, non-interactive ones: stdin is closed, so a prompt gets no answer.
+Every call is a new process, so cd and environment changes do not carry over: pass \`cwd\` instead of cd. Shell profiles and aliases are not loaded.
+Each command may need the user's approval. If it is rejected, do not run it again unchanged: change the approach or ask the user.
+You can send several independent Shell calls in the same step; run dependent commands one after another, or chain them in one command.
+Without \`timeoutSeconds\` the call waits until the command exits, so set it for anything that might hang, and do not start servers or watchers.
+Stdout and stderr are merged in the order they arrive, which can differ from the order they were written. A non-zero exit, a timeout or a signal is added as a \`[command ...]\` line. Output returned to you is limited to 30720 bytes, plus a short notice or status line: beyond that only the tail is kept (the terminal buffer uses the same rule). The user still sees the full output in the terminal panel. Narrow large output with flags such as -n or --no-pager, or by filtering it.`;
 }
 
 export function createACPClientTools(params: CreateACPClientToolsParams): ACPSessionTools {
   const terminals: ACPAgentTerminalMap = new Map();
+  const runTerminalCommand = async ({
+    toolCallId,
+    title,
+    permissionTitle,
+    rawInput,
+    command,
+    args,
+    cwd,
+    env,
+    outputByteLimit,
+    timeoutSeconds,
+    truncatedNotice,
+  }: TerminalCommandRun): Promise<string> => {
+    const connection = params.getConnection();
+    if (!connection) {
+      throw new Error("ACP connection is not available.");
+    }
+    const toolCall: ToolCall = {
+      toolCallId,
+      title,
+      kind: "execute",
+      status: "in_progress",
+      rawInput,
+    };
+    await connection.sessionUpdate({
+      sessionId: params.sessionId,
+      update: {
+        sessionUpdate: "tool_call",
+        ...toolCall,
+      },
+    });
+
+    try {
+      // Built here so a script that is rejected shows up as a failed tool call.
+      const resolvedArgs = typeof args === "function" ? args() : args;
+      await ensureToolPermission(
+        connection,
+        params.sessionId,
+        { ...toolCall, title: permissionTitle },
+        params.permissionMemory,
+      );
+
+      const timeoutMs = timeoutSeconds ? shellTimeoutMs(timeoutSeconds) : null;
+      const terminal = await connection.createTerminal({
+        sessionId: params.sessionId,
+        command,
+        args: resolvedArgs,
+        cwd: cwd ?? null,
+        env: toEnvVariables(env),
+        // 未指定时用统一预算，避免 ACP 侧落回 agent-bridge 的 1MB 默认值
+        outputByteLimit: outputByteLimit ?? SHELL_OUTPUT_BYTE_LIMIT,
+      });
+      terminals.set(terminal.id, terminal);
+
+      const toolCallStartUpdate: ToolCallUpdate = {
+        toolCallId,
+        status: "in_progress",
+        content: [...(toolCall.content ?? []), { type: "terminal", terminalId: terminal.id }],
+      };
+      await connection.sessionUpdate({
+        sessionId: params.sessionId,
+        update: {
+          sessionUpdate: "tool_call_update",
+          ...toolCallStartUpdate,
+        },
+      });
+
+      let timedOut = false;
+      let output: {
+        output: string;
+        truncated: boolean;
+        exitStatus?: { exitCode?: number | null; signal?: string | null } | null;
+      } | null = null;
+      try {
+        const waitPromise = terminal.waitForExit();
+        if (timeoutMs) {
+          const timeoutPromise = new Promise<null>((resolve) => {
+            setTimeout(() => resolve(null), timeoutMs);
+          });
+          const waitResult = await Promise.race([waitPromise, timeoutPromise]);
+          if (waitResult === null) {
+            timedOut = true;
+            await terminal.kill();
+          }
+        } else {
+          await waitPromise;
+        }
+      } finally {
+        output = await terminal.currentOutput();
+        await terminal.release();
+        terminals.delete(terminal.id);
+      }
+
+      const finalOutput = output ?? { output: "", truncated: false, exitStatus: null };
+      const exitStatus = finalOutput.exitStatus ?? null;
+      // rawOutput 保持终端原始输出（协议/UI/调试用），截断与状态提示只作用于返回给模型的文本。
+      const sessionOutput = {
+        terminalId: terminal.id,
+        output: finalOutput.output,
+        truncated: finalOutput.truncated,
+        exitStatus,
+        timedOut,
+      };
+      await connection.sessionUpdate({
+        sessionId: params.sessionId,
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId,
+          status: "completed",
+          rawOutput: sessionOutput,
+          content: toolCallStartUpdate.content,
+        },
+      });
+      // ACP 侧已按 outputByteLimit 丢弃开头；调用方给了更大预算时，用同一条规则兜底。
+      const keptOutput = keepTailWithinByteLimit(finalOutput.output, SHELL_OUTPUT_BYTE_LIMIT);
+      const headDropped = finalOutput.truncated || keptOutput.trimmed;
+      return formatShellResultForModel({
+        output: headDropped ? truncatedNotice + keptOutput.text : keptOutput.text,
+        exitStatus,
+        timedOut,
+      });
+    } catch (error) {
+      const errorText = error instanceof Error ? error.message : String(error);
+      await connection.sessionUpdate({
+        sessionId: params.sessionId,
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId,
+          status: "failed",
+          rawOutput: { error: errorText },
+          content: [
+            {
+              type: "content",
+              content: {
+                type: "text",
+                text: errorText,
+              },
+            },
+          ],
+        },
+      });
+      throw error;
+    }
+  };
   const tools: ToolSet = {
     ReadFile: tool({
       description: `Read a text file from the local filesystem.
@@ -408,18 +604,13 @@ Use exact string matching for oldText and set replaceAll=true when needed.`,
       },
     }),
     Shell: tool({
-      description: `Run a terminal command and return output/exit status (similar to bash/sh execution).
-Prefer dedicated tools first:
-- LS: list files (equivalent: ls -la)
-- Grep: search content (equivalent: rg "pattern" src or grep -R "pattern" src)
-- Glob/find-style discovery: find files (equivalent: find . -name "*.ts")
-Use Shell as fallback when those tools cannot complete the task.
-Avoid destructive commands and prefer deterministic, non-interactive commands.
-Output returned to you is capped at 30720 bytes: beyond that only the tail is kept and a notice is prepended (the terminal buffer uses the same rule). The user still sees the full output in the terminal panel. When output may be large, narrow it in the command itself (pipe through head/tail/grep, or add flags like --no-pager).`,
-      inputSchema: z.object({
-        command: z.string().describe("Executable command."),
-        args: z.array(z.string()).optional().describe("Command arguments."),
-        cwd: z.string().optional().describe("Absolute working directory."),
+      description: shellToolDescription(),
+      inputSchema: z.strictObject({
+        command: shellCommandSchema,
+        cwd: z
+          .string()
+          .optional()
+          .describe("Absolute working directory. Defaults to the session's working directory."),
         env: z.record(z.string(), z.string()).optional().describe("Environment variables map."),
         outputByteLimit: z
           .number()
@@ -427,154 +618,70 @@ Output returned to you is capped at 30720 bytes: beyond that only the tail is ke
           .positive()
           .optional()
           .describe(
-            "Terminal buffer retention limit in bytes. Defaults to 30720, which is also the cap on the output returned to you.",
+            "Terminal buffer retention limit in bytes. Defaults to 30720, which is also the limit on the output returned to you.",
           ),
         timeoutSeconds: z
           .number()
-          .positive()
+          .min(1)
+          .max(SHELL_TIMEOUT_MAX_SECONDS)
           .optional()
-          .describe("Timeout before killing command."),
+          .describe(
+            "Timeout in seconds, 1 to 86400, before killing the command. Omit it to wait until the command exits.",
+          ),
         purpose: shellPurposeSchema,
       }),
-      execute: async (
-        { command, args, cwd, env, outputByteLimit, timeoutSeconds, purpose },
-        { toolCallId },
-      ) => {
-        const connection = params.getConnection();
-        if (!connection) {
-          throw new Error("ACP connection is not available.");
-        }
-
-        const rawInput = { command, args, cwd, env, outputByteLimit, timeoutSeconds, purpose };
-        const toolCall: ToolCall = {
+      execute: ({ command, cwd, env, outputByteLimit, timeoutSeconds, purpose }, { toolCallId }) =>
+        runTerminalCommand({
           toolCallId,
-          title: formatShellTitle({ command, args, purpose }),
-          kind: "execute",
-          status: "in_progress",
-          rawInput,
-        };
-        await connection.sessionUpdate({
-          sessionId: params.sessionId,
-          update: {
-            sessionUpdate: "tool_call",
-            ...toolCall,
-          },
-        });
-
-        try {
+          title: formatShellTitle({ command, purpose }),
           // The purpose is written by the model, so the approval request names the real command.
-          await ensureToolPermission(
-            connection,
-            params.sessionId,
-            { ...toolCall, title: formatShellCommandTitle(command, args) },
-            params.permissionMemory,
-          );
-
-          const timeoutMs = timeoutSeconds
-            ? Math.max(1000, Math.floor(timeoutSeconds * 1000))
-            : null;
-          const terminal = await connection.createTerminal({
-            sessionId: params.sessionId,
-            command,
-            args,
-            cwd: cwd ?? null,
-            env: toEnvVariables(env),
-            // 未指定时用统一预算，避免 ACP 侧落回 agent-bridge 的 1MB 默认值
-            outputByteLimit: outputByteLimit ?? SHELL_OUTPUT_BYTE_LIMIT,
-          });
-          terminals.set(terminal.id, terminal);
-
-          const toolCallStartUpdate: ToolCallUpdate = {
-            toolCallId,
-            status: "in_progress",
-            content: [...(toolCall.content ?? []), { type: "terminal", terminalId: terminal.id }],
-          };
-          await connection.sessionUpdate({
-            sessionId: params.sessionId,
-            update: {
-              sessionUpdate: "tool_call_update",
-              ...toolCallStartUpdate,
-            },
-          });
-
-          let timedOut = false;
-          let output: {
-            output: string;
-            truncated: boolean;
-            exitStatus?: { exitCode?: number | null; signal?: string | null } | null;
-          } | null = null;
-          try {
-            const waitPromise = terminal.waitForExit();
-            if (timeoutMs) {
-              const timeoutPromise = new Promise<null>((resolve) => {
-                setTimeout(() => resolve(null), timeoutMs);
-              });
-              const waitResult = await Promise.race([waitPromise, timeoutPromise]);
-              if (waitResult === null) {
-                timedOut = true;
-                await terminal.kill();
-              }
-            } else {
-              await waitPromise;
-            }
-          } finally {
-            output = await terminal.currentOutput();
-            await terminal.release();
-            terminals.delete(terminal.id);
-          }
-
-          const finalOutput = output ?? { output: "", truncated: false, exitStatus: null };
-          const exitStatus = finalOutput.exitStatus ?? null;
-          // rawOutput 保持终端原始输出（协议/UI/调试用），截断与状态提示只作用于返回给模型的文本。
-          const sessionOutput = {
-            terminalId: terminal.id,
-            output: finalOutput.output,
-            truncated: finalOutput.truncated,
-            exitStatus,
-            timedOut,
-          };
-          await connection.sessionUpdate({
-            sessionId: params.sessionId,
-            update: {
-              sessionUpdate: "tool_call_update",
-              toolCallId,
-              status: "completed",
-              rawOutput: sessionOutput,
-              content: toolCallStartUpdate.content,
-            },
-          });
-          // ACP 侧已按 outputByteLimit 丢弃开头；调用方给了更大预算时，用同一条规则兜底。
-          const keptOutput = keepTailWithinByteLimit(finalOutput.output, SHELL_OUTPUT_BYTE_LIMIT);
-          const headDropped = finalOutput.truncated || keptOutput.trimmed;
-          return formatShellResultForModel({
-            output: headDropped ? SHELL_OUTPUT_TRUNCATED_NOTICE + keptOutput.text : keptOutput.text,
-            exitStatus,
-            timedOut,
-          });
-        } catch (error) {
-          const errorText = error instanceof Error ? error.message : String(error);
-          await connection.sessionUpdate({
-            sessionId: params.sessionId,
-            update: {
-              sessionUpdate: "tool_call_update",
-              toolCallId,
-              status: "failed",
-              rawOutput: { error: errorText },
-              content: [
-                {
-                  type: "content",
-                  content: {
-                    type: "text",
-                    text: errorText,
-                  },
-                },
-              ],
-            },
-          });
-          throw error;
-        }
-      },
+          permissionTitle: formatShellCommandTitle(command),
+          rawInput: { command, cwd, env, outputByteLimit, timeoutSeconds, purpose },
+          command,
+          cwd,
+          env,
+          outputByteLimit,
+          timeoutSeconds,
+          truncatedNotice: SHELL_OUTPUT_TRUNCATED_NOTICE,
+        }),
     }),
+    ...(isPowerShellToolAvailable()
+      ? {
+          PowerShell: tool({
+            description: `Run a PowerShell script (Windows PowerShell 5.1) and return output/exit status. On Windows, use it instead of Shell for PowerShell syntax: scripts, pipelines and variables.
+Prefer dedicated tools first: ReadFile / EditFile / WriteFile for files, and the Search MCP's grep / glob / file_outline to search. Use PowerShell as fallback when those tools cannot complete the task.
+${POWERSHELL_SYNTAX_NOTE} Every call is a fresh process, so cd, variables and environment changes do not carry over to the next call.
+Stdout and stderr are merged in the order they arrive, which can differ from the order they were written, and decoded with the system code page, so characters outside it can show as '?'. Output returned to you is limited to 30720 bytes, plus a short notice or status line: beyond that only the tail is kept. The user still sees the full output in the terminal panel. When output may be large, narrow it in the script itself.
+The exit status is that of the last native command that ran, or 1 if the last statement failed.
+Avoid destructive commands and prefer deterministic, non-interactive ones: stdin is closed, so a prompt gets no answer. Do not start servers or watchers, and set timeoutSeconds when a command may not exit.
+The script can be at most ${POWERSHELL_SCRIPT_MAX_CHARS} characters.`,
+            inputSchema: z.strictObject({
+              script: z.string().describe("PowerShell script to run."),
+              cwd: z.string().optional().describe("Absolute working directory."),
+              timeoutSeconds: z
+                .number()
+                .min(1)
+                .max(SHELL_TIMEOUT_MAX_SECONDS)
+                .optional()
+                .describe("Timeout in seconds, 1 to 86400, before killing the script."),
+              purpose: shellPurposeSchema,
+            }),
+            execute: ({ script, cwd, timeoutSeconds, purpose }, { toolCallId }) =>
+              runTerminalCommand({
+                toolCallId,
+                title: formatPowerShellTitle({ script, purpose }),
+                // The purpose is written by the model, so the approval request names the script.
+                permissionTitle: formatPowerShellScriptTitle(script),
+                rawInput: { script, cwd, timeoutSeconds, purpose },
+                command: "powershell.exe",
+                args: () => buildPowerShellArgs(script),
+                cwd,
+                timeoutSeconds,
+                truncatedNotice: POWERSHELL_OUTPUT_TRUNCATED_NOTICE,
+              }),
+          }),
+        }
+      : {}),
     Plan: tool({
       description: PLAN_TOOL_DESCRIPTION,
       inputSchema: planToolInputSchema,

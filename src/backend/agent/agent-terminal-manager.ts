@@ -1,5 +1,7 @@
-import { spawn, execFileSync, type ChildProcess } from "child_process";
+import { spawn, type ChildProcess } from "child_process";
 import { randomBytes } from "crypto";
+import { killProcessGroupLater, terminateProcess } from "../../shared/node/process-tree";
+import { getTerminalOutputEncoding } from "../../shared/node/terminal-encoding";
 
 export interface AgentTerminalProcess {
   id: string;
@@ -12,26 +14,19 @@ export interface AgentTerminalProcess {
   exitCode: number | null;
   signal: string | null;
   isFinished: boolean;
+  /**
+   * The command leads its own process group (POSIX), so `kill` and `release` reach everything a
+   * shell started, not only the shell. Without it, a compound command such as `a && b` is
+   * reported as finished while `b` keeps running.
+   */
+  group: boolean;
   onData: (data: string) => void;
   onExit: (exitCode: number | null, signal: string | null) => void;
   outputDecoder: InstanceType<typeof TextDecoder>;
 }
 
-function detectTerminalOutputEncoding(): "utf-8" | "gbk" {
-  if (process.platform !== "win32") {
-    return "utf-8";
-  }
-  try {
-    const output = execFileSync("cmd", ["/d", "/s", "/c", "chcp"], {
-      encoding: "buffer",
-      windowsHide: true,
-    });
-    const codePage = Number.parseInt(output.toString("latin1").match(/(\d+)/)?.[1] ?? "936", 10);
-    if (codePage === 65001) return "utf-8";
-    if (codePage === 936 || codePage === 54936) return "gbk";
-  } catch {}
-  return "utf-8";
-}
+/** Time a command gets to end on `kill` (SIGTERM) before it is killed with SIGKILL. */
+const KILL_GRACE_MS = 3000;
 
 export class AgentTerminalManager {
   private terminals = new Map<string, AgentTerminalProcess>();
@@ -48,12 +43,14 @@ export class AgentTerminalManager {
   ): string {
     const terminalId = "term_" + randomBytes(6).toString("hex");
 
+    const group = process.platform !== "win32";
     const proc = spawn(command, args, {
       cwd,
       env: { ...process.env, ...env },
       stdio: ["ignore", "pipe", "pipe"],
       shell: true, // Use shell to support commands like 'npm' easily on Windows
       windowsHide: true,
+      detached: group,
     });
 
     const terminal: AgentTerminalProcess = {
@@ -66,9 +63,10 @@ export class AgentTerminalManager {
       exitCode: null,
       signal: null,
       isFinished: false,
+      group,
       onData: () => {},
       onExit: () => {},
-      outputDecoder: new TextDecoder(detectTerminalOutputEncoding(), { fatal: false }),
+      outputDecoder: new TextDecoder(getTerminalOutputEncoding(), { fatal: false }),
     };
 
     const handleData = (chunk: Buffer) => {
@@ -144,7 +142,11 @@ export class AgentTerminalManager {
     const terminal = this.terminals.get(terminalId);
     if (!terminal) return;
     if (!terminal.isFinished) {
-      terminal.process.kill("SIGTERM");
+      terminateProcess(terminal.process, "SIGTERM", { group: terminal.group });
+      // A command that ignores SIGTERM would otherwise run on, and the stop button would do nothing.
+      if (terminal.group && terminal.process.pid !== undefined) {
+        killProcessGroupLater(terminal.process.pid, KILL_GRACE_MS);
+      }
     }
   }
 
@@ -152,7 +154,7 @@ export class AgentTerminalManager {
     const terminal = this.terminals.get(terminalId);
     if (!terminal) return;
     if (!terminal.isFinished) {
-      terminal.process.kill("SIGKILL");
+      terminateProcess(terminal.process, "SIGKILL", { group: terminal.group });
     }
     this.terminals.delete(terminalId);
   }

@@ -21,7 +21,7 @@ Agent Architecture
 - Agent process interface: src/backend/agent/base-agent.ts (AgentProcess: input WritableStream, output ReadableStream, close)
 - ACP bridge: src/backend/agent/agent-bridge.ts manages agent process lifecycle & session routing
 
-Built-in ACP Tools: src/agents/acp-client-tools.ts (ReadFile, WriteFile, EditFile, Shell, Plan)
+Built-in ACP Tools: src/agents/acp-client-tools.ts (ReadFile, WriteFile, EditFile, Shell, PowerShell [Windows only], Plan)
 - Subagent tool: src/agents/subagent-tool.ts (parallel sub-session execution, merged into toolset by openai-compatible-agent.ts)
 - Image tools: src/agents/image-tools.ts (ImageAnalysis + ImageRead; vision capability probe, image normalization via sharp, images injected into the next step via prepareStep; merged into toolset by openai-compatible-agent.ts)
 - Session title tool: src/agents/session-title-tool.ts (SetSessionTitle; emits an ACP session_info_update so the backend applies the same rules as any agent-driven title; main session only, plus the matching system-prompt guidance)

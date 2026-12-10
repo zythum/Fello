@@ -98,21 +98,46 @@ Fello 为 API Agent 内置了一套文件系统和执行工具，定义在 `src/
 
 | 参数 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| `command` | `string` | 是 | 可执行命令 |
-| `args` | `string[]` | 否 | 命令参数列表 |
+| `command` | `string` | 是 | 要执行的整条命令行，按所用 shell 的语法书写，不能为空 |
 | `cwd` | `string` | 否 | 工作目录 |
 | `env` | `Record<string, string>` | 否 | 环境变量 |
 | `outputByteLimit` | `number` | 否 | 输出保留字节限制 |
-| `timeoutSeconds` | `number` | 否 | 超时时间（不指定则无超时，等待命令结束） |
+| `timeoutSeconds` | `number` | 否 | 超时秒数，1 到 86400（不指定则无超时，等待命令结束） |
 | `purpose` | `string` | 否 | 一句话说明这条命令的用途，用作工具调用的标题（`Shell: <purpose>`）；不传则标题为命令行。不影响命令执行 |
 
 ### 行为说明
 
 - 存在命令执行权限检查（`permissionMode`）
+- 命令经系统 shell 启动（macOS / Linux 为 `sh`，Windows 为 `cmd.exe`），引号由模型自行处理；没有单独的参数列表，工具说明里会提醒模型：含空格或特殊字符的参数要加引号，带引号、反引号的长文本先写入文件再按路径传入
 - `purpose` 由模型填写，只用于聊天里的标题，取首行并截断到 80 字符；权限请求的标题仍显示真实命令行
+- macOS / Linux 上命令以独立进程组启动，终端的 `kill` / `release` 对整个进程组发信号，不再只杀外层 `sh`；`kill` 在 3 秒后对仍存活的进程组升级为 SIGKILL，`release` 直接 SIGKILL。命令正常退出后遗留的后台任务不会被清理（第三方 agent 可能有意使用 `&`）
 - 超时可选：仅在指定 `timeoutSeconds` 时才启用超时自动终止，未指定则等待进程退出
 - 输出截断（`truncated` 字段标识）
 - 优先使用可用的 Search MCP 工具（`grep`、`glob`、`file_outline`）替代 Shell 进行文件检索和结构分析
+
+---
+
+## PowerShell
+
+仅在 Windows 上提供。执行一段 PowerShell 脚本（Windows PowerShell 5.1）。
+
+### 参数
+
+| 参数 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| `script` | `string` | 是 | PowerShell 脚本，最长 2500 字符 |
+| `cwd` | `string` | 否 | 工作目录 |
+| `timeoutSeconds` | `number` | 否 | 超时秒数，1 到 86400（不指定则无超时，等待脚本结束） |
+| `purpose` | `string` | 否 | 一句话说明用途，用作工具调用的标题（`PowerShell: <purpose>`）；不传则标题为脚本首个非空、非注释行 |
+
+### 行为说明
+
+- 与 `Shell` 共用同一套终端、权限检查（`permissionMode`、按 `execute` 类别记忆“总是允许”）和输出截断规则；权限请求的标题是脚本首行，不使用 `purpose`
+- 脚本经 `-EncodedCommand`（Base64 的 UTF-16LE）传入，终端经 `cmd.exe` 启动，命令行上限 8191 字符，所以脚本上限为 2500 字符
+- 固定带 `-NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text`
+- 不改 PowerShell 的输出编码，输出按系统代码页解码，与 `Shell` 一致
+- 退出码取最后一条原生命令的退出码，最后一条语句失败而没有原生退出码时为 1
+- 停止和超时在 Windows 上用 `taskkill /t /f` 结束整个进程树；macOS / Linux 上命令以独立进程组启动，同样结束整个进程组（见 Shell 一节）
 
 ---
 
