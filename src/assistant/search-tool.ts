@@ -18,6 +18,7 @@ import {
   type GrepRespond,
 } from "../shared/zod/mcp-search-schema";
 import { resolveUserPath } from "../shared/node/path-utils";
+import { formatPurposeTitle } from "../shared/node/tool-title";
 import { truncateToByteBudget } from "./output-limits";
 import { runWithToolUpdates, type ToolUpdateSender } from "./tool-updates";
 
@@ -70,7 +71,12 @@ export function createSearchTools({
       execute: async (input, { toolCallId }) => {
         return runWithToolUpdates(
           sendUpdate,
-          { toolCallId, title: `Search ${input.pattern}`, kind: "read", rawInput: input },
+          {
+            toolCallId,
+            title: formatPurposeTitle("Search", input.purpose, `Search ${input.pattern}`),
+            kind: "read",
+            rawInput: input,
+          },
           async () => {
             const target = resolveSearchPath(input.path, workspace);
             const exists = await stat(target).then(
@@ -100,7 +106,12 @@ export function createSearchTools({
       execute: async (input, { toolCallId }) => {
         return runWithToolUpdates(
           sendUpdate,
-          { toolCallId, title: `Find ${input.pattern}`, kind: "read", rawInput: input },
+          {
+            toolCallId,
+            title: formatPurposeTitle("Find", input.purpose, `Find ${input.pattern}`),
+            kind: "read",
+            rawInput: input,
+          },
           async () => {
             const root = resolveSearchPath(input.path ?? ".", workspace);
             const result = await glob({

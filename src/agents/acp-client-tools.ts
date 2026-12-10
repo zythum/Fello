@@ -24,8 +24,9 @@ import {
   formatPowerShellTitle,
   formatShellCommandTitle,
   formatShellTitle,
-  shellPurposeSchema,
 } from "../shared/node/shell-title";
+import { formatPurposeTitle } from "../shared/node/tool-title";
+import { filePurposeSchema, shellPurposeSchema } from "../shared/zod/tool-purpose-schema";
 import { PLAN_TOOL_DESCRIPTION, planToolInputSchema, toPlanUpdate } from "../shared/node/plan-tool";
 
 export type ACPAgentTerminalMap = Map<string, TerminalHandle>;
@@ -303,8 +304,9 @@ Always prefer using line/limit to read specific sections, or use the Search MCP'
           .describe(
             "Bypass the 100KB size limit. Only use when you absolutely need the full file content.",
           ),
+        purpose: filePurposeSchema,
       }),
-      execute: async ({ path, line, limit, cwd, force }, { toolCallId }) => {
+      execute: async ({ path, line, limit, cwd, force, purpose }, { toolCallId }) => {
         const connection = params.getConnection();
         if (!connection) {
           throw new Error("ACP connection is not available.");
@@ -320,7 +322,7 @@ Always prefer using line/limit to read specific sections, or use the Search MCP'
         }
         const toolCall: ToolCall = {
           toolCallId,
-          title,
+          title: formatPurposeTitle("ReadFile", purpose, title),
           kind: "read",
           status: "in_progress",
           locations: [
@@ -329,7 +331,7 @@ Always prefer using line/limit to read specific sections, or use the Search MCP'
               line: line,
             },
           ],
-          rawInput: { filename, line, limit, force },
+          rawInput: { filename, line, limit, force, purpose },
         };
         await connection.sessionUpdate({
           sessionId: params.sessionId,
@@ -423,18 +425,19 @@ Always prefer using line/limit to read specific sections, or use the Search MCP'
         path: z.string().describe("File path to write."),
         content: z.string().describe("UTF-8 text content."),
         cwd: z.string().optional().describe("Absolute working directory."),
+        purpose: filePurposeSchema,
       }),
-      execute: async ({ cwd, path, content }, { toolCallId }) => {
+      execute: async ({ cwd, path, content, purpose }, { toolCallId }) => {
         const connection = params.getConnection();
         if (!connection) {
           throw new Error("ACP connection is not available.");
         }
 
         const filename = resolve(cwd ?? params.cwd, path);
-        let title = `WriteFile ${filename}`;
+        const title = `WriteFile ${filename}`;
         const toolCall: ToolCall = {
           toolCallId,
-          title,
+          title: formatPurposeTitle("WriteFile", purpose, title),
           kind: "edit",
           status: "in_progress",
           locations: [{ path: filename }],
@@ -452,7 +455,7 @@ Always prefer using line/limit to read specific sections, or use the Search MCP'
           await ensureToolPermission(
             connection,
             params.sessionId,
-            toolCall,
+            { ...toolCall, title },
             params.permissionMemory,
           );
           await connection.writeTextFile({
@@ -510,8 +513,9 @@ Use exact string matching for oldText and set replaceAll=true when needed.`,
         newText: z.string().describe("Replacement text."),
         replaceAll: z.boolean().optional().describe("Replace all matches. Defaults to false."),
         cwd: z.string().optional().describe("Absolute working directory."),
+        purpose: filePurposeSchema,
       }),
-      execute: async ({ cwd, path, oldText, newText, replaceAll }, { toolCallId }) => {
+      execute: async ({ cwd, path, oldText, newText, replaceAll, purpose }, { toolCallId }) => {
         const connection = params.getConnection();
         if (!connection) {
           throw new Error("ACP connection is not available.");
@@ -521,11 +525,11 @@ Use exact string matching for oldText and set replaceAll=true when needed.`,
         const title = `EditFile ${filename}`;
         const toolCall: ToolCall = {
           toolCallId,
-          title,
+          title: formatPurposeTitle("EditFile", purpose, title),
           kind: "edit",
           status: "in_progress",
           locations: [{ path: filename }],
-          rawInput: { filename, oldText, newText, replaceAll: replaceAll ?? false },
+          rawInput: { filename, oldText, newText, replaceAll: replaceAll ?? false, purpose },
         };
         await connection.sessionUpdate({
           sessionId: params.sessionId,
@@ -539,7 +543,7 @@ Use exact string matching for oldText and set replaceAll=true when needed.`,
           await ensureToolPermission(
             connection,
             params.sessionId,
-            toolCall,
+            { ...toolCall, title },
             params.permissionMemory,
           );
 

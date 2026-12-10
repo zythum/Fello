@@ -10,7 +10,8 @@ import {
   shellLaunchDescription,
   shellTimeoutMs,
 } from "../shared/node/shell-launch";
-import { formatShellTitle, shellPurposeSchema } from "../shared/node/shell-title";
+import { formatShellTitle } from "../shared/node/shell-title";
+import { shellPurposeSchema } from "../shared/zod/tool-purpose-schema";
 import {
   getTerminalOutputEncoding,
   type TerminalOutputEncoding,

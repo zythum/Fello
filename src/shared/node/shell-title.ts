@@ -1,15 +1,4 @@
-import { z } from "zod";
-
-/** Longest purpose kept in a tool call title. Longer text is cut with an ellipsis. */
-const SHELL_PURPOSE_MAX_CHARS = 80;
-
-/** `purpose` parameter shared by every Shell tool. It only labels the tool call in the chat. */
-export const shellPurposeSchema = z
-  .string()
-  .optional()
-  .describe(
-    'One short sentence (under 60 characters) saying what this command achieves, such as "Check which files changed", in the user\'s language. Do not repeat the command. Shown as the tool call title; it does not change how the command runs.',
-  );
+import { clipTitleText, purposeLine } from "./tool-title";
 
 /** Longest command line kept in a chat title. The full command is in the tool call input. */
 const SHELL_COMMAND_TITLE_MAX_CHARS = 200;
@@ -25,19 +14,6 @@ function collapseWhitespace(command: string): string {
  */
 export function formatShellCommandTitle(command: string): string {
   return `Shell ${collapseWhitespace(command)}`.trim();
-}
-
-/** Cuts text to the title budget, counting characters rather than UTF-16 units. */
-function clipTitleText(text: string): string {
-  const chars = Array.from(text);
-  return chars.length > SHELL_PURPOSE_MAX_CHARS
-    ? `${chars.slice(0, SHELL_PURPOSE_MAX_CHARS - 1).join("")}…`
-    : text;
-}
-
-/** First line of a model-written purpose, trimmed. Empty when there is none. */
-function purposeLine(purpose: string | undefined): string {
-  return purpose?.split(/\r?\n/, 1)[0]?.trim() ?? "";
 }
 
 /**

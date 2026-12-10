@@ -1,6 +1,10 @@
 import { z } from "zod";
+import { searchPurposeSchema } from "./tool-purpose-schema";
 
 // ── MCP Server ───────────────────────────────────────────────────────
+
+/** Name of the built-in search MCP server, as the session registers it. */
+export const SEARCH_SERVER_NAME = "search";
 
 export const SEARCH_SERVER_DESCRIPTION =
   "Search file contents and inspect file structure. Provides grep (pattern search), glob (file finder), and file_outline (AST-based file structure preview).";
@@ -56,6 +60,7 @@ export const grepRequestSchema = z.object({
     .describe("Only list file paths with matches, not content (-l)."),
   invertMatch: z.boolean().optional().describe("Show lines that do NOT match the pattern (-v)."),
   wordMatch: z.boolean().optional().describe("Only match whole words (-w)."),
+  purpose: searchPurposeSchema,
 });
 
 export type GrepRequest = z.infer<typeof grepRequestSchema>;
@@ -106,6 +111,7 @@ export const globRequestSchema = z.object({
     .optional()
     .describe("Only match files, not directories. Default: false (includes directories)."),
   gitignore: z.boolean().optional().describe("Respect .gitignore patterns. Default: true."),
+  purpose: searchPurposeSchema,
 });
 
 export type GlobRequest = z.infer<typeof globRequestSchema>;

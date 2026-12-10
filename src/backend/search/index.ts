@@ -1,6 +1,7 @@
 import { join } from "path";
 import type { SocketServer } from "../socket-server";
 import {
+  SEARCH_SERVER_NAME,
   grepRequestSchema,
   grepRespondSchema,
   fileOutlineRequestSchema,
@@ -69,7 +70,7 @@ function buildSearchMcpServer(options: { projectDir: string; socketPath: string 
   env: { name: string; value: string }[];
 } {
   return {
-    name: "search",
+    name: SEARCH_SERVER_NAME,
     command: process.execPath,
     args: [
       join(process.scriptsPath, "mcp-search/server.mjs"),

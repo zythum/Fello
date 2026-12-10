@@ -4,6 +4,8 @@ import { z } from "zod";
 import type { ToolCallContent } from "@agentclientprotocol/sdk";
 import { FS_DEFAULT_MAX_TEXT_BYTES, type FilesystemModule } from "../shared/filesystem";
 import { isInsidePath, resolveUserPath, toPosixPath } from "../shared/node/path-utils";
+import { formatPurposeTitle } from "../shared/node/tool-title";
+import { filePurposeSchema } from "../shared/zod/tool-purpose-schema";
 import { TOOL_OUTPUT_BYTE_BUDGET, keepLinesWithinByteLimit } from "./output-limits";
 import { runWithToolUpdates, toolText, type ToolUpdateSender } from "./tool-updates";
 
@@ -160,8 +162,9 @@ export function createFilesystemTools({ workspace, sendUpdate, filesystem }: Fil
           .describe(
             "Bypass the 100 KB / 400-line limits on a full read and return the whole file, up to a 300 KB output budget. Only use when you genuinely need the whole file.",
           ),
+        purpose: filePurposeSchema,
       }),
-      execute: async ({ path, line, limit, force }, { toolCallId }) => {
+      execute: async ({ path, line, limit, force, purpose }, { toolCallId }) => {
         const target = resolveUserPath(path, workspace);
         // Same title shape as the ACP ReadFile tool: absolute path, then the line range.
         let title = `Read ${target}`;
@@ -173,9 +176,9 @@ export function createFilesystemTools({ workspace, sendUpdate, filesystem }: Fil
           sendUpdate,
           {
             toolCallId,
-            title,
+            title: formatPurposeTitle("Read", purpose, title),
             kind: "read",
-            rawInput: { path: target, line, limit, force },
+            rawInput: { path: target, line, limit, force, purpose },
             locations: [{ path: target, line }],
           },
           async () => {
@@ -236,8 +239,9 @@ export function createFilesystemTools({ workspace, sendUpdate, filesystem }: Fil
           .enum(["overwrite", "append"])
           .optional()
           .describe("overwrite (default) replaces the file; append adds to the end."),
+        purpose: filePurposeSchema,
       }),
-      execute: async ({ path, content, mode }, { toolCallId }) => {
+      execute: async ({ path, content, mode, purpose }, { toolCallId }) => {
         const target = resolveUserPath(path, workspace);
         // The diff goes to the UI only: it is not part of the result the model receives.
         let diff: ToolCallContent | null = null;
@@ -245,9 +249,9 @@ export function createFilesystemTools({ workspace, sendUpdate, filesystem }: Fil
           sendUpdate,
           {
             toolCallId,
-            title: `Write ${target}`,
+            title: formatPurposeTitle("Write", purpose, `Write ${target}`),
             kind: "edit",
-            rawInput: { path: target, mode },
+            rawInput: { path: target, mode, purpose },
             locations: [{ path: target }],
           },
           async () => {
@@ -298,8 +302,9 @@ export function createFilesystemTools({ workspace, sendUpdate, filesystem }: Fil
           .describe("Exact text to replace. Include enough context to make it match once."),
         newText: z.string().describe("Replacement text. Use an empty string to delete the match."),
         replaceAll: z.boolean().optional().describe("Replace every occurrence. Default false."),
+        purpose: filePurposeSchema,
       }),
-      execute: async ({ path, oldText, newText, replaceAll }, { toolCallId }) => {
+      execute: async ({ path, oldText, newText, replaceAll, purpose }, { toolCallId }) => {
         const target = resolveUserPath(path, workspace);
         // The diff goes to the UI only: it is not part of the result the model receives.
         let diff: ToolCallContent | null = null;
@@ -307,9 +312,9 @@ export function createFilesystemTools({ workspace, sendUpdate, filesystem }: Fil
           sendUpdate,
           {
             toolCallId,
-            title: `Edit ${target}`,
+            title: formatPurposeTitle("Edit", purpose, `Edit ${target}`),
             kind: "edit",
-            rawInput: { path: target, oldText, newText, replaceAll: replaceAll ?? false },
+            rawInput: { path: target, oldText, newText, replaceAll: replaceAll ?? false, purpose },
             locations: [{ path: target }],
           },
           async () => {
@@ -363,17 +368,18 @@ export function createFilesystemTools({ workspace, sendUpdate, filesystem }: Fil
         from: z.string().describe("Source path."),
         to: z.string().describe("Destination path."),
         force: z.boolean().optional().describe("Replace an existing destination. Default false."),
+        purpose: filePurposeSchema,
       }),
-      execute: async ({ from, to, force }, { toolCallId }) => {
+      execute: async ({ from, to, force, purpose }, { toolCallId }) => {
         const source = resolveUserPath(from, workspace);
         const target = resolveUserPath(to, workspace);
         return runWithToolUpdates(
           sendUpdate,
           {
             toolCallId,
-            title: `Move ${source}`,
+            title: formatPurposeTitle("Move", purpose, `Move ${source}`),
             kind: "edit",
-            rawInput: { from: source, to: target, force },
+            rawInput: { from: source, to: target, force, purpose },
             locations: [{ path: source }, { path: target }],
           },
           async () => {
@@ -392,16 +398,17 @@ export function createFilesystemTools({ workspace, sendUpdate, filesystem }: Fil
         path: z
           .string()
           .describe("File or directory to delete, absolute or relative to your workspace."),
+        purpose: filePurposeSchema,
       }),
-      execute: async ({ path }, { toolCallId }) => {
+      execute: async ({ path, purpose }, { toolCallId }) => {
         const target = resolveUserPath(path, workspace);
         return runWithToolUpdates(
           sendUpdate,
           {
             toolCallId,
-            title: `Delete ${target}`,
+            title: formatPurposeTitle("Delete", purpose, `Delete ${target}`),
             kind: "edit",
-            rawInput: { path: target },
+            rawInput: { path: target, purpose },
             locations: [{ path: target }],
           },
           async () => {

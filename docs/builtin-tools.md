@@ -35,6 +35,7 @@ Fello 为 API Agent 内置了一套文件系统和执行工具，定义在 `src/
 | `limit` | `number` | 否 | 最大读取行数 |
 | `cwd` | `string` | 否 | 工作目录（默认为会话的 cwd） |
 | `force` | `boolean` | 否 | 是否绕过 100KB 大小限制 |
+| `purpose` | `string` | 否 | 一句话说明为什么读这个文件，用作工具调用的标题（`ReadFile: <purpose>`）；不传则标题为路径加行范围。不影响读取 |
 
 ### 行为说明
 
@@ -56,9 +57,11 @@ Fello 为 API Agent 内置了一套文件系统和执行工具，定义在 `src/
 | `path` | `string` | 是 | 文件路径 |
 | `content` | `string` | 是 | 文本内容 |
 | `cwd` | `string` | 否 | 工作目录 |
+| `purpose` | `string` | 否 | 一句话说明为什么写这个文件，用作工具调用的标题（`WriteFile: <purpose>`）；不传则标题为路径。不影响写入 |
 
 ### 行为说明
 
+- `purpose` 由模型填写，只用于聊天里的标题，取首行并截断到 80 字符；权限请求的标题仍显示真实路径
 - 写入操作需要权限确认（`permissionMode` 为 `ask` 时）
 - 会覆盖已有文件
 - 拒绝写入助理运行时目录（`~/.fello/assistants/**` 及旧版 `~/.fello/assistant/{agent,session,diary}`），路径写法（`..`、相对路径、大小写）不影响判断；错误原因会回传给模型
@@ -78,9 +81,11 @@ Fello 为 API Agent 内置了一套文件系统和执行工具，定义在 `src/
 | `newText` | `string` | 是 | 替换后的新文本 |
 | `replaceAll` | `boolean` | 否 | 是否替换所有匹配项 |
 | `cwd` | `string` | 否 | 工作目录 |
+| `purpose` | `string` | 否 | 一句话说明为什么做这次修改，用作工具调用的标题（`EditFile: <purpose>`）；不传则标题为路径。不影响编辑 |
 
 ### 行为说明
 
+- `purpose` 由模型填写，只用于聊天里的标题，取首行并截断到 80 字符；权限请求的标题仍显示真实路径
 - 使用精确字符串匹配，不是正则
 - 建议 `oldText` 带上前后唯一的上下文代码来确保匹配唯一
 - 匹配到多个位置时，如果没设 `replaceAll=true` 会报错
@@ -114,6 +119,7 @@ Fello 为 API Agent 内置了一套文件系统和执行工具，定义在 `src/
 - 超时可选：仅在指定 `timeoutSeconds` 时才启用超时自动终止，未指定则等待进程退出
 - 输出截断（`truncated` 字段标识）
 - 优先使用可用的 Search MCP 工具（`grep`、`glob`、`file_outline`）替代 Shell 进行文件检索和结构分析
+- Search MCP 的 `grep` 和 `glob` 带可选参数 `purpose`（一句话说明在找什么），聊天标题显示为 `Search: <purpose>` / `Find: <purpose>`；权限请求仍用原标题，助理的同名工具行为一致
 
 ---
 

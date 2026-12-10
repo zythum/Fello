@@ -7,6 +7,8 @@ import type { McpServer } from "@agentclientprotocol/sdk/unstable";
 import type { AgentClientProxy } from "./agent-client-proxy";
 import { ensureToolPermission, type ToolPermissionMemory } from "./permission";
 import { saveMcpMedia } from "../shared/node/mcp-media";
+import { formatPurposeTitle } from "../shared/node/tool-title";
+import { SEARCH_SERVER_NAME } from "../shared/zod/mcp-search-schema";
 import { readProxyEnv } from "../shared/proxy-env";
 
 export type MCPSessionTools = {
@@ -107,6 +109,14 @@ async function closeClients(clients: MCPClient[]): Promise<void> {
   await Promise.all(clients.map((client) => client.close().catch(() => {})));
 }
 
+/** Title label for the built-in search server's tools that accept a `purpose`. */
+const SEARCH_PURPOSE_LABELS: Record<string, string> = { grep: "Search", glob: "Find" };
+
+function readPurpose(input: unknown): string | undefined {
+  const purpose = (input as { purpose?: unknown } | null)?.purpose;
+  return typeof purpose === "string" ? purpose : undefined;
+}
+
 export async function createMCPSessionTools(
   params: CreateMCPSessionToolsParams,
 ): Promise<MCPSessionTools> {
@@ -154,13 +164,19 @@ export async function createMCPSessionTools(
 
             const toolCallId = options.toolCallId;
 
+            // The built-in search server's grep/glob take a model-written `purpose` for the chat
+            // title only. The approval request keeps the real title, so it must not pick up the
+            // purpose as its sub title either.
+            const purposeLabel =
+              server.name === SEARCH_SERVER_NAME ? SEARCH_PURPOSE_LABELS[toolName] : undefined;
+
             let subTitle = "";
             if (typeof input === "string") {
               subTitle = input;
             } else if (input && typeof input === "object") {
               for (const key in input) {
                 const value = input[key];
-                if (typeof value !== "string") {
+                if (typeof value !== "string" || (purposeLabel && key === "purpose")) {
                   continue;
                 }
                 if (value.length > 5 && value.length > subTitle.length) {
@@ -171,19 +187,26 @@ export async function createMCPSessionTools(
             if (subTitle) {
               subTitle = " " + subTitle;
             }
+            const toolTitle = `${title}${subTitle}`;
             const toolCall: ToolCall = {
               toolCallId,
-              title: `${title}${subTitle}`,
+              title: toolTitle,
               kind,
               status: "in_progress",
               rawInput: input,
             };
+            const displayCall: ToolCall = purposeLabel
+              ? {
+                  ...toolCall,
+                  title: formatPurposeTitle(purposeLabel, readPurpose(input), toolTitle),
+                }
+              : toolCall;
 
             await connection.sessionUpdate({
               sessionId: params.sessionId,
               update: {
                 sessionUpdate: "tool_call",
-                ...toolCall,
+                ...displayCall,
               },
             });
             await ensureToolPermission(

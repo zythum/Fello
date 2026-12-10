@@ -9,7 +9,8 @@ import {
   resolvePowerShellExecutable,
 } from "../shared/node/powershell-script";
 import { SHELL_TIMEOUT_MAX_SECONDS } from "../shared/node/shell-launch";
-import { formatPowerShellTitle, shellPurposeSchema } from "../shared/node/shell-title";
+import { formatPowerShellTitle } from "../shared/node/shell-title";
+import { shellPurposeSchema } from "../shared/zod/tool-purpose-schema";
 import {
   SHELL_OUTPUT_BYTE_LIMIT,
   formatShellResultForModel,
