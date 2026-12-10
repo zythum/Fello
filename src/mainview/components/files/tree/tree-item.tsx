@@ -148,9 +148,9 @@ export function TreeItem({
           className={cn(
             "flex h-6 cursor-default select-none items-center gap-1.5 px-1.5 text-sx leading-none text-foreground/60",
             node.id === previewId
-              ? "bg-primary/8 hover:bg-primary/10"
-              : "hover:bg-primary/5 hover:text-foreground",
-            isSelected ? "text-foreground bg-primary/6" : "",
+              ? "bg-sidebar-accent/60 hover:bg-sidebar-accent/70"
+              : "hover:bg-sidebar-accent/50 hover:text-foreground",
+            isSelected ? "text-foreground bg-sidebar-accent" : "",
           )}
           style={{ paddingLeft: `${depth * 16 + 6}px` }}
           onClick={(e) => {

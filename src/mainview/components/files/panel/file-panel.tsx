@@ -237,6 +237,26 @@ export const FilePanel = memo(function FilePanel({
 
       const results = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
       if (refreshSeqRef.current !== seq) return;
+      // readDir 对不存在的目录返回空数组而不是报错，所以用父目录的列表判断目录是否存在。
+      // 父目录已读取但列表里没有该子目录时，把它从展开集合中移除，避免无效路径被持久化。
+      const listedByDir = new Map(
+        results.map((r) => [r.dir, new Set(r.children.map((c) => c.id))]),
+      );
+      const staleDirs = results
+        .map((r) => r.dir)
+        .filter((dir) => {
+          if (!dir) return false;
+          const idx = dir.lastIndexOf("/");
+          const parentListing = listedByDir.get(idx === -1 ? "" : dir.slice(0, idx));
+          return parentListing !== undefined && !parentListing.has(dir);
+        });
+      if (staleDirs.length > 0) {
+        const pruned = new Set(openFoldersRef.current);
+        for (const dir of staleDirs) pruned.delete(dir);
+        openFoldersRef.current = pruned;
+        setOpenFolders(pruned);
+      }
+
       setData((oldData) => {
         const oldExpanded = new Map<string, TreeNode[]>();
         function buildExpandedMap(nodes: TreeNode[]) {
@@ -322,6 +342,69 @@ export const FilePanel = memo(function FilePanel({
     // eslint-disable-next-line react/set-state-in-effect
     refresh();
   }, [refresh]);
+
+  // 预览的文件变化时（例如在详情页打开的文件），展开它所在的全部祖先目录，
+  // 让树定位到该文件。已展开的目录不会重复写入，避免与 refresh 形成循环。
+  useEffect(() => {
+    if (!previewFileId) return;
+    const segments = previewFileId.split("/");
+    const ancestors = segments.slice(0, -1).map((_, i) => segments.slice(0, i + 1).join("/"));
+    const missing = ancestors.filter((dir) => !openFoldersRef.current.has(dir));
+    if (missing.length === 0) return;
+
+    const next = new Set(openFoldersRef.current);
+    for (const dir of missing) next.add(dir);
+    openFoldersRef.current = next;
+    // eslint-disable-next-line react/set-state-in-effect
+    setOpenFolders(next);
+    refresh();
+  }, [previewFileId, refresh]);
+
+  // 预览文件变化后，等它所在目录加载完成、行渲染出来，再滚动到可视区域。
+  // 只在 previewFileId 变化时滚动一次，之后的目录刷新不会打断用户的滚动位置。
+  const pendingRevealRef = useRef<{ id: string; smooth: boolean } | null>(null);
+  // 预览变化那一刻文件树是否可见。搜索结果打开时树未挂载，关闭搜索后的定位直接瞬间完成，不做动画。
+  const treeHiddenBySearchRef = useRef(false);
+  useEffect(() => {
+    treeHiddenBySearchRef.current = searchOpen && hasSearchQuery;
+  }, [searchOpen, hasSearchQuery]);
+  // 用户在树内点击或回车打开的文件本来就在可视区内，不需要滚动。
+  const treeOpenedFileRef = useRef<string | null>(null);
+  const previewFromTree = useCallback(
+    (id: string) => {
+      treeOpenedFileRef.current = id !== previewFileId ? id : null;
+      onPreviewFile(id);
+    },
+    [onPreviewFile, previewFileId],
+  );
+  useEffect(() => {
+    const fromTree = treeOpenedFileRef.current === previewFileId;
+    treeOpenedFileRef.current = null;
+    pendingRevealRef.current =
+      previewFileId && !fromTree
+        ? { id: previewFileId, smooth: !treeHiddenBySearchRef.current }
+        : null;
+  }, [previewFileId]);
+  useEffect(() => {
+    const pending = pendingRevealRef.current;
+    if (!pending) return;
+    const element = treeItemRefs.current.get(pending.id);
+    if (!element) return;
+    pendingRevealRef.current = null;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    element.scrollIntoView({
+      block: "nearest",
+      behavior: pending.smooth && !reduceMotion ? "smooth" : "auto",
+    });
+  }, [data, previewFileId, searchOpen, hasSearchQuery]);
+
+  // 目录加载结束后仍找不到待定位的行（文件不在当前树中），丢弃该请求，避免之后数据变化时误触发滚动。
+  // 搜索结果打开时树未挂载，这时不能丢弃，要留到关闭搜索后再定位。
+  useEffect(() => {
+    if (loading || treeHiddenBySearchRef.current) return;
+    const pending = pendingRevealRef.current;
+    if (pending && !treeItemRefs.current.has(pending.id)) pendingRevealRef.current = null;
+  }, [loading]);
 
   // External refresh trigger: run once per token change, not on mount (the
   // effect above already performs the initial load).
@@ -787,7 +870,7 @@ export const FilePanel = memo(function FilePanel({
         if (node.isFolder) {
           toggle(node);
         } else {
-          onPreviewFile(node.id);
+          previewFromTree(node.id);
         }
       }
     },
@@ -796,7 +879,7 @@ export const FilePanel = memo(function FilePanel({
       focusFileNavigationItem,
       focusTreeItem,
       handleFileNavigationKeyDown,
-      onPreviewFile,
+      previewFromTree,
       openFolders,
       toggle,
       treeNavigationItems,
@@ -1418,7 +1501,7 @@ export const FilePanel = memo(function FilePanel({
       electron.openInEditor(absPath, editorName);
     },
     previewFile: (id: string) => {
-      onPreviewFile(id);
+      previewFromTree(id);
     },
     copyPath: async (id: string, isAbsolute: boolean) => {
       if (!activeProjectId) return;

@@ -150,10 +150,10 @@ export function FileSearchResults({
                     className={cn(
                       "flex h-6 cursor-default select-none items-center gap-1.5 rounded-md px-1.5 text-sx leading-none",
                       isActive
-                        ? "bg-primary/8 text-foreground"
+                        ? "bg-sidebar-accent text-foreground"
                         : isPreview
-                          ? "bg-primary/8 text-foreground/80"
-                          : "text-foreground/60 hover:bg-primary/5 hover:text-foreground",
+                          ? "bg-sidebar-accent/60 text-foreground/80"
+                          : "text-foreground/60 hover:bg-sidebar-accent/50 hover:text-foreground",
                     )}
                   />
                 }
