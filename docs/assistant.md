@@ -20,7 +20,7 @@
 | `src/assistant/config.ts` | 助理配置、目录布局、创建 / 更新 / 删除（含 workspace） |
 | `src/assistant/storage.ts` | 每助理持久化：`state.json`、`history.jsonl`、`notes.json`、`memory.md`、`chat/messages*.jsonl` 分段 |
 | `src/assistant/assistant-agent.ts` | 进程内 ACP Agent：模型 / 思考等级、prompt 循环、系统提示词、工具装配、Dream 调度 |
-| `src/assistant/dream.ts` | 记忆沉淀：以 memory 作 system、原始历史作上下文、末尾一条 user 消息放任务，结构化输出日记与长期记忆，清空模型历史 |
+| `src/assistant/dream.ts` | 记忆沉淀：以 memory 作 system、原始历史作上下文、末尾一条 user 消息放任务，结构化输出日记与长期记忆，只保留最近两轮模型历史 |
 | `src/assistant/note-tool.ts` | `note_*` 工具，读写 `session/notes.json`，Dream 时被并入记忆后清空 |
 | `src/assistant/reminders/` | 提醒存储、定时器、`reminder_*` 工具 |
 | `src/assistant/filesystem-tool.ts` | `fs_*` 工具，含 `fs_delete` 的 workspace 范围检查 |
@@ -147,9 +147,10 @@ Dream 是助理唯一的上下文整理机制，与会话层的「上下文压�
 ### 触发条件
 
 - `historyTokens` 为模型历史序列化后的 token 数，序列化时去掉 file / image 部件（`file`、`file-data`、`image`、`image-data`、`reasoning-file`）的 `data` / `image` 字段，只保留 `type`、`mediaType`、`filename`；`contextTokens = historyTokens + systemPrompt tokens`。
+- Dream 之后历史开头会留着上次保留的最近两轮（见「产出」），它们记在 `consolidatedMessages` 里：`historyTokens` 与「是否有新内容」只看它们之后的消息，`contextTokens` 仍按模型实际收到的全部历史计。
 - `contextTokens >= dream.maxContextTokens` → `dreamUrgency = "required"`。本轮结束后立即后台执行；下一次提问前若仍未完成，会同步等待。
 - `historyTokens >= 8_000` 且未超限 → `scheduled`。在 `preferredTime`（默认 `02:00`）执行。
-- 没有历史或没有模型时不执行。
+- 没有新消息（只剩保留下来的旧消息）或没有模型时不执行。
 
 ### 调度
 
@@ -169,14 +170,15 @@ Dream 是助理唯一的上下文整理机制，与会话层的「上下文压�
 历史里若还有未处理的大块二进制，请求会超出模型窗口而失败，没有精简重试。输出为：
 
 - 日记：`memory/diary/<start>--<end>.md`，frontmatter 含 `startTime` / `endTime` / `tags` / `model` / `sourceDigest`，正文分节：Summary / Timeline / Facts / Decisions / Commitments / Preferences / Open questions。
-- 长期记忆：`memory/memory.md`，分节 Facts / Preferences / Commitments / Ongoing context，整体预算 6,000 字符。另有 `In progress (as of <Dream 结束时间>)`：只记最近一轮用户在做 / 在聊什么（请求、已定决定、文件名和数值等标识符、试过的做法、该轮尚未回答的问题），要尽量详细；待办和历史遗留问题不在此列，归 Commitments / Ongoing context。每次 Dream 整体重写（不合并、不累积），为空时整节省略；标题里的时间由代码写入。上限 20 条、每条 1,000 字符、合计 6,000 字符，只用来挡住失控输出。它不计入 6,000 字符的长期记忆预算，也不参与「空记忆」判断。系统提示词要求助理仅在用户接着该工作或间隔很短时使用它，否则视为可能过期、不主动提起。
+- 长期记忆：`memory/memory.md`，分节 Facts / Preferences / Commitments / Ongoing context，整体预算 6,000 字符。旧版本写在末尾的 `In progress` 小节已取消，`loadMemory` 会隐藏旧文件里残留的那一节，下一次 Dream 重写时消失。
 - 笔记：Dream 的输入除对话历史和当前记忆外，还有 `session/notes.json` 里的笔记。提示词要求每条笔记都体现在记忆或日记里；它读到的那些 id 与日记 / 记忆 / 历史 / 状态在同一个事务里删除。
-- 清空 `session/history.jsonl`，并把 `historyStartedAt` / `historyTokens` / `needsDream` / `dreamUrgency` / `dreamScheduledFor` 重置；`lastDreamAt` 记录结束时间。
+- 保留最近两轮对话（`src/assistant/retained-history.ts`）：从末尾往前数，用户消息、`[Reminder ...]`、`[Worker ...]` 各开启一轮，`[Dream ...]` 与 `[Fello ...]` 不开启；只留 user / assistant 的纯文本（工具调用与结果、思考、附件都去掉，图片与文件换成占位文字），合计最多 6,000 字符，单条超长保留头尾，超出时先整轮丢最旧的；末尾没有回复的用户消息也丢掉。这样不会出现缺失工具结果的非法历史（AI SDK 的 `MissingToolResultsError`），也让用户一句「选第二个」仍有可对应的上文。结果写入 `session/history.jsonl`，没有可保留的内容时才清空。`consolidatedMessages` 记下保留的条数；下一次 Dream 的最后一条 user 消息会说明开头这几条已整理过、只作上下文，不要再记。
+- 重置 `historyStartedAt` / `historyTokens` / `needsDream` / `dreamUrgency` / `dreamScheduledFor`；`lastDreamAt` 记录结束时间。
 - `chat/messages*.jsonl` 不删除，界面上的对话记录仍然保留。
 
 ### 事务提交
 
-日记、`memory.md`、清空的 `history.jsonl`、`state.json` 以及消耗的笔记属于一个事务，不会只落一半（`AssistantStorage.commitDream`）：
+日记、`memory.md`、保留后的 `history.jsonl`、`state.json` 以及消耗的笔记属于一个事务，不会只落一半（`AssistantStorage.commitDream`）：
 
 - 生成阶段只在内存里；模型失败或用户取消时不写任何文件。
 - 落盘阶段先把全部文件写进 `session/dream-txn/staging-<id>/`，并写一份列出「暂存文件 → 目标路径」的 `manifest.json`；随后把整个目录 rename 成 `commit-<id>`。这个 rename 是提交点：此前崩溃只会留下 `staging-*`，下次读取时直接丢弃。
@@ -318,14 +320,15 @@ Worker 是助理驱动的普通 ACP 会话，不是 Fello 的 session 记录，�
 | `thoughtLevel` | `auto` / `max` / `high` / `low` |
 | `contextUsedTokens` | 最近一轮 input + output token 数 |
 | `lastDreamAt` | 上次 Dream 结束时间 |
-| `historyStartedAt` | 当前 Dream 周期的起点；Dream 后清空 |
-| `historyTokens` | 历史序列化后的 token 数（不含 file / image 数据） |
+| `historyStartedAt` | 当前 Dream 周期的起点（第一条新消息的时间）；Dream 后清空 |
+| `historyTokens` | 新消息序列化后的 token 数（不含 file / image 数据，不含保留的旧消息） |
+| `consolidatedMessages` | 历史开头已被上次 Dream 整理、只作上下文保留的消息条数 |
 | `needsDream` / `dreamUrgency` | 是否需要 Dream，以及 `none` / `scheduled` / `required` |
 | `dreamScheduledFor` | 当前已武装的 Dream 目标时刻 |
 
 ### 两套历史
 
-- `session/history.jsonl`：模型可见的 `ModelMessage`，Dream 会清空它。
+- `session/history.jsonl`：模型可见的 `ModelMessage`，Dream 之后只保留最近两轮的纯文本。
 - `chat/messages*.jsonl`：UI 通知流，Dream 不清空。segment 0 为 `messages.jsonl`，后续为 `messages-000001.jsonl` 递增。
 - 助理的 `chat` 分段规则与普通会话一致：每个 segment 最多 20 个完整 user group 或 16 MiB；打开最新 segment 时若不足 20 个 user group 且存在前驱，会合并前驱，避免首屏过短。
 

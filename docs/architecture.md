@@ -162,7 +162,7 @@
 
 - **`assistant-agent.ts`**：实现 ACP Agent 接口，使用 AI SDK `streamText` 驱动来源 API Agent；管理模型 / 思考等级、系统提示词、工具集与 Dream 调度
 - **`storage.ts` / `config.ts`**：每助理的 `config.json`、`session/`、`chat/`、`memory/` 持久化与配置管理
-- **`dream.ts`**：结构化输出日记与长期记忆，随后清空模型可见历史
+- **`dream.ts`**：结构化输出日记与长期记忆，随后只保留最近两轮模型可见历史
 - **`filesystem-tool.ts`、`search-tool.ts`、`reminders/`、`worker/`、`diary-query.ts`**：文件工具、搜索工具、提醒服务、Worker 工具与日记检索子代理。文件访问与写保护由后端 `FilesystemModule` 统一实现
 - **`mcp-tools.ts`**：按助理配置懒连接 MCP Server；结果里的 image / audio / blob 经 `saveMcpMedia` 存成 workspace 文件
 - **`image-tool.ts`**：`image_read` / `image_analysis`，读图逻辑来自 `shared/node/image-vision.ts`
@@ -319,7 +319,7 @@ ACPBridge.onSessionUpdate
 
 - 会话层以 `assistant.isAssistantSession(sessionId)` 分派 `sendPrompt` / `cancelPrompt` / `getHistorySegment` / `models` / `thoughtLevels` / `isSessionStreaming`；`updateSession` / `deleteSession` 显式拒绝助理 id。
 - 每个助理有自己的 `ACPBridge`，由 `src/backend/assistant/index.ts` 统一富化通知、写入 `chat/messages*.jsonl` 并广播 `session-update`（助理是伪会话，`sessionId` 即 `assistantId`）。
-- 前端复用 `reduceSessionNotification`、`ChatArea`、气泡与用量条；助理自己的模型历史与 UI 通知流分开存储，Dream 只清空前者。
+- 前端复用 `reduceSessionNotification`、`ChatArea`、气泡与用量条；助理自己的模型历史与 UI 通知流分开存储，Dream 只裁剪前者（保留最近两轮）。
 
 完整架构、Dream、提醒、Worker 与数据布局见 [`docs/assistant.md`](./assistant.md)。
 

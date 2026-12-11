@@ -262,12 +262,13 @@ FELLO_DATA_ROOT=.fello-data
 | `contextUsedTokens` | `number` | 最近一轮 input + output token 数 |
 | `lastDreamAt` | `string \| null` | 上次 Dream 结束时间 |
 | `historyStartedAt` | `string \| null` | 当前 Dream 周期起点；Dream 后清空 |
-| `historyTokens` | `number` | 模型历史序列化后的 token 数 |
+| `historyTokens` | `number` | 新消息序列化后的 token 数（不含保留的旧消息） |
+| `consolidatedMessages` | `number` | 历史开头已被上次 Dream 整理、只作上下文保留的消息条数 |
 | `needsDream` | `boolean` | 是否需要 Dream |
 | `dreamUrgency` | `"none" \| "scheduled" \| "required"` | 触发级别 |
 | `dreamScheduledFor` | `string \| null` | 已武装的下一次 Dream 目标时刻 |
 
-`session/history.jsonl` 与 `chat/messages*.jsonl` 是两套不同的数据：前者给模型恢复上下文，Dream 会清空它；后者给界面重放通知，不会被 Dream 删除，不能互相替代。
+`session/history.jsonl` 与 `chat/messages*.jsonl` 是两套不同的数据：前者给模型恢复上下文，Dream 之后只保留最近两轮的纯文本；后者给界面重放通知，不会被 Dream 删除，不能互相替代。
 
 个人助理的完整机制（Dream 调度、提醒投递、worker 生命周期、事件协议）见 [Personal Assistant — 个人助理](./assistant.md)。
 

@@ -20,6 +20,11 @@ export type PersistedAssistantSession = {
   lastDreamAt: string | null;
   historyStartedAt: string | null;
   historyTokens: number;
+  /**
+   * How many messages at the start of the history a Dream already consolidated. They stay in
+   * the history as context (see retained-history.ts) but are not new material for the next Dream.
+   */
+  consolidatedMessages: number;
   needsDream: boolean;
   dreamUrgency: "none" | "scheduled" | "required";
   /**
@@ -38,14 +43,16 @@ export type AssistantNote = {
 };
 
 /**
- * Everything one Dream writes: the diary entry, the rewritten memory, the cleared model
- * history, the new session state and the notes it consumed. They commit together or not at
- * all — `memory: null` keeps the current memory (empty-memory protection) and is the only
- * conditional file.
+ * Everything one Dream writes: the diary entry, the rewritten memory, the model history that
+ * stays (the last exchanges, possibly none), the new session state and the notes it consumed.
+ * They commit together or not at all — `memory: null` keeps the current memory (empty-memory
+ * protection) and is the only conditional file.
  */
 export type DreamCommit = {
   diary: { fileName: string; content: string };
   memory: string | null;
+  /** The messages that stay in the history; empty clears it. */
+  history: ModelMessage[];
   session: PersistedAssistantSession;
   consumedNoteIds: string[];
 };
@@ -91,6 +98,16 @@ async function pathExists(target: string): Promise<boolean> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
   }
+}
+
+/**
+ * Earlier Dreams ended memory.md with an "In progress" snapshot of the last conversation. The
+ * last exchanges now stay in the history themselves, so that section is no longer written and
+ * an old one is hidden until the next Dream rewrites the file.
+ */
+function withoutLegacyInProgress(memory: string): string {
+  const index = memory.search(/^## In progress\b/m);
+  return index < 0 ? memory : `${memory.slice(0, index).trimEnd()}\n`;
 }
 
 function segmentFileName(id: number): string {
@@ -146,6 +163,12 @@ function parseAssistantSession(raw: string): PersistedAssistantSession | null {
         Number.isSafeInteger(parsed.historyTokens) &&
         parsed.historyTokens >= 0
           ? parsed.historyTokens
+          : 0,
+      consolidatedMessages:
+        typeof parsed.consolidatedMessages === "number" &&
+        Number.isSafeInteger(parsed.consolidatedMessages) &&
+        parsed.consolidatedMessages >= 0
+          ? parsed.consolidatedMessages
           : 0,
       needsDream: typeof parsed.needsDream === "boolean" ? parsed.needsDream : false,
       dreamUrgency: urgency === "scheduled" || urgency === "required" ? urgency : "none",
@@ -357,7 +380,7 @@ export class AssistantStorage {
 
   async loadMemory(): Promise<string> {
     await this.recoverDreamTransaction();
-    return (await readFileIfExists(this.memoryPath)) ?? "";
+    return withoutLegacyInProgress((await readFileIfExists(this.memoryPath)) ?? "");
   }
 
   private withNotes<T>(run: () => Promise<T>): Promise<T> {
@@ -498,7 +521,11 @@ export class AssistantStorage {
           commit.diary.content,
         );
         if (commit.memory !== null) await stage("memory.md", this.memoryPath, commit.memory);
-        await stage("history.jsonl", this.historyPath, "");
+        await stage(
+          "history.jsonl",
+          this.historyPath,
+          commit.history.map((message) => `${JSON.stringify(message)}\n`).join(""),
+        );
         await stage(
           "state.json",
           this.sessionStatePath,
