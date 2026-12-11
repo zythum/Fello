@@ -40,6 +40,7 @@ function toToolResult(reminder: ReminderView) {
     id: reminder.id,
     text: reminder.text,
     disabled: reminder.disabled,
+    notify: reminder.notify !== false,
     trigger: reminder.trigger,
     nextRunAt: reminder.nextRunAt === null ? null : new Date(reminder.nextRunAt).toISOString(),
     lastFiredAt: lastFiredAt === null ? null : new Date(lastFiredAt).toISOString(),
@@ -85,10 +86,23 @@ export function createReminderTools({
   return {
     reminder_create: tool({
       description:
-        "Create a reminder. It is delivered as a message in this chat at the given time. Give either at (one time) or cron (recurring). Create reminders only when the user asks for one.",
+        "Create a reminder. It is delivered as a message in this chat at the given time. Give either at (one time) or cron (recurring). Create reminders for the user only when the user asks for one. You may also create one for yourself to come back after a wait: use at, set notify to false, and delete it once it has fired.",
       inputSchema: z.object({
-        text: z.string().trim().min(1).max(500).describe("What to remind the user about."),
+        text: z
+          .string()
+          .trim()
+          .min(1)
+          .max(500)
+          .describe(
+            "What to remind the user about. For a reminder to yourself, a note to your future self about what to check.",
+          ),
         ...timeInputs,
+        notify: z
+          .boolean()
+          .optional()
+          .describe(
+            "Show a system notification when it is due. Defaults to true. Set false for a reminder to yourself, so the user is not disturbed; the message still arrives in this chat.",
+          ),
       }),
       execute: async (input, { toolCallId }) =>
         runWithToolUpdates(
@@ -99,6 +113,7 @@ export function createReminderTools({
               text: input.text,
               at: input.at === undefined ? undefined : parseIsoTime(input.at),
               cron: input.cron,
+              notify: input.notify,
             });
             return toToolResult(reminder);
           },

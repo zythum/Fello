@@ -16,6 +16,7 @@ const reminderSchema = z.object({
   text: z.string().min(1).max(500),
   trigger: triggerSchema,
   disabled: z.boolean(),
+  notify: z.boolean().optional(),
   firedAt: z.array(z.number().int().nonnegative()),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),

@@ -118,13 +118,20 @@ export class ReminderService {
     return reminder ? { ...reminder, nextRunAt: nextRunAt(reminder, this.now()) } : undefined;
   }
 
-  async create(input: { text: string; at?: number; cron?: string }): Promise<ReminderView> {
+  async create(input: {
+    text: string;
+    at?: number;
+    cron?: string;
+    notify?: boolean;
+  }): Promise<ReminderView> {
     const now = this.now();
     const reminder: Reminder = {
       id: this.options.store.newId(),
       text: input.text,
       trigger: toTrigger(input, now),
       disabled: false,
+      // Only the exception is stored, so a reminder that notifies looks like it always did.
+      ...(input.notify === false ? { notify: false } : {}),
       firedAt: [],
       createdAt: now,
       updatedAt: now,

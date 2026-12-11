@@ -189,6 +189,7 @@
     "reminders": {
       "title": "提醒",
       "empty": "当天没有提醒",
+      "silent": "不弹系统通知",
       "now": "现在",
       "status": {
         "disabled": "已停用",

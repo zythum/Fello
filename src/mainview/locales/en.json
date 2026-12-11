@@ -190,6 +190,7 @@
     "reminders": {
       "title": "Reminders",
       "empty": "No reminders on this day",
+      "silent": "No system notification",
       "now": "Now",
       "status": {
         "disabled": "Disabled",

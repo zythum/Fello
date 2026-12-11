@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight } from "lucide-react";
+import { BellOff, ChevronRight } from "lucide-react";
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatDiaryPeriod } from "@/lib/diary-format";
 import { request, subscribe } from "../../../../backend";
 import {
@@ -309,6 +310,26 @@ export function CalendarPanel({
                           <span className="text-[9px] tabular-nums text-muted-foreground/60">
                             ×{row.total}
                           </span>
+                        )}
+                        {row.reminder.notify === false && (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <span
+                                  className="shrink-0 text-muted-foreground/50"
+                                  aria-label={t(
+                                    "assistant.reminders.silent",
+                                    "No system notification",
+                                  )}
+                                />
+                              }
+                            >
+                              <BellOff className="size-3" />
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {t("assistant.reminders.silent", "No system notification")}
+                            </TooltipContent>
+                          </Tooltip>
                         )}
                       </span>
                       <TriggerLabel reminder={row.reminder} at={row.at} now={now} />

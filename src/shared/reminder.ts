@@ -8,6 +8,11 @@ export type Reminder = {
   trigger: ReminderTrigger;
   /** Paused by the user. Still listed, but never scheduled. */
   disabled: boolean;
+  /**
+   * False when the reminder is the assistant's own (for example to come back after a wait): the
+   * message still reaches the chat, but no system notification is shown. Missing means true.
+   */
+  notify?: boolean;
   /** Delivered trigger times, ascending. Oldest entries are dropped past MAX_FIRED_HISTORY. */
   firedAt: number[];
   createdAt: number;

@@ -444,7 +444,12 @@ function createAssistantRuntime(
       // The native notification is shown when a reminder is due, even if the chat message
       // waits for the assistant to be idle.
       const reminder = reminders.get(due.id);
-      if (reminder && !reminder.disabled && !wasFired(reminder, due.dueAt)) {
+      if (
+        reminder &&
+        !reminder.disabled &&
+        reminder.notify !== false &&
+        !wasFired(reminder, due.dueAt)
+      ) {
         ctx.sendEvent("assistant-reminder-due", {
           assistantId,
           name: getName(),

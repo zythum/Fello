@@ -97,7 +97,7 @@
 | `current_time` | 当前时间，可指定 IANA 时区 |
 | `diary_query` | 由一个只读子代理检索日记（`list_diaries` / `grep_diaries` / `read_diary`）并回答 |
 | `note_add` / `note_list` / `note_delete` | 随手记笔记，详见「笔记」一节。`note_add` 返回 `{ id, createdAt }`，`note_delete` 返回 `{ deleted }`；修改笔记用「删除再新增」，没有 update |
-| `reminder_create` / `reminder_list` / `reminder_occurrences` / `reminder_update` / `reminder_delete` | 用户提醒 |
+| `reminder_create` / `reminder_list` / `reminder_occurrences` / `reminder_update` / `reminder_delete` | 用户提醒；也供助理给自己设置「等一会儿再回来看」的提醒（见「提醒」） |
 | `fs_list` / `fs_stat` / `fs_read` / `fs_write` / `fs_edit` / `fs_move` / `fs_delete` | 文件列出、查看状态、读写、编辑、移动、删除。`fs_read` / `fs_write` / `fs_edit` / `fs_move` / `fs_delete` 带可选参数 `purpose`（一句话说明为什么调用），聊天标题显示为 `Read: <purpose>` 等，只用于展示，取首行并截断到 80 字符 |
 | `grep` / `glob` / `file_outline` | 搜索与文件结构预览。参数、描述和返回文本与会话的 search MCP 完全一致（共用 `mcp-search-schema.ts`，其中也放结果文本的格式化函数），实现是 `SearchModule` 的进程内方法。`grep` / `glob` 带可选参数 `purpose`，用作聊天标题（`Search: <purpose>` / `Find: <purpose>`） |
 | `Shell` | 在 workspace 或指定目录执行终端命令。`command` 是整条命令行，经系统 shell 启动（macOS / Linux 为 `sh`，Windows 为 `cmd.exe`），引号由模型自行处理。参数：`command`、`cwd`、`env`、`outputByteLimit`（上限 4 MB）、`timeoutSeconds`、`purpose`。命令退出后不再等待它遗留的后台任务，并会结束这些任务（先 SIGTERM，1 秒后仍未退出则 SIGKILL）；`timeoutSeconds` 为 1 到 86400 秒，`command` 不能为空，`cwd` 不存在时直接报出路径。输出去除颜色码、保留尾部，返回模型的部分不超过 30 KB；删除文件和 workspace 外写入仍应使用 `fs_delete` / `fs_write` |
@@ -222,16 +222,17 @@ Dream 完成后（`reason: "completed"`）通过 wake 注入 `[Dream event="comp
 
 ## 提醒（Reminders）
 
-- 存储：`reminders/reminders.json`，每条包含 `id`、`text`、`trigger`、`disabled`、`firedAt`、`createdAt`、`updatedAt`。
+- 存储：`reminders/reminders.json`，每条包含 `id`、`text`、`trigger`、`disabled`、`notify`（可选，只在为 `false` 时写入，缺省按 `true`）、`firedAt`、`createdAt`、`updatedAt`。
 - `trigger` 二选一：`{ type: "once", at }` 或 `{ type: "cron", expr }`（5 段式，服务端本地时区）。
 - 提醒定时器只在助理 runtime 启动期间运行；停用助理不会弹通知。
 - 一次性提醒只有在「到点前已武装」时才会触发。应用关闭期间错过的一次性提醒保持错过状态，不会补发。
 - 到点时：
-  1. 立即广播 `assistant-reminder-due`，由主进程决定是否显示系统通知。
+  1. 立即广播 `assistant-reminder-due`，由主进程决定是否显示系统通知；`notify` 为 `false` 的提醒不广播，也就不弹系统通知。
   2. 生成一条 wake 消息（`[Reminder id="..."] text`），等待助理连接且空闲（非流式、非 Dream）后注入聊天。
   3. 提醒 wake 最多等待 1 小时；过期丢弃。投递失败会带 `retry="N"` 重试，避免模型把同一条提醒当成多次用户输入。
   4. 投递成功后写入 `firedAt`；一次性提醒随即停止。
-- 日历面板按天展示提醒触发时间、倒计时 / 已触发 / 已错过状态，以及当天的日记条目。Dream 完成后会自动刷新日记列表。
+- 助理给自己等待：系统提示词要求助理不要用 `sleep` 或循环轮询去等（一轮不结束，用户的新消息就进不来），超过约 10 秒的等待改为 `reminder_create`（一次性 `at`、`notify=false`、正文写成给将来自己的说明），简短告知用户后结束这一轮；被 `[Reminder ...]` 唤醒、检查完后用 `reminder_delete` 删掉。该提醒仍出现在提醒列表和日历里，直到被删除，聊天里也能看到那条唤醒消息；助理忘记删除只会留下一条已触发的一次性提醒。
+- 日历面板按天展示提醒触发时间、倒计时 / 已触发 / 已错过状态，以及当天的日记条目；`notify` 为 `false` 的提醒在时间旁显示静音图标（悬停提示「不弹系统通知」）。Dream 完成后会自动刷新日记列表。
 
 ## Worker（后台子代理）
 
