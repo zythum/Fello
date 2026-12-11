@@ -324,14 +324,17 @@ export class WorkerManager implements WorkerService {
     const prompt = `${instructions ? `${instructions}\n\n---\n` : ""}${input.message}${WORKER_REPORT_FOOTER}`;
 
     const segmentId = await this.store.beginTurn(handle.record.id);
-    await this.store.append(handle.record.id, {
+    const userNotification: SessionNotificationFelloExt = {
       sessionId: handle.record.resumeId,
       update: {
         sessionUpdate: "user_message_chunk",
         content: { type: "text", text: prompt },
         _meta: { fello: { receivedAt: startedAt, displayId: turnId } },
       },
-    });
+    };
+    await this.store.append(handle.record.id, userNotification);
+    // 与 handleNotification 一致：落盘后再推送，否则已打开的详情视图要刷新才能看到这条消息。
+    this.options.onNotification?.(handle.record.id, userNotification);
     await this.store.appendTurn(handle.record.id, {
       turnId,
       prompt,
