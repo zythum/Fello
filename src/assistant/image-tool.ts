@@ -56,6 +56,20 @@ export function createImageTools(deps: ImageToolsDeps) {
     }));
   }
 
+  /**
+   * The files the call looks at, as absolute paths for the chat's file links. A path that cannot
+   * be resolved (for example an empty one) is left out: the call itself reports it as a failure.
+   */
+  function locationsOf(images: Array<{ name: string; path: string }>) {
+    return images.flatMap((image) => {
+      try {
+        return [{ path: resolveUserPath(image.path, deps.workspace) }];
+      } catch {
+        return [];
+      }
+    });
+  }
+
   const imageRead = tool({
     description: `Load local image files into the conversation so you can see them directly.
 
@@ -73,6 +87,7 @@ ${NORMALIZATION_NOTE}`,
           title: `image_read ${images.map((image) => image.name).join(", ")}`,
           kind: "read",
           rawInput: { images },
+          locations: locationsOf(images),
         },
         async () => {
           await assertVisionSupport();
@@ -137,6 +152,7 @@ Provide a specific query describing what you want to know about the images. The 
           title: `image_analysis ${images.map((image) => image.name).join(", ")}`,
           kind: "read",
           rawInput: { images, query },
+          locations: locationsOf(images),
         },
         async () => {
           await assertVisionSupport();

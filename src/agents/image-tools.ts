@@ -6,6 +6,7 @@ import {
   type TextPart,
   type ToolSet,
 } from "ai";
+import { resolve } from "path";
 import { z } from "zod";
 import {
   BATCH_GUIDANCE,
@@ -108,6 +109,7 @@ Provide a specific query describing what you want to know about the images — t
             kind: "read" as const,
             status: "in_progress",
             rawInput: { images, query },
+            locations: images.map((image) => ({ path: resolve(params.cwd, image.path) })),
           },
         });
       }
@@ -221,6 +223,7 @@ ${NORMALIZATION_NOTE}`,
             kind: "read" as const,
             status: "in_progress",
             rawInput: { images },
+            locations: images.map((image) => ({ path: resolve(params.cwd, image.path) })),
           },
         });
       }
