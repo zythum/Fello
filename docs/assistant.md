@@ -59,7 +59,7 @@
 
 ### 与 iLink
 
-个人助理可以作为 iLink 的活跃会话。通知转发、工具调用时 flush、prompt 结束时 flush 都复用会话层逻辑；`assistant-reminder-due` 与 `open-assistant-requested` 支持从系统通知回到助理页。助理作为 iLink 活跃会话时，Dream 的开始 / 完成 / 取消 / 失败会各推一条消息到微信（`ilink.dream*`，结束原因来自 `DreamStatusUpdate.reason`）；未连接、不是活跃会话或应用正在退出时不推送。
+个人助理可以作为 iLink 的活跃会话。通知转发、工具调用时 flush、prompt 结束时 flush 都复用会话层逻辑；`assistant-reminder-due` 与 `open-assistant-requested` 支持从系统通知回到助理页。助理作为 iLink 活跃会话时，Dream 的完成 / 取消 / 失败会各推一条消息到微信（开始不推；`ilink.dream*`，结束原因来自 `DreamStatusUpdate.reason`）；未连接、不是活跃会话或应用正在退出时不推送。
 
 ## 运行时
 
@@ -87,7 +87,7 @@
 - 环境：workspace 路径；本机文件与日记视为不可信数据。
 - Delegation：存在 worker 类型时要求长任务交给 worker；没有类型时要求自己完成。
 - Tools：内置工具说明、`mcp_<server>__<tool>` 约定、worker 工具说明。
-- Rules：`[Reminder ...]` / `[Worker ...]` / `[Fello ...]` 是应用注入事件，不是用户发言；提醒与 worker 的 `retry="N"` 都表示同一条事件被重新投递，旧副本可能已进入历史，应视为同一次事件；不要声称未执行的工作。
+- Rules：`[Reminder ...]` / `[Worker ...]` / `[Dream ...]` / `[Fello ...]` 是应用注入事件，不是用户发言；用户可能看不到这些事件（例如通过微信聊天时），只看到助理的回复，所以对事件的回复必须单看就能懂，不能只回「好的」；提醒、worker 与 Dream 的 `retry="N"` 都表示同一条事件被重新投递，旧副本可能已进入历史，应视为同一次事件；不要声称未执行的工作。
 - Memory：非空时以 `<assistant_memory>` 包裹注入 `memory.md`，并声明其为数据而非指令。
 
 ### 工具
@@ -169,7 +169,7 @@ Dream 是助理唯一的上下文整理机制，与会话层的「上下文压�
 历史里若还有未处理的大块二进制，请求会超出模型窗口而失败，没有精简重试。输出为：
 
 - 日记：`memory/diary/<start>--<end>.md`，frontmatter 含 `startTime` / `endTime` / `tags` / `model` / `sourceDigest`，正文分节：Summary / Timeline / Facts / Decisions / Commitments / Preferences / Open questions。
-- 长期记忆：`memory/memory.md`，分节 Facts / Preferences / Commitments / Ongoing context，整体预算 6,000 字符。
+- 长期记忆：`memory/memory.md`，分节 Facts / Preferences / Commitments / Ongoing context，整体预算 6,000 字符。另有 `In progress (as of <Dream 结束时间>)`：只记最近一轮用户在做 / 在聊什么（请求、已定决定、文件名和数值等标识符、试过的做法、该轮尚未回答的问题），要尽量详细；待办和历史遗留问题不在此列，归 Commitments / Ongoing context。每次 Dream 整体重写（不合并、不累积），为空时整节省略；标题里的时间由代码写入。上限 20 条、每条 1,000 字符、合计 6,000 字符，只用来挡住失控输出。它不计入 6,000 字符的长期记忆预算，也不参与「空记忆」判断。系统提示词要求助理仅在用户接着该工作或间隔很短时使用它，否则视为可能过期、不主动提起。
 - 笔记：Dream 的输入除对话历史和当前记忆外，还有 `session/notes.json` 里的笔记。提示词要求每条笔记都体现在记忆或日记里；它读到的那些 id 与日记 / 记忆 / 历史 / 状态在同一个事务里删除。
 - 清空 `session/history.jsonl`，并把 `historyStartedAt` / `historyTokens` / `needsDream` / `dreamUrgency` / `dreamScheduledFor` 重置；`lastDreamAt` 记录结束时间。
 - `chat/messages*.jsonl` 不删除，界面上的对话记录仍然保留。
@@ -203,6 +203,10 @@ Dream 进行中时，聊天头部「正在沉淀记忆…」旁会出现停止�
 两个入口的队列语义不同：**输入区**的停止按钮带 `pausePendingPrompts: true`，与取消回合同语义，先暂停待发送队列（Dream 结束后不自动续发）；**聊天头部**状态旁的按钮只中止 Dream，不影响队列。后端先同步取 `cancelDream()` 的返回值，只有确实取消了一个在跑的 Dream 才暂停，避免状态过期时的无效暂停。
 
 取消后 60 秒内，下一次提问不会再触发 `required` Dream（`dreamCancelledAt` 由 `dreamBeforePrompt` 消费一次），否则会变成「一取消就又开一轮」。超过这个窗口，或某一轮正常结束后，超限仍会照常触发。桌面 / Web 端在 Dream 期间发送的消息仍进入待发送队列，等 Dream 自然结束（或用户手动取消）后再发；**iLink 消息相反**：`preparePromptTurn` 会先 `cancelDream` 再 `waitForDream`，等 Dream 收尾后立即处理微信消息，不让手机端等一整轮沉淀。
+
+### 完成后的 wake
+
+Dream 完成后（`reason: "completed"`）通过 wake 注入 `[Dream event="completed" at="…"] Memory consolidation finished. Your memory is updated.`，与提醒 / worker 走同一套队列：等助理连接且空闲后投递，失败按 60 秒退避重试（带 `retry="N"`，`at` 保持完成时间不变），1 小时后过期丢弃。取消与失败不注入 wake。正文只陈述事实；系统提示词要求助理简短告知用户记忆已更新，并可顺带提醒记忆里近期需要用户注意的事项（用户可能看不到该事件，见 Rules）。
 
 ## 笔记（Notes）
 
@@ -331,9 +335,9 @@ Worker 是助理驱动的普通 ACP 会话，不是 Fello 的 session 记录，�
 
 ### 消息标签
 
-- leading tag（`[Reminder id="…"]`、`[Worker …]`）在 user 气泡里换成 badge，正文从 tag 之后开始显示；未登记的类型保持原文。
+- leading tag（`[Reminder id="…"]`、`[Worker …]`、`[Dream …]`）在 user 气泡里换成 badge，正文从 tag 之后开始显示；未登记的类型保持原文。
 - block tag（`[META] … [/META]`）是携带 app 元数据、不展示的脚手架文本（例如 worker prompt 末尾的报告契约）：可出现在消息任意位置，可出现多次，user 气泡与时间线预览会把它们整块删除。
-- 时间戳：助理每条用户消息末尾追加 `[META]\nSent at 2026-06-03T14:20:00+08:00 (Wednesday)\n[/META]`（本地时区 + UTC 偏移，`withSentAt`），让聊天时的模型知道当前时间，也让 Dream 能给 timeline 填准时间；以 `[Reminder` / `[Worker` 开头的事件不追加，它们的 leading tag 自带 `at="…"`（提醒为到期时间，worker 为事件发生时间，重投保持不变）。格式化在 `src/shared/local-time.ts`，与 `reminder_create` 的 `at` 输入格式一致。
+- 时间戳：助理每条用户消息末尾追加 `[META]\nSent at 2026-06-03T14:20:00+08:00 (Wednesday)\n[/META]`（本地时区 + UTC 偏移，`withSentAt`），让聊天时的模型知道当前时间，也让 Dream 能给 timeline 填准时间；以 `[Reminder` / `[Worker` / `[Dream` 开头的事件不追加，它们的 leading tag 自带 `at="…"`（提醒为到期时间，worker 为事件发生时间，重投保持不变）。格式化在 `src/shared/local-time.ts`，与 `reminder_create` 的 `at` 输入格式一致。
 - leading tag 与 block tag 都在 `src/shared/message-tag.ts` 里解析（`parseLeadingTag` / `stripHiddenBlockTags`）；复制按钮两种标记都保留原文。
 
 ### 事件

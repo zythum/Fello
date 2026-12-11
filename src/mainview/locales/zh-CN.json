@@ -1120,7 +1120,8 @@
     "copy": "复制",
     "locate": "定位",
     "reminder": "提醒",
-    "worker": "子代理"
+    "worker": "子代理",
+    "dream": "记忆沉淀"
   },
   "session": {
     "usageSummary": "{{total}} tk  ( ↓ {{input}}  ↑ {{output}}{{cachedPart}} )",

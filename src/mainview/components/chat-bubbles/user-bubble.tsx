@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { copyText } from "@/lib/clipboard";
 import {
   Bell,
+  BrainCog,
   ChevronsUpDown,
   ChevronsDownUp,
   Copy,
@@ -37,6 +38,12 @@ const TAG_BADGES: Record<
     className: "text-sky-400",
     labelKey: "userBubble.worker",
     fallback: "Worker",
+  },
+  Dream: {
+    icon: BrainCog,
+    className: "text-violet-400",
+    labelKey: "userBubble.dream",
+    fallback: "Dream",
   },
 };
 

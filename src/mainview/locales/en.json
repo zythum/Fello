@@ -1121,7 +1121,8 @@
     "copy": "Copy",
     "locate": "Locate",
     "reminder": "Reminder",
-    "worker": "Worker"
+    "worker": "Worker",
+    "dream": "Dream"
   },
   "session": {
     "usageSummary": "{{total}} tk  ( ↓ {{input}}  ↑ {{output}}{{cachedPart}} )",

@@ -315,11 +315,12 @@ function createAssistantRuntime(
   };
   const dreamWaiters = new Set<() => void>();
 
-  // Wakes are messages injected into the assistant's chat: reminder deliveries and worker
-  // events. They wait until the assistant is connected and idle. A reminder wake that cannot be
-  // delivered within REMINDER_WAKE_EXPIRY_MS is dropped; failed worker wakes keep retrying in
-  // backoff, but don't count as "active" while they wait (so they don't block pending prompts).
-  const REMINDER_WAKE_EXPIRY_MS = 60 * 60 * 1000;
+  // Wakes are messages injected into the assistant's chat: reminder deliveries, Dream
+  // completions and worker events. They wait until the assistant is connected and idle. A
+  // reminder or Dream wake that cannot be delivered within WAKE_EXPIRY_MS is dropped; failed
+  // worker wakes keep retrying in backoff, but don't count as "active" while they wait (so they
+  // don't block pending prompts).
+  const WAKE_EXPIRY_MS = 60 * 60 * 1000;
   type Wake = {
     key: string;
     at: number;
@@ -469,7 +470,7 @@ function createAssistantRuntime(
           return `${tag} ${reminder?.text ?? ""}`;
         },
         at: due.dueAt,
-        expireMs: REMINDER_WAKE_EXPIRY_MS,
+        expireMs: WAKE_EXPIRY_MS,
         isValid: () => {
           const current = reminders.get(due.id);
           return !!current && !current.disabled && !wasFired(current, due.dueAt);
@@ -485,6 +486,30 @@ function createAssistantRuntime(
       });
     },
   });
+
+  /**
+   * Dream 完成后注入 `[Dream event="completed"]`。用户（尤其是微信端）看不到这条事件，
+   * 系统提示词要求助理据此用一句话告知用户记忆已更新。
+   */
+  function enqueueDreamWake(): void {
+    const completedAt = Date.now();
+    enqueueWake({
+      key: `dream:${randomUUID()}`,
+      render: (attempt) => {
+        // retry counts retries, not attempts: the second delivery carries retry="1".
+        const retry = attempt - 1;
+        // at is the completion time, not the delivery time, so a retry keeps the same value.
+        const at = formatLocalIso(completedAt);
+        const tag =
+          retry > 0
+            ? `[Dream event="completed" at="${at}" retry="${retry}"]`
+            : `[Dream event="completed" at="${at}"]`;
+        return `${tag} Memory consolidation finished. Your memory is updated.`;
+      },
+      at: completedAt,
+      expireMs: WAKE_EXPIRY_MS,
+    });
+  }
 
   function enqueueWake(wake: Wake): void {
     pendingWakes.push(wake);
@@ -584,7 +609,7 @@ function createAssistantRuntime(
   }
 
   /**
-   * 把 Dream 的开始 / 结束 / 取消推到微信。
+   * 把 Dream 的结果（完成 / 取消 / 失败）推到微信；开始不推。
    *
    * 只推给「iLink 当前选中的正是这个助理」的用户，与普通回复的转发范围一致；
    * 断连或重启（status 已不是 connected）时不推，避免关应用时冒出一条「已取消」。
@@ -595,9 +620,9 @@ function createAssistantRuntime(
     if (!ilinkBridge?.isConnected || !userId) return;
     if (deps.ilink.getActiveSessionId() !== assistantId) return;
     if (status.connectionStatus !== "connected") return;
-    const key = update.dreaming
-      ? "ilink.dreamStarted"
-      : update.reason === "completed"
+    if (update.dreaming) return;
+    const key =
+      update.reason === "completed"
         ? "ilink.dreamCompleted"
         : update.reason === "cancelled"
           ? "ilink.dreamCancelled"
@@ -757,6 +782,8 @@ function createAssistantRuntime(
           onDreamStatus: (update) => {
             updateStatus({ dreaming: update.dreaming, dreamError: update.error });
             notifyIlinkDreamStatus(update);
+            // 只有完成才唤醒助理：取消是用户主动停止，失败时历史还在，没有新结果可读。
+            if (!update.dreaming && update.reason === "completed") enqueueDreamWake();
             // Dream 结束后先恢复 wake；待发送队列通过 onIdle 事件得到通知，
             // wake 清空后再继续；已暂停的队列仍等用户主动发送。
             if (!update.dreaming) void drainWakes();

@@ -18,7 +18,6 @@
     "promptMaxTurnRequests": "⚠️ Reached maximum turn limit",
     "promptRefusal": "⚠️ Model refused to respond",
     "promptCancelled": "⚠️ Generation was cancelled",
-    "dreamStarted": "🌙 Dream started — consolidating this conversation…",
     "dreamCompleted": "🌙 Dream finished — memory updated.",
     "dreamCancelled": "🌙 Dream cancelled — nothing was written.",
     "dreamFailed": "🌙 Dream failed — memory left unchanged.",

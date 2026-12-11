@@ -100,7 +100,7 @@ A manual run only requires the assistant to be connected, idle, have a model, an
 ### What Happens
 
 1. The assistant reviews the conversation and writes a diary entry (summary, timeline, facts, decisions, commitments, preferences, open questions).
-2. It rewrites long-term memory (facts, preferences, open commitments, ongoing context).
+2. It rewrites long-term memory (facts, preferences, open commitments, ongoing context) and a detailed "in progress" note about where the latest exchange stopped, so it can pick the conversation back up.
 3. The diary goes to `memory/diary/`; memory goes to `memory/memory.md`.
 4. Model history is cleared; later turns continue from memory.
 
