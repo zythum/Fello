@@ -207,9 +207,9 @@ function SessionImpl({ session }: { session: SessionInfo }) {
           <ResizablePanel
             id="panel"
             groupResizeBehavior="preserve-pixel-size"
-            defaultSize={250}
+            defaultSize={280}
             minSize={250}
-            maxSize={panelOpen ? 400 : 0}
+            maxSize={panelOpen ? 320 : 0}
             inert={!panelOpen}
           >
             <Panel

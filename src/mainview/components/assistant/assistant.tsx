@@ -218,7 +218,7 @@ export function Assistant({ assistantId }: { assistantId: string }) {
           groupResizeBehavior="preserve-pixel-size"
           defaultSize={280}
           minSize={250}
-          maxSize={panelOpen ? 400 : 0}
+          maxSize={panelOpen ? 320 : 0}
           inert={!panelOpen}
         >
           <Panel
