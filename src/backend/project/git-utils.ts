@@ -56,10 +56,15 @@ export async function getGitStatus(
   cwd: string,
 ): Promise<{ branch: string; files: Record<string, string> } | null> {
   try {
+    // GIT_OPTIONAL_LOCKS=0：git status 默认会顺手刷新 .git/index 的 stat 缓存，
+    // 这个写入会被 git 目录 watcher 看到并再触发一次状态刷新；关掉后 status 只读。
+    // 用环境变量而不是 --no-optional-locks 选项：该选项 git 2.15 才有，旧版会报
+    // unknown option 导致整个 git 状态消失；环境变量在旧版里会被直接忽略。
     const { stdout } = await execFileAsync("git", ["status", "--porcelain", "-b", "-z"], {
       cwd,
       timeout: 2000,
       maxBuffer: 10 * 1024 * 1024,
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
     });
     const lines = stdout.split("\0").filter(Boolean);
     if (lines.length === 0) return null;
@@ -85,6 +90,25 @@ export async function getGitStatus(
       files[toPosixPath(path)] = status;
     }
     return { branch, files };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves the absolute git directory of the repository containing `cwd`.
+ * Handles worktrees and submodules (where `.git` is a file) and `cwd` being a
+ * subdirectory of the repository. Returns null when `cwd` is not inside a git
+ * repository or git is unavailable.
+ */
+export async function getGitDir(cwd: string): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync("git", ["rev-parse", "--absolute-git-dir"], {
+      cwd,
+      timeout: 3000,
+    });
+    const dir = stdout.trim();
+    return dir || null;
   } catch {
     return null;
   }

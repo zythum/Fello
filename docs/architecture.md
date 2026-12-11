@@ -91,7 +91,7 @@
 - **`src/backend/search/file-outline.ts`**：基于 tree-sitter WASM 的文件大纲提取
 - **`src/backend/serve-file.ts`**：安全文件服务（路径穿越防护、MIME 检测、index.html fallback、单段 `Range` 解析 → 206 分片流式返回 / 416；音视频拖动进度条与大文件播放依赖它）
 - **`src/backend/proxy.ts`**：HTTP/HTTPS 代理配置模块（基于 undici + proxy-agent），为 Agent API 请求和图片生成提供代理支持
-- **`src/backend/watcher.ts`**：文件外部修改监听（基于 @parcel/watcher），检测工作区文件变更并广播 `fs-changed` 事件
+- **`src/backend/watcher.ts`**：文件外部修改监听（基于 @parcel/watcher），检测工作区文件变更并广播 `fs-changed` 事件；另用 `fs.watch` 非递归监听 git 目录的 `index`、`HEAD`、`logs/HEAD`（固定 2 个监听，与分支数、`.git` 内目录数无关），广播 `git-changed` 事件
 - **`src/backend/i18n.ts`**：后端国际化模块，提供主进程侧的翻译能力
 - **`src/backend/agent/agent-bridge.ts`**：Agent 进程生命周期管理，根据 Agent 类型（Stdio/API）路由到对应的 spawner
 - **`src/backend/agent/agent-terminal-manager.ts`**：管理 Agent 请求创建的独立终端进程

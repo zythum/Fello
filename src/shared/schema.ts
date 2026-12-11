@@ -1752,6 +1752,11 @@ export type FelloIPCEvents = {
    * `selfChanges` 为可选字段：由应用自身写入（如编辑器保存）触发的变更子集，前端可按需忽略。
    */
   "fs-changed": { projectId: string; changes: string[]; selfChanges?: string[] };
+  /**
+   * 项目的 git 状态可能已变化（暂存、提交、切换分支等只改 `.git` 的操作）。
+   * 工作区文件本身的变化走 `fs-changed`；本事件只覆盖 `.git` 内 index / HEAD 的变化。
+   */
+  "git-changed": { projectId: string };
   /** Prompt 开始处理（个人助理的轮次也走这里，`sessionId` 即 `assistantId`） */
   "prompt-start": { sessionId: string };
   /** Prompt 处理结束（个人助理的轮次也走这里，`sessionId` 即 `assistantId`） */

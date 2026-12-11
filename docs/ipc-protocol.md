@@ -246,6 +246,7 @@ sendPrompt: {
 | `projects-changed` | `void` | 项目列表变更（新增/删除/重命名） |
 | `sessions-changed` | `void` | 会话列表变更 |
 | `fs-changed` | `{ projectId, changes, selfChanges? }` | 文件系统变更（selfChanges 为应用自写触发的子集） |
+| `git-changed` | `{ projectId }` | 项目 git 状态可能已变化（只改 `.git` 的暂存、提交、切换分支等；工作区文件变化走 `fs-changed`） |
 | `prompt-start` | `{ sessionId }` | Prompt 开始处理；个人助理的轮次也走这里（`sessionId` = `assistantId`） |
 | `prompt-end` | `{ sessionId, stopReason?, error? }` | Prompt 处理结束；个人助理的轮次也走这里 |
 | `pending-prompts-changed` | `{ sessionId, prompts: PendingPromptInfo[], autoSend }` | 待发送列表或自动发送状态变更（入队 / 取消 / 暂停 / 自动发送后） |

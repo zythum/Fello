@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { fileSourceKey, type FileSource } from "../../../../../shared/file-source";
 import { fileSourcePathname } from "../../../../lib/file-source";
 import { resolveFileUrl } from "../../../../lib/file-url";
+import { subscribe } from "../../../../backend";
 import { parseFileReference } from "../../../common/file-reference";
 
 interface UseFileOptions {
@@ -233,6 +234,38 @@ export function useFile(
       controller.abort();
     };
   }, [sourceKey, pathname, baseUrl, encoding, gitHead, maxSize, t, reloadToken, source.source]);
+
+  // 提交、切换分支后 HEAD 版本会变，而工作区文件不一定变（不触发 fs-changed）：
+  // 只重新拉取 HEAD 内容，不重读工作区文件，避免覆盖正在进行的编辑。
+  const gitProjectId = source.source === "project" ? source.projectId : null;
+  useEffect(() => {
+    if (!gitHead || !gitProjectId) return;
+    let controller: AbortController | null = null;
+    const handler = (payload: { projectId: string }) => {
+      if (payload.projectId !== gitProjectId) return;
+      controller?.abort();
+      const current = new AbortController();
+      controller = current;
+      void (async () => {
+        try {
+          const res = await fetch(resolveFileUrl(`${pathname}?git-ref=HEAD`), {
+            cache: "no-store",
+            signal: current.signal,
+          });
+          const text = res.ok ? await res.text() : "";
+          // 主加载尚未完成时（gitContent 为 null）不更新，避免先于 content 到位而闪出整文件被删除的 diff
+          if (!current.signal.aborted) setGitContent((prev) => (prev === null ? prev : text));
+        } catch {
+          // 请求被取消或失败时保留旧内容
+        }
+      })();
+    };
+    subscribe.on("git-changed", handler);
+    return () => {
+      subscribe.off("git-changed", handler);
+      controller?.abort();
+    };
+  }, [gitHead, gitProjectId, pathname]);
 
   return {
     content,

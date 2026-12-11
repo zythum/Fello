@@ -1,4 +1,4 @@
-import { statSync } from "fs";
+import { statSync, watch, type FSWatcher } from "fs";
 import watcher from "@parcel/watcher";
 import { join, relative } from "path";
 import type { BackendContext } from "./types";
@@ -6,6 +6,7 @@ import { toPosixPath } from "../shared/node/path-utils";
 import { isSelfWrite } from "./self-write";
 import { assistantProjectId } from "../shared/assistant";
 import { assistantWorkspacePath, listAssistantConfigs } from "../assistant/config";
+import { getGitDir } from "./project/git-utils";
 
 const MAX_BATCH_CHANGES = 1000;
 
@@ -22,6 +23,102 @@ const IGNORE = [
   "**/__pycache__/**",
 ];
 
+/**
+ * 监听 git 目录里会影响 `git status` / HEAD 内容的文件，监听数固定为 2（git 目录本身 + `logs/`），
+ * 与分支数、提交数、`.git` 里有多少其他目录（objects、annex、modules 等）都无关。
+ *
+ * 之所以不用 @parcel/watcher：它只有 ignore 没有 include，并且递归监听。Linux 上递归监听
+ * 每个目录占一个 inotify watch，黑名单写不全就会把 `.git` 里未知的大目录也监听起来。
+ * `fs.watch` 不递归，只看这两个目录的直接子项。
+ *
+ * 关心的文件：
+ * - `index`：暂存、取消暂存、`rm --cached` 等
+ * - `HEAD`：切换分支、detached HEAD
+ * - `logs/HEAD`：HEAD 的 reflog，commit / reset / merge / rebase 等移动 HEAD 的操作都会追加一行，
+ *   因此不必监听 `refs/**`
+ *
+ * git 更新 `index` / `HEAD` 是「写 .lock 再重命名」，目录监听能收到重命名事件；`*.lock` 本身被忽略。
+ */
+interface GitDirWatcher {
+  close: () => void;
+}
+
+function watchGitDir(
+  gitDir: string,
+  onChange: () => void,
+  options: { debounceMs?: number; onError?: (error: unknown) => void } = {},
+): GitDirWatcher {
+  const { debounceMs = 200, onError } = options;
+  let closed = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let logsWatcher: FSWatcher | null = null;
+
+  const trigger = () => {
+    if (closed) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      if (!closed) onChange();
+    }, debounceMs);
+  };
+
+  const openWatcher = (
+    dir: string,
+    isRelevant: (filename: string) => boolean,
+    onBroken?: () => void,
+  ): FSWatcher => {
+    const fsWatcher = watch(dir, { persistent: false }, (_event, filename) => {
+      // 个别平台拿不到文件名，保守地当作相关
+      if (filename === null || filename === undefined) return trigger();
+      const name = filename.toString();
+      if (isRelevant(name)) trigger();
+    });
+    // 目录被删除等情况会抛 error；不处理会变成未捕获异常，拖垮整个进程
+    fsWatcher.on("error", (error) => {
+      onError?.(error);
+      onBroken?.();
+    });
+    return fsWatcher;
+  };
+
+  // `logs/` 不一定存在（新仓库第一次提交前，或 core.logAllRefUpdates=false）；缺失时跳过，
+  // 等 git 目录里出现 `logs` 再补上。`logs/` 被删除导致监听出错时同样关掉并置空，
+  // 之后它重新出现会再补上。
+  const tryOpenLogsWatcher = () => {
+    if (closed || logsWatcher) return;
+    try {
+      const opened: FSWatcher = openWatcher(
+        join(gitDir, "logs"),
+        (name) => name === "HEAD",
+        () => {
+          opened.close();
+          if (logsWatcher === opened) logsWatcher = null;
+        },
+      );
+      logsWatcher = opened;
+    } catch {
+      logsWatcher = null;
+    }
+  };
+
+  const gitDirWatcher = openWatcher(gitDir, (name) => {
+    if (name === "logs") tryOpenLogsWatcher();
+    return name === "index" || name === "HEAD" || name === "logs";
+  });
+  tryOpenLogsWatcher();
+
+  return {
+    close() {
+      closed = true;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      gitDirWatcher.close();
+      logsWatcher?.close();
+      logsWatcher = null;
+    },
+  };
+}
+
 export interface WatcherModule {
   syncWatchers: () => Promise<void>;
   stopAll: () => Promise<void>;
@@ -30,6 +127,9 @@ export interface WatcherModule {
 export function createWatcherModule(ctx: BackendContext): WatcherModule {
   const { sendEvent, storage } = ctx;
   const subscriptions = new Map<string, watcher.AsyncSubscription>();
+  // 与 subscriptions 同生命周期：项目被移除、开关关闭、stopAll 时一并退订。
+  // 不是 git 仓库的项目没有条目。
+  const gitSubscriptions = new Map<string, GitDirWatcher>();
 
   function isFileWatcherEnabled(): boolean {
     return storage.getSettings().fileWatcher?.enabled ?? true;
@@ -78,6 +178,7 @@ export function createWatcherModule(ctx: BackendContext): WatcherModule {
    * 停掉一个订阅：单个失败只记日志，不拖垮整轮同步；失败时保留条目，下一轮同步再试。
    */
   async function unsubscribe(projectId: string): Promise<void> {
+    unsubscribeGit(projectId);
     const subscription = subscriptions.get(projectId);
     if (!subscription) return;
     try {
@@ -87,6 +188,11 @@ export function createWatcherModule(ctx: BackendContext): WatcherModule {
       return;
     }
     subscriptions.delete(projectId);
+  }
+
+  function unsubscribeGit(projectId: string): void {
+    gitSubscriptions.get(projectId)?.close();
+    gitSubscriptions.delete(projectId);
   }
 
   async function unsubscribeAll(): Promise<void> {
@@ -179,6 +285,36 @@ export function createWatcherModule(ctx: BackendContext): WatcherModule {
       subscriptions.set(projectId, subscription);
     } catch (err) {
       console.error(`[Watcher] Failed to subscribe for ${projectId} (${cwd}):`, err);
+      return;
+    }
+    await createGitSubscription(projectId, cwd);
+  }
+
+  /**
+   * 订阅项目所在仓库的 git 目录，变化时发 `git-changed`。非 git 项目直接跳过。
+   * git 目录用 `git rev-parse` 解析，而不是拼 `<cwd>/.git`：worktree / submodule 里 `.git` 是文件，
+   * cwd 也可能是仓库子目录。具体监听哪些文件、为什么监听数固定，见 watchGitDir 的注释。
+   * 已知限制：项目目录里后来才 `git init` 时，工作区 watcher 忽略了 `.git`，不会收到事件，
+   * 要等下一次 syncWatchers（重启、增删项目、改设置）才会补上订阅。
+   */
+  async function createGitSubscription(projectId: string, cwd: string) {
+    try {
+      const gitDir = await getGitDir(cwd);
+      if (!gitDir) return;
+
+      const gitWatcher = watchGitDir(gitDir, () => sendEvent("git-changed", { projectId }), {
+        onError: (error) =>
+          console.error(`[Watcher] Git dir error for ${projectId} (${gitDir}):`, error),
+      });
+
+      // 解析 git 目录期间项目可能已被移除或关闭监听：此时立即关闭，避免泄漏
+      if (!subscriptions.has(projectId)) {
+        gitWatcher.close();
+        return;
+      }
+      gitSubscriptions.set(projectId, gitWatcher);
+    } catch (err) {
+      console.error(`[Watcher] Failed to subscribe git dir for ${projectId} (${cwd}):`, err);
     }
   }
 

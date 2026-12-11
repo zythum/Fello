@@ -504,6 +504,18 @@ export const FilePanel = memo(function FilePanel({
     return () => subscribe.off("fs-changed", handleFsChanged);
   }, [cwd, activeProjectId, openFolders, fetchGitStatus]);
 
+  // 只改 `.git` 的操作（暂存、提交、切换分支）不会触发 fs-changed，单独监听 git-changed，
+  // 只刷新 git 状态，不重载文件树。
+  useEffect(() => {
+    if (!cwd || !activeProjectId) return;
+    const handleGitChanged = (payload: { projectId: string }) => {
+      if (payload.projectId !== activeProjectId) return;
+      fetchGitStatus(activeProjectId, refreshSeqRef.current);
+    };
+    subscribe.on("git-changed", handleGitChanged);
+    return () => subscribe.off("git-changed", handleGitChanged);
+  }, [cwd, activeProjectId, fetchGitStatus]);
+
   const flattenTree = useCallback(
     (nodes: TreeNode[]): string[] => {
       const result: string[] = [];
