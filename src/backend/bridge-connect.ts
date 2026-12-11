@@ -157,7 +157,8 @@ export function createBridgeConnectModule(
             const session = storage.getSession(currentSessionId);
             if (session && session.modes) {
               session.modes.currentModeId = result.update.currentModeId ?? null;
-              storage.updateSession(currentSessionId, { modes: session.modes });
+              // updateTime=false: an agent-side mode switch is not conversation activity.
+              storage.updateSession(currentSessionId, { modes: session.modes }, false);
               const updated = storage.getSession(currentSessionId);
               if (updated) sendEvent("session-changed", { session: updated });
             }
@@ -177,7 +178,9 @@ export function createBridgeConnectModule(
               result.update.configOptions,
             );
             if (models || modes || thoughtLevels) {
-              storage.updateSession(currentSessionId, { models, modes, thoughtLevels });
+              // updateTime=false: config sync is metadata refresh, not conversation activity.
+              // Bumping updatedAt here re-sorts the sidebar and makes sessions jump to the top.
+              storage.updateSession(currentSessionId, { models, modes, thoughtLevels }, false);
               const updated = storage.getSession(currentSessionId);
               if (updated) sendEvent("session-changed", { session: updated });
             }
