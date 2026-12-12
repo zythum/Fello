@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BellOff, ChevronRight } from "lucide-react";
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatDiaryPeriod } from "@/lib/diary-format";
+import { cn } from "@/lib/utils";
 import { request, subscribe } from "../../../../backend";
 import {
   occurrencesBetween,
@@ -159,6 +160,74 @@ function reminderCard(run: ReminderOccurrence[], past: boolean): ReminderCardRow
   };
 }
 
+/**
+ * Reminder text is clamped to two lines by ItemDescription. A note can hold up to 500 characters,
+ * so long ones get an inline expand toggle. The toggle only appears when the text actually
+ * overflows: ResizeObserver re-checks when the panel is resized.
+ */
+function ReminderText({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const [overflowing, setOverflowing] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  // A card taller than the panel would leave the viewport on unrelated rows after collapsing,
+  // so the card is scrolled back into view once its text has shrunk.
+  const shouldScroll = useRef(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    // While expanded there is no clamp to measure; overflowing already stays true for the toggle.
+    if (!el || expanded) return;
+    const check = () => setOverflowing(el.scrollHeight > el.clientHeight + 1);
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    check();
+    return () => observer.disconnect();
+  }, [text, expanded]);
+
+  useLayoutEffect(() => {
+    if (expanded || !shouldScroll.current) return;
+    shouldScroll.current = false;
+    const card = ref.current?.closest('[data-slot="item"]') ?? ref.current;
+    card?.scrollIntoView({ block: "nearest" });
+  }, [expanded]);
+
+  const toggle = () => {
+    if (!expanded) {
+      setExpanded(true);
+      return;
+    }
+    shouldScroll.current = true;
+    setExpanded(false);
+  };
+
+  return (
+    <>
+      <ItemDescription
+        ref={ref}
+        className={cn(
+          "whitespace-pre-wrap wrap-break-word text-xs leading-snug text-sidebar-foreground/85",
+          expanded && "line-clamp-none",
+        )}
+      >
+        {text}
+      </ItemDescription>
+      {(overflowing || expanded) && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          className="mt-0.5 self-end rounded-sm text-[10px] text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/50 focus-visible:outline-none"
+          onClick={toggle}
+        >
+          {expanded
+            ? t("assistant.reminders.collapse", "Collapse")
+            : t("assistant.reminders.expand", "Expand")}
+        </button>
+      )}
+    </>
+  );
+}
+
 const NO_REMINDERS: Reminder[] = [];
 const NO_DIARIES: AssistantDiary[] = [];
 
@@ -300,7 +369,7 @@ export function CalendarPanel({
                   size="sm"
                   className="rounded-md border-foreground/15 p-2 shadow-2xs"
                 >
-                  <ItemContent>
+                  <ItemContent className="min-w-0">
                     <ItemTitle className="flex w-full items-center justify-between gap-2 font-normal">
                       <span className="flex min-w-0 items-center gap-1">
                         <span className="font-mono text-[11px] tabular-nums text-muted-foreground/70">
@@ -334,9 +403,7 @@ export function CalendarPanel({
                       </span>
                       <TriggerLabel reminder={row.reminder} at={row.at} now={now} />
                     </ItemTitle>
-                    <ItemDescription className="whitespace-pre-wrap wrap-break-word text-xs leading-snug text-sidebar-foreground/85">
-                      {row.reminder.text}
-                    </ItemDescription>
+                    <ReminderText text={row.reminder.text} />
                   </ItemContent>
                 </Item>
               );
@@ -358,7 +425,7 @@ export function CalendarPanel({
                   className="rounded-md border-foreground/15 p-2 shadow-2xs text-left"
                   render={<button type="button" onClick={() => onOpenDiary(diary, timeZone)} />}
                 >
-                  <ItemContent>
+                  <ItemContent className="min-w-0">
                     <ItemTitle className="flex w-full items-start justify-between gap-2 font-normal">
                       <span className="line-clamp-3 min-w-0 whitespace-pre-line wrap-break-word text-xs leading-snug">
                         {diary.title ?? diary.file}

@@ -191,6 +191,8 @@
       "empty": "当天没有提醒",
       "silent": "不弹系统通知",
       "now": "现在",
+      "expand": "展开",
+      "collapse": "收起",
       "status": {
         "disabled": "已停用",
         "fired": "已触发",

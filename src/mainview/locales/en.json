@@ -192,6 +192,8 @@
       "empty": "No reminders on this day",
       "silent": "No system notification",
       "now": "Now",
+      "expand": "Expand",
+      "collapse": "Collapse",
       "status": {
         "disabled": "Disabled",
         "fired": "Triggered",
