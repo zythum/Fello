@@ -45,7 +45,10 @@ export interface WebUIModule {
   start: (options?: { port?: number; token?: string }) => Promise<{ url: string }>;
   stop: () => void;
   getStatus: () => { enabled: boolean; url: string | null };
-  /** 供 tunnel 模块读取监听端口与访问 token（不经过 IPC 暴露）。 */
+  /**
+   * 供 tunnel 模块读取监听端口与访问 token（不经过 IPC 暴露）。
+   * dev 下返回的是 Vite dev server 端口：页面由 Vite 提供，/ws 与文件路由再由 Vite 代理回本服务。
+   */
   getAccessInfo: () => { enabled: boolean; port: number | null; token: string | null };
   setHandlers: (handlers: BackendHandlers) => void;
 }
@@ -371,9 +374,17 @@ export function createWebUIModule(): WebUIModule {
 
     wss = new WebSocketServer({
       server: httpServer,
+      // 唯一 WS 入口：前后端（含 dev 下经 Vite 代理）都连 /ws。
+      path: "/ws",
       // 首屏 listSessions 就有数百 KB 明文 JSON（含各会话的 models/modes/usage 缓存），
       // 跨隧道时尤其贵；小消息（事件推送）不压缩，避免 CPU 开销。
       perMessageDeflate: { threshold: 1024 },
+    });
+
+    // path 不匹配时 ws 只是不处理，握手 socket 会一直挂着直到超时；直接销毁。
+    httpServer.on("upgrade", (req, socket) => {
+      const pathname = (req.url || "").split("?")[0];
+      if (pathname !== "/ws") socket.destroy();
     });
 
     wss.on("connection", (ws, req) => {
@@ -425,8 +436,23 @@ export function createWebUIModule(): WebUIModule {
       });
     });
 
+    // dev 下端口写死（Vite 配置写回 FELLO_WEBUI_PORT，Electron 子进程继承），
+    // Vite 代理按同一个值转发；随机端口会让代理在 backend 启动前就固定成错误目标。
+    let listenPort = 0;
+    if (process.env.ELECTRON_RENDERER_URL) {
+      // 端口由 Vite 配置写回 env（见 electron.vite.config.ts）；缺失时退回随机端口。
+      const devPort = Number(process.env.FELLO_WEBUI_PORT);
+      listenPort = Number.isInteger(devPort) && devPort > 0 ? devPort : 0;
+      if (options?.port && options.port !== listenPort) {
+        console.warn(
+          `[webui] dev mode ignores custom port ${options.port}; listening on ${listenPort}.`,
+        );
+      }
+    } else if (options?.port && options.port > 0) {
+      listenPort = options.port;
+    }
+
     return new Promise((resolve, reject) => {
-      const listenPort = options?.port && options.port > 0 ? options.port : 0;
       httpServer!.listen(listenPort, "0.0.0.0", () => {
         isEnabled = true;
         resolve({ url: getWebUIUrl(httpServer!.address()) });
@@ -458,11 +484,25 @@ export function createWebUIModule(): WebUIModule {
     return { enabled: true, url: getWebUIUrl(httpServer.address()) };
   }
 
+  /** dev 模式下 Vite dev server 的端口；生产环境返回 null。 */
+  function getRendererPort(): number | null {
+    const renderUrl = process.env.ELECTRON_RENDERER_URL;
+    if (!renderUrl) return null;
+    try {
+      const port = Number(new URL(renderUrl).port);
+      return Number.isInteger(port) && port > 0 ? port : null;
+    } catch {
+      return null;
+    }
+  }
+
   function getAccessInfo() {
     if (!isEnabled || !httpServer) return { enabled: false, port: null, token: null };
     const address = httpServer.address();
     const port = address && typeof address !== "string" ? address.port : null;
-    return { enabled: true, port, token: currentToken };
+    // dev 下隧道必须指向 Vite：页面由 Vite 提供，/ws 与文件路由由它代理回本服务。
+    // 指向 backend 端口只会拿到 out/renderer 的旧构建，WS 自然连不上。
+    return { enabled: true, port: getRendererPort() ?? port, token: currentToken };
   }
 
   function getWebUIUrl(addressInfo: string | AddressInfo | null) {
@@ -475,9 +515,9 @@ export function createWebUIModule(): WebUIModule {
       return `file:///${addressInfo}?token=${currentToken}`;
     }
     if (isDev) {
+      // 页面、WS、文件路由都收敛到 Vite 的同源入口，URL 只需要 token。
       const renderUrl = new URL(process.env.ELECTRON_RENDERER_URL!);
       renderUrl.searchParams.set("token", currentToken!);
-      renderUrl.searchParams.set("port", addressInfo.port.toString());
       return renderUrl.toString();
     } else {
       // In production, the WebUI is just the frontend built files,

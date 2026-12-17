@@ -9,6 +9,20 @@ import { constants as zlibConstants } from "zlib";
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const pkg = JSON.parse(readFileSync(resolve(__dirname, "package.json"), "utf-8"));
 
+const rendererPort = 6234;
+// 与 electron-vite 注入的 ELECTRON_RENDERER_URL 前缀保持一致，供 backend 的 dev 鉴权匹配。
+const rendererOrigin = "http://localhost:" + rendererPort;
+
+// dev 下 WebUI 的 backend 固定监听这个端口，Vite 只负责把 /ws 与文件路由转发过去，
+// 隧道只需要暴露 Vite 一个入口。默认值刻意避开 3000/8080/9090 这类高频端口，
+// 与 renderer 的 6234 相邻，不易和本机其他服务撞车。
+const webuiPort = Number(process.env.FELLO_WEBUI_PORT) || 6235;
+// 归一化写回 env：Electron 子进程会继承它，backend 直接读 process.env。
+// 不用 define 注入：headless server 构建不经过这份配置，会留下悬空标识符。
+process.env.FELLO_WEBUI_PORT = String(webuiPort);
+const webuiOrigin = "http://127.0.0.1:" + webuiPort;
+const webuiWsOrigin = "ws://127.0.0.1:" + webuiPort;
+
 export default defineConfig({
   main: {
     build: {
@@ -72,8 +86,20 @@ export default defineConfig({
       exclude: ["@silurus/ooxml"],
     },
     server: {
-      port: 6234,
+      port: rendererPort,
       strictPort: true,
+      // 隧道域名（*.devtunnels.ms / *.ngrok-free.app 等）不是 localhost/IP，
+      // Vite 默认会 403 "Blocked request"，dev server 里全部放行。
+      allowedHosts: true,
+      proxy: {
+        // WebUI 的 WS：同源 /ws，转发到固定端口的 backend。
+        "/ws": { target: webuiWsOrigin, ws: true },
+        // WebUI 的文件路由（图片 / 附件 / 视频）。以 ^ 开头会被当作正则，
+        // /project/... 与 /share/... 共用一份配置。dev 下 backend 靠 referer
+        // 判定来源（见 webui.ts 的 isAuthenticated），隧道域名不匹配，故改写成
+        // 本机 dev server 地址，复用已有的 dev 放行分支。
+        "^/(project|share)/": { target: webuiOrigin, headers: { referer: rendererOrigin } },
+      },
     },
   },
 });

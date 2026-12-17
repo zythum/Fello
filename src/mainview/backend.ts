@@ -47,11 +47,14 @@ export const clientId = generateUUID();
  * WebUI 模式下的 HTTP base URL（如 http://192.168.1.100:9090）。
  * Electron 模式下为 null。
  * 可直接用于拼接文件服务 URL，无需走 React store。
+ *
+ * 统一用页面同源：生产环境页面本来就由 backend 提供；dev 环境页面由 Vite 提供，
+ * 由 Vite dev server 的 server.proxy 把 /project、/share 转发给 backend。这样隧道只需要
+ * 暴露 Vite 一个入口，文件/附件在隧道下也能正常加载。
  */
 export const webUIBaseUrl: string | null = (() => {
   if (!isWebUI) return null;
-  const port = new URLSearchParams(window.location.search).get("port") || window.location.port;
-  return `${window.location.protocol}//${window.location.hostname}:${port}`;
+  return window.location.origin;
 })();
 
 let ws: WebSocket | null = null;
@@ -62,10 +65,13 @@ const wsCallbacks = new Map<number, { resolve: (val: any) => void; reject: (err:
 if (isWebUI) {
   const urlParams = new URLSearchParams(window.location.search);
   const token = urlParams.get("token");
-  const port = urlParams.get("port") || window.location.port;
 
   if (token) {
-    const wsUrl = `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.hostname}:${port}/?token=${token}`;
+    // 同源 + 固定路径 /ws：dev 下由 Vite dev server 的 server.proxy 转发到 backend；
+    // 生产下 backend 的 WebSocketServer 也只挂 /ws。这样隧道只需要暴露页面入口，
+    // 不再要求 backend 端口可直连。
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `${proto}//${window.location.host}/ws?token=${token}`;
     ws = new WebSocket(wsUrl);
 
     wsReadyPromise = new Promise((resolve, reject) => {
