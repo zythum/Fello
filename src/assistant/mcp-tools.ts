@@ -4,12 +4,15 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import type { ToolKind } from "@agentclientprotocol/sdk";
 import type { McpServer } from "@agentclientprotocol/sdk/unstable";
 import { saveMcpMedia } from "../shared/node/mcp-media";
+import { createMcpImageInbox, type McpImageInbox } from "../shared/node/mcp-image-inbox";
 import { readProxyEnv } from "../shared/proxy-env";
 import type { ToolUpdateSender } from "./tool-updates";
 
 export type AssistantMcpTools = {
   clients: MCPClient[];
   tools: ToolSet;
+  /** Images the tools returned, waiting to be attached to the next model step. */
+  images: McpImageInbox;
 };
 
 export type CreateAssistantMcpToolsParams = {
@@ -145,7 +148,8 @@ function summarizeOutput(output: unknown): string {
 export async function createAssistantMcpTools(
   params: CreateAssistantMcpToolsParams,
 ): Promise<AssistantMcpTools> {
-  if (params.servers.length === 0) return { clients: [], tools: {} };
+  const images = createMcpImageInbox();
+  if (params.servers.length === 0) return { clients: [], tools: {}, images };
 
   const clients: MCPClient[] = [];
   try {
@@ -192,6 +196,7 @@ export async function createAssistantMcpTools(
               const output = await saveMcpMedia(await execute(input, options), {
                 cwd: params.cwd,
                 toolCallId,
+                onImage: images.push,
               });
               const failed =
                 !!output &&
@@ -224,7 +229,7 @@ export async function createAssistantMcpTools(
       }
     }
 
-    return { clients, tools };
+    return { clients, tools, images };
   } catch (error) {
     await closeClients(clients);
     throw error;

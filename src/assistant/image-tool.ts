@@ -11,11 +11,15 @@ import {
   BATCH_GUIDANCE,
   MAX_TOTAL_BASE64_BYTES,
   NORMALIZATION_NOTE,
-  formatMegabytes,
+  describeLoadedImage,
+  errorMessage,
   imagesSchema,
   loadImagesForModel,
+  loadMcpImagesForStep,
+  mcpImagesNotice,
   modelSupportsVision,
 } from "../shared/node/image-vision";
+import type { McpImageInbox } from "../shared/node/mcp-image-inbox";
 import { resolveUserPath } from "../shared/node/path-utils";
 import { runWithToolUpdates, type ToolUpdateSender } from "./tool-updates";
 
@@ -25,6 +29,8 @@ export type ImageToolsDeps = {
   /** The model of the current turn. It is probed for vision, and image_analysis asks it. */
   getModel: () => Exclude<LanguageModel, string>;
   signal?: AbortSignal;
+  /** Images MCP tools returned; they are attached to the next step like image_read images. */
+  inbox?: McpImageInbox;
 };
 
 /**
@@ -36,6 +42,8 @@ export function createImageTools(deps: ImageToolsDeps) {
   // Images requested by image_read, waiting for the next model step.
   const pending: Array<TextPart | FilePart> = [];
   let pendingBase64Bytes = 0;
+  // A turn that was cancelled can leave images behind; they belong to that turn, not this one.
+  deps.inbox?.drain();
 
   /**
    * A model that does not accept images must fail here with a reason. Some servers drop the
@@ -106,10 +114,7 @@ ${NORMALIZATION_NOTE}`,
           pending.push(...content);
 
           const summary = loaded
-            .map(
-              (image) =>
-                `${image.name} (${image.width}×${image.height} px, ${formatMegabytes(image.bytes)})`,
-            )
+            .map((image) => `${image.name} (${describeLoadedImage(image)})`)
             .join(", ");
           return [
             `Loaded ${loaded.length} image(s) for viewing: ${summary}.`,
@@ -182,23 +187,42 @@ Provide a specific query describing what you want to know about the images. The 
   return {
     tools: { image_read: imageRead, image_analysis: imageAnalysis },
     /**
-     * Adds the images that image_read loaded to the messages of the next step, as user
-     * content. Returns undefined when nothing is waiting.
+     * Adds the images that image_read loaded, and the images MCP tools returned, to the messages
+     * of the next step, as user content. Returns undefined when nothing is waiting.
      */
-    injectPendingImages: (messages: ModelMessage[]): ModelMessage[] | undefined => {
-      if (pending.length === 0) return undefined;
-      const content = pending.splice(0, pending.length);
+    injectPendingImages: async (messages: ModelMessage[]): Promise<ModelMessage[] | undefined> => {
+      // The budget is what image_read has not used in this step.
+      const fromMcp = await loadMcpImagesForStep(deps.inbox?.drain() ?? [], {
+        cwd: deps.workspace,
+        model: deps.getModel(),
+        signal: deps.signal,
+        maxTotalBase64Bytes: MAX_TOTAL_BASE64_BYTES - pendingBase64Bytes,
+      }).catch((error) => {
+        console.warn("[image] Could not attach MCP images:", errorMessage(error));
+        return null;
+      });
+
+      if (pending.length === 0 && !fromMcp) return undefined;
+
+      const requested = pending.splice(0, pending.length);
       pendingBase64Bytes = 0;
+
+      const notices: string[] = [];
+      if (requested.length > 0) {
+        notices.push(
+          "The images requested with image_read are attached below. Use them to answer the user's request.",
+        );
+      }
+      if (fromMcp) notices.push(mcpImagesNotice("image_read"));
+
       return [
         ...messages,
         {
           role: "user",
           content: [
-            {
-              type: "text",
-              text: "The images requested with image_read are attached below. Use them to answer the user's request.",
-            },
-            ...content,
+            { type: "text", text: notices.join("\n") },
+            ...requested,
+            ...(fromMcp?.content ?? []),
           ],
         },
       ];

@@ -1,5 +1,5 @@
 import { writeFile } from "fs/promises";
-import { join } from "path";
+import { basename, join } from "path";
 import * as mimeTypes from "mime-types";
 
 type McpContentPart = {
@@ -76,20 +76,29 @@ async function writeNewFile(
  *
  * The chat model API takes a tool result as text, so inline base64 is paid for as text: one
  * screenshot is over a million tokens, and it stays in the history and in every later request.
- * The model reads a saved file when it needs the image, for example with an image tool.
+ * Each saved image is reported to `onImage` in content order, and the agents attach it to the
+ * next model step, so the model usually sees it without asking. The saved file stays for a later
+ * look: the model reads it again with an image tool.
  *
  * The parts are identified by the MCP content types, which carry base64 by definition, not by
  * looking at strings.
  */
 export async function saveMcpMedia(
   output: unknown,
-  options: { cwd: string; toolCallId: string },
+  options: {
+    cwd: string;
+    toolCallId: string;
+    /** Called for each saved image, so the caller can show it to the model. */
+    onImage?: (image: { name: string; path: string }) => void;
+  },
 ): Promise<unknown> {
   const content = (output as { content?: unknown } | null)?.content;
   if (!Array.isArray(content)) return output;
 
   const callId = options.toolCallId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 40) || "call";
   let changed = false;
+  // Slot per part, so the images are reported in content order, not in the order the writes end.
+  const savedImages: Array<{ name: string; path: string } | undefined> = [];
   const next = await Promise.all(
     content.map(async (part: unknown, index) => {
       const payload = binaryPayload((part ?? {}) as McpContentPart);
@@ -101,6 +110,7 @@ export async function saveMcpMedia(
         fileExtension(payload.mimeType),
         Buffer.from(payload.base64, "base64"),
       );
+      if (path && payload.kind === "image") savedImages[index] = { name: basename(path), path };
       const size = formatBytes(Math.floor((payload.base64.length * 3) / 4));
       const type = typeof payload.mimeType === "string" ? ` ${payload.mimeType}` : "";
       return {
@@ -109,5 +119,8 @@ export async function saveMcpMedia(
       };
     }),
   );
+  for (const image of savedImages) {
+    if (image) options.onImage?.(image);
+  }
   return changed ? { ...(output as object), content: next } : output;
 }

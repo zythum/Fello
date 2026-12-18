@@ -178,8 +178,8 @@ async function executeSubagent(
         ...subImageTools.tools,
       },
       stopWhen: isStepCount(MAX_SUBAGENT_STEPS),
-      prepareStep: ({ stepNumber, messages }) => {
-        const attached = subImageTools.injectPendingImages(messages);
+      prepareStep: async ({ stepNumber, messages }) => {
+        const attached = await subImageTools.injectPendingImages(messages);
         // 子代理的结果由父代理读取：临近上限时提醒收尾，最后一步禁用工具，
         // 让父代理拿到「已完成/未完成」的说明，而不是停在工具调用之后的空结果。
         const limit = buildStepLimitNotice({

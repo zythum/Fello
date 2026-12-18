@@ -915,6 +915,7 @@ export class AssistantAgent {
         sendUpdate: this.sendToolUpdate,
         getModel: () => this.provider.chatModel(modelId),
         signal: abortController.signal,
+        inbox: this.mcp?.images,
       });
       let budgetNoticeSent = false;
       const result = streamText({
@@ -970,9 +971,10 @@ export class AssistantAgent {
           ...workerTools,
         },
         stopWhen: isStepCount(MAX_STEPS_PER_TURN),
-        prepareStep: ({ stepNumber, steps, messages: stepMessages }) => {
-          // Images asked for with image_read are attached to this one step only.
-          const attached = imageTools.injectPendingImages(stepMessages);
+        prepareStep: async ({ stepNumber, steps, messages: stepMessages }) => {
+          // Images asked for with image_read, and images MCP tools returned, are attached to
+          // this one step only.
+          const attached = await imageTools.injectPendingImages(stepMessages);
           const messages = attached ?? stepMessages;
           const notices: string[] = [];
           if (hasWorkerTools && !budgetNoticeSent && stepNumber >= INLINE_BUDGET_NOTICE_STEP) {

@@ -122,7 +122,8 @@
 - **`src/shared/acp-error.ts`**：`normalizeAcpError`，还原 SDK 包装成 "Internal error" 的真实错误文本
 - **`src/shared/node/path-utils.ts`**：依赖 Node 的共享路径工具（`resolveUserPath`、`isInsidePath`、`resolveSafePath`、`samePath`、`realpathOrSelf`、`toPosixPath`）。`shared/node/` 只放依赖 Node 的代码，渲染端不得导入
 - **`src/shared/node/image-vision.ts`**：读图共用逻辑（`sharp` 解码缩放、批量预算、视觉能力探测、工具输入 schema 与说明文字），API Agent 的 `ImageRead` / `ImageAnalysis` 与助理的 `image_read` / `image_analysis` 共用
-- **`src/shared/node/mcp-media.ts`**：`saveMcpMedia`，把 MCP 工具结果里的 image / audio / blob 存成工作目录下的文件并换成路径说明，助理与 API Agent 的 MCP 包装共用
+- **`src/shared/node/mcp-media.ts`**：`saveMcpMedia`，把 MCP 工具结果里的 image / audio / blob 存成工作目录下的文件并换成路径说明，存盘成功的 image 通过 `onImage` 交给收件箱，助理与 API Agent 的 MCP 包装共用
+- **`src/shared/node/mcp-image-inbox.ts`**：`McpImageInbox`，MCP 工具（会话级）与图片工具（单轮级）之间的收件箱，下一个 step 的 `prepareStep` 取出并附给模型
 - **`src/shared/node/tool-title.ts`**：工具调用标题的通用函数（`formatPurposeTitle`、`clipTitleText`、`purposeLine`）。模型写的 `purpose` 是不可信文本，只取首行并截断到 80 字符；没有 `purpose` 时回退到由真实参数生成的标题
 - **`src/shared/node/shell-title.ts`**：Shell / PowerShell 的标题格式化（命令行标题用于权限请求，`purpose` 优先用于聊天标题）
 - **`src/shared/zod/tool-purpose-schema.ts`**：可选参数 `purpose` 的 schema 与给模型的说明，分 `shellPurposeSchema`、`filePurposeSchema`（ReadFile / WriteFile / EditFile 与助理的 `fs_*`）、`searchPurposeSchema`（grep / glob）。只用于聊天标题，权限请求仍显示真实命令或路径

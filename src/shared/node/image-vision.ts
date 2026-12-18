@@ -22,6 +22,10 @@ export type LoadedImage = {
   name: string;
   width: number;
   height: number;
+  sourceWidth: number;
+  sourceHeight: number;
+  /** Source longest side over the sent longest side: multiply image coordinates by it. 1 when not resized. */
+  scale: number;
   bytes: number;
   base64Bytes: number;
   resized: boolean;
@@ -96,6 +100,24 @@ export function formatMegabytes(bytes: number): string {
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * The factor that turns a coordinate on the image the model sees into a coordinate on the
+ * original. It comes from the longest side, which is the one the resize fits, so rounding the
+ * other side to whole pixels does not leak into it.
+ */
+function coordinateScale(prepared: PreparedImage): number {
+  const sent = Math.max(prepared.width, prepared.height);
+  const source = Math.max(prepared.sourceWidth, prepared.sourceHeight);
+  return Number((source / sent).toFixed(4));
+}
+
+/** How a loaded image is described to the model and in tool results: size, and the scale. */
+export function describeLoadedImage(image: LoadedImage): string {
+  const size = `${image.width}×${image.height} px, ${formatMegabytes(image.bytes)}`;
+  if (!image.resized) return size;
+  return `${size}, resized from ${image.sourceWidth}×${image.sourceHeight}, scale ×${image.scale}`;
 }
 
 function orientedDimensions(metadata: Metadata): { width: number; height: number } {
@@ -257,10 +279,12 @@ export async function loadImagesForModel(
       const encodedBytes = base64Length(prepared.buffer);
       usedBase64Bytes += encodedBytes;
 
-      // 图片前插入一行 name 与尺寸标签，让模型能区分并引用具体图片
+      // 图片前插入一行 name 与尺寸标签，让模型能区分并引用具体图片。
+      // 缩小过的图要给出换算系数：模型在缩小后的图上读坐标，换成原图坐标要乘它。
+      const scale = coordinateScale(prepared);
       const sizeNote = `${prepared.width}×${prepared.height} px, ${formatMegabytes(prepared.buffer.length)}`;
       const resizeNote = prepared.resized
-        ? ` (resized from ${prepared.sourceWidth}×${prepared.sourceHeight})`
+        ? ` (resized from ${prepared.sourceWidth}×${prepared.sourceHeight}; multiply x and y by ${scale} to get coordinates on the original)`
         : "";
       const frameNote = prepared.firstFrameOnly ? ", first frame only" : "";
       content.push({
@@ -276,6 +300,9 @@ export async function loadImagesForModel(
         name: image.name,
         width: prepared.width,
         height: prepared.height,
+        sourceWidth: prepared.sourceWidth,
+        sourceHeight: prepared.sourceHeight,
+        scale,
         bytes: prepared.buffer.length,
         base64Bytes: encodedBytes,
         resized: prepared.resized,
@@ -455,12 +482,43 @@ export async function modelSupportsVision(
   return verdict ?? true;
 }
 
+/**
+ * What a step says about images that MCP tools returned. They are attached to that one step
+ * only, so the model is told how to get them back.
+ */
+export function mcpImagesNotice(imageReadTool: string): string {
+  return `Images returned by MCP tools are attached below. They are visible for this step only; if a later step needs one again, call ${imageReadTool} with its saved path.`;
+}
+
+/**
+ * Loads the images MCP tools returned (already saved as files) so they can be attached to the
+ * next step: a model without vision gets nothing and keeps only the saved paths, and what the
+ * budget or the per-call limit leaves out is left out silently, the saved path still being in
+ * the tool result. Returns null when nothing can be attached.
+ */
+export async function loadMcpImagesForStep(
+  images: ImageInput[],
+  options: {
+    cwd: string;
+    model: ModelInstance;
+    signal?: AbortSignal;
+    maxTotalBase64Bytes: number;
+  },
+): Promise<LoadedImages | null> {
+  if (images.length === 0 || options.maxTotalBase64Bytes <= 0) return null;
+  if (!(await modelSupportsVision(options.model, options.signal))) return null;
+  // The newest images matter most: a loop of screenshots wants the last one.
+  const batch = images.slice(-MAX_IMAGES_PER_CALL);
+  const result = await loadImagesForModel(batch, options.cwd, options.maxTotalBase64Bytes);
+  return result.loaded.length > 0 ? result : null;
+}
+
 // ---------------------------------------------------------------------------
 // Shared schema
 // ---------------------------------------------------------------------------
 
 /** Most images one call may carry. */
-const MAX_IMAGES_PER_CALL = 10;
+export const MAX_IMAGES_PER_CALL = 10;
 
 export const imagesSchema = z
   .array(
@@ -482,6 +540,6 @@ function wholeMegabytes(bytes: number): string {
 }
 
 // Built from the limits above, so the text the model reads cannot drift from what the code does.
-export const NORMALIZATION_NOTE = `Images are decoded and normalized before they are sent: the longest side is capped at ${MAX_IMAGE_DIMENSION} px for a single image and shrinks automatically when a call carries several images (each image is downscaled so a large batch does not blow up the context), each image is re-encoded to fit ${wholeMegabytes(MAX_IMAGE_BASE64_BYTES)} (${wholeMegabytes(MAX_TOTAL_BASE64_BYTES)} per call in total), EXIF metadata is stripped, and the first frame of an animated image is used. Non-image files and images above the ${wholeMegabytes(MAX_SOURCE_IMAGE_BYTES)} source limit are rejected with an error naming the file.`;
+export const NORMALIZATION_NOTE = `Images are decoded and normalized before they are sent: the longest side is capped at ${MAX_IMAGE_DIMENSION} px for a single image and shrinks automatically when a call carries several images (each image is downscaled so a large batch does not blow up the context), each image is re-encoded to fit ${wholeMegabytes(MAX_IMAGE_BASE64_BYTES)} (${wholeMegabytes(MAX_TOTAL_BASE64_BYTES)} per call in total), EXIF metadata is stripped, and the first frame of an animated image is used. A downscaled image is captioned with its scale: positions you read on it (for example for clicks) must be multiplied by that factor to get positions on the original. Non-image files and images above the ${wholeMegabytes(MAX_SOURCE_IMAGE_BYTES)} source limit are rejected with an error naming the file.`;
 
 export const BATCH_GUIDANCE = `Read 1–4 images per call when they answer the same question; add more only when the images genuinely need to be compared. Each extra image costs tokens, so prefer a few focused reads over dumping many files at once (${MAX_IMAGES_PER_CALL} per call is a hard limit).`;

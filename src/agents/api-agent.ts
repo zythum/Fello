@@ -834,6 +834,7 @@ export abstract class ApiAgent {
         getConnection: () => this.connection,
         getModel: () => this.createModel(session.modelId!),
         parentSignal: abortController.signal,
+        inbox: session.mcp.images,
       });
       // SetSessionTitle：主题切换时由模型主动申请改标题（用户已手动改名时后端会忽略）。
       const titleTool = createSessionTitleTool({
@@ -852,8 +853,8 @@ export abstract class ApiAgent {
         messages: [...session.history, userMessage],
         tools: allTools,
         stopWhen: isStepCount(MAX_STEPS_PER_TURN),
-        prepareStep: ({ stepNumber, messages }) => {
-          const attached = imageTools.injectPendingImages(messages);
+        prepareStep: async ({ stepNumber, messages }) => {
+          const attached = await imageTools.injectPendingImages(messages);
           // 临近步数上限时追加一条仅当步有效的提醒（不入历史），最后一步禁用工具，
           // 保证本轮以一段收尾回复结束，而不是停在工具调用之后。
           const limit = buildStepLimitNotice({

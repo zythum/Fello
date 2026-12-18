@@ -76,7 +76,7 @@
   4. 结束后把本轮 `ModelMessage` 追加到 `session/history.jsonl`，更新 usage 与 Dream 状态。
 - 单轮最多 128 个 inline step（`MAX_STEPS_PER_TURN`）。存在 worker 工具时，第 8 个 step 左右会注入一次仅当轮可见的 `[Fello notice="budget"]`，建议把剩余长任务交给 worker；该提示不写历史、不收缩工具、不强制停止。
 - 剩余 16 步起，每一步都会在消息末尾追加 `[Fello notice="steps"]`，写明剩余步数并要求收尾（提示不写历史，所以逐步重复）；最后一步 `toolChoice` 设为 `none` 并告知这是最后一步，保证用户拿到最终回复，而不是停在一次工具调用之后。
-- `image_read` 加载的图片在下一个 step 通过 `prepareStep` 附成一条 user 消息，只对这一步可见，不写进历史。
+- `image_read` 加载的图片，以及 MCP 工具返回并已存盘的图片，在下一个 step 通过 `prepareStep` 附成一条 user 消息，只对这一步可见，不写进历史。
 - 取消或异常时，把用户消息与已生成文本（标记 `[Cancelled]` / `[Interrupted]`）写回历史，保证下一轮上下文完整。
 
 ### 系统提示词
@@ -137,6 +137,8 @@
 - **存盘**：MCP 工具结果里的 `image`、`audio` 以及资源的 `blob`，在交给模型前由 `saveMcpMedia` 存到 workspace 根目录，文件名 `mcp-<类型>-<toolCallId>-<序号>.<扩展名>`；扩展名取自 mime type（查不到为 `bin`），重名时依次加 `-1`、`-2`……，不覆盖已有文件。结果里该部分换成一行说明，例如 `[image image/png, 1.2 MB, saved to /…/mcp-image-….png]`；保存失败写 `could not be saved`。
 - **识别方式**：按 MCP 规范里携带 base64 的内容类型识别，不嗅探字符串。只返回 `structuredContent`（SDK 会合成文本部件）或把 base64 放进文本的结果识别不到。
 - **不自动清理**：文件由模型自己用 `fs_move` / `fs_delete` 处理。
+- **自动注入**：存盘成功的 `image` 会按内容顺序进入会话级的 `McpImageInbox`（`shared/node/mcp-image-inbox.ts`），下一个 step 的 `prepareStep` 取出，走与 `image_read` 相同的缩放、预算与视觉探测，附成一条 user 消息，模型不必再调 `image_read`。只在这一步可见，提示语里写明之后要再看就用保存的路径调 `image_read`。模型不能看图时不注入，只留路径；一次最多 10 张，超出的保留最新的，其余只留路径；上一轮被取消后残留的图在新一轮开始时丢弃。audio 与资源 blob 不注入。
+- **换算系数**：缩小过的图，标题与 `image_read` 的返回里都带 `resized from W×H; multiply x and y by N`，模型在缩小后的图上读到的坐标乘 N 即为原图坐标；N 按最长边计算，一次读多张时每张更小，系数随之变化。
 - **读图**：`image_read` 按路径加载图片（`~` 与相对 workspace 的路径都可以），单张最长边缩到 2000 px（一次读多张时每张更小）、单张重新编码到 5 MB 以内、一次调用共 12 MB，最多 10 张；图片只在下一个 step 可见，之后需要再读一次。`image_analysis` 把图片和问题交给当前模型，返回文字。首次调用会用一张四色探测图确认模型真能看图，结论缓存 3 小时；不能看图时直接报错并说明原因，不会让模型编造内容。
 - **与 API agent 的关系**：加载、缩放、探测等逻辑在 `shared/node/image-vision.ts`，API agent 的 `ImageRead` / `ImageAnalysis` 共用；两边的工具各自实现，汇报界面的方式不同。API agent 的 MCP 包装同样调用 `saveMcpMedia`，写入会话的工作目录，界面仍显示原始结果。
 

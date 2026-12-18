@@ -160,7 +160,7 @@ fello/
 │   │   ├── assistant.ts              # 助理 workspace 的虚拟 project id
 │   │   ├── filesystem.ts             # FilesystemModule 接口、选项与结果类型，EditFile 扩展请求（_fello/fs/edit_text_file）
 │   │   ├── acp-error.ts              # normalizeAcpError：还原 SDK 包装后的错误文本
-│   │   ├── node/                     # 依赖 Node 模块的共享代码（渲染端不得导入）：path-utils.ts（resolveUserPath、toPosixPath、isInsidePath、samePath、realpathOrSelf、resolveSafePath）、image-vision.ts（读图共用逻辑）、mcp-media.ts（MCP 媒体存盘）、tool-title.ts / shell-title.ts（工具调用标题，含 `purpose` 的清洗）
+│   │   ├── node/                     # 依赖 Node 模块的共享代码（渲染端不得导入）：path-utils.ts（resolveUserPath、toPosixPath、isInsidePath、samePath、realpathOrSelf、resolveSafePath）、image-vision.ts（读图共用逻辑）、mcp-media.ts（MCP 媒体存盘）、mcp-image-inbox.ts（MCP 图片的待注入收件箱）、tool-title.ts / shell-title.ts（工具调用标题，含 `purpose` 的清洗）
 │   │   ├── reminder.ts               # 提醒触发时间与 cron 工具
 │   │   ├── model-id.ts               # modelIdTemplate 的 {field} 占位符替换
 │   │   ├── session-title.ts          # 会话标题规范化 + resolveSessionTitle（用户标题优先）

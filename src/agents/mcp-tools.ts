@@ -7,6 +7,7 @@ import type { McpServer } from "@agentclientprotocol/sdk/unstable";
 import type { AgentClientProxy } from "./agent-client-proxy";
 import { ensureToolPermission, type ToolPermissionMemory } from "./permission";
 import { saveMcpMedia } from "../shared/node/mcp-media";
+import { createMcpImageInbox, type McpImageInbox } from "../shared/node/mcp-image-inbox";
 import { formatPurposeTitle } from "../shared/node/tool-title";
 import { SEARCH_SERVER_NAME } from "../shared/zod/mcp-search-schema";
 import { readProxyEnv } from "../shared/proxy-env";
@@ -14,6 +15,8 @@ import { readProxyEnv } from "../shared/proxy-env";
 export type MCPSessionTools = {
   clients: MCPClient[];
   tools: ToolSet;
+  /** Images the tools returned, waiting to be attached to the next model step. */
+  images: McpImageInbox;
 };
 
 export type CreateMCPSessionToolsParams = {
@@ -120,8 +123,9 @@ function readPurpose(input: unknown): string | undefined {
 export async function createMCPSessionTools(
   params: CreateMCPSessionToolsParams,
 ): Promise<MCPSessionTools> {
+  const images = createMcpImageInbox();
   if (params.mcpServers.length === 0) {
-    return { clients: [], tools: {} };
+    return { clients: [], tools: {}, images };
   }
 
   const clients: MCPClient[] = [];
@@ -279,7 +283,11 @@ export async function createMCPSessionTools(
               }
               // The UI above shows the original result. What goes back to the model keeps no
               // base64: the media is saved to a file and the result names its path.
-              return await saveMcpMedia(output, { cwd: params.cwd, toolCallId });
+              return await saveMcpMedia(output, {
+                cwd: params.cwd,
+                toolCallId,
+                onImage: images.push,
+              });
             } catch (error) {
               if (connection && toolCallId) {
                 const errorText = error instanceof Error ? error.message : String(error);
@@ -315,6 +323,7 @@ export async function createMCPSessionTools(
     return {
       clients,
       tools: allTools,
+      images,
     };
   } catch (error) {
     await closeClients(clients);
