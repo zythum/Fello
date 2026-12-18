@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { Routes, Route } from "react-router-dom";
 import { Sidebar } from "./components/sidebar/sidebar";
@@ -6,19 +6,12 @@ import { useAppStore } from "./store";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { lazyNamed, preloadWhenIdle } from "./lib/lazy-named";
 
 // 首屏必需的「壳 + 落地页」保持同步导入；其余页面（设置/技能/自动化/会话等）
 // 全部按需懒加载，拆成独立 chunk，缩小首屏 bundle，缓解打包后首次冷启动的白屏
 // （首次需从 asar 冷读 + V8 整段编译，二次启动 OS 缓存已热则很快）。
 import { Welcome } from "./components/welcome/welcome";
-
-// 支持具名导出的 lazy 包装
-function lazyNamed<T extends Record<string, React.ComponentType<any>>>(
-  loader: () => Promise<T>,
-  name: keyof T,
-) {
-  return lazy(() => loader().then((mod) => ({ default: mod[name] })));
-}
 
 const Session = lazyNamed(() => import("./components/session/session"), "Session");
 const SettingsLayout = lazyNamed(
@@ -141,6 +134,13 @@ export function AppRouter() {
   const isMacApp = useAppStore((s) => s.isMacApp);
   const isFullScreen = useAppStore((s) => s.isFullScreen);
   const showMacTrafficLightSpace = isMacApp && !isFullScreen;
+  const assistantEnabled = useAppStore((s) => s.assistant.enabled);
+
+  // 会话页和助理页最常用：首屏画完、浏览器空闲后提前下载它们的 chunk。
+  useEffect(
+    () => preloadWhenIdle([Session.preload, ...(assistantEnabled ? [Assistant.preload] : [])]),
+    [assistantEnabled],
+  );
 
   return (
     <div className="flex h-full bg-background text-foreground">

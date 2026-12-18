@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, Suspense, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw, Code, FolderOpen } from "lucide-react";
 import { FileIcon } from "../../common/file-icon";
@@ -11,17 +11,28 @@ import { fileSourceKey, type FileSource } from "../../../../shared/file-source";
 import { getFileAbsolutePath } from "../../../lib/file-actions";
 import { getFileKind } from "./file-types";
 import { parseFileReference } from "../../common/file-reference";
-import { CodeDetail } from "./code-detail/code-detail";
-import { MarkdownDetail } from "./markdown-detail/markdown-detail";
+import { LoadingState } from "../../common/loading-state";
+import { lazyNamed, preloadWhenIdle } from "../../../lib/lazy-named";
 import { ImageDetail } from "./image-detail/image-detail";
-import { PdfDetail } from "./pdf-detail/pdf-detail";
-import { DocxDetail } from "./docx-detail/docx-detail";
-import { PptxDetail } from "./pptx-detail/pptx-detail";
-import { XlsxDetail } from "./xlsx-detail/xlsx-detail";
 import { HtmlDetail } from "./html-detail/html-detail";
 import { MediaDetail } from "./media-detail/media-detail";
-import { ConversationDetail } from "./conversation-detail/conversation-detail";
 import { FallbackDetail } from "./fallback-detail/fallback-detail";
+
+// 体积大的查看器按需加载：打开 Markdown 不必下载 PDF / Office 渲染器，反之亦然。
+// 图片、HTML、音视频和兜底视图很小，保持同步，避免最常见的情形出现加载闪烁。
+const CodeDetail = lazyNamed(() => import("./code-detail/code-detail"), "CodeDetail");
+const MarkdownDetail = lazyNamed(
+  () => import("./markdown-detail/markdown-detail"),
+  "MarkdownDetail",
+);
+const ConversationDetail = lazyNamed(
+  () => import("./conversation-detail/conversation-detail"),
+  "ConversationDetail",
+);
+const PdfDetail = lazyNamed(() => import("./pdf-detail/pdf-detail"), "PdfDetail");
+const DocxDetail = lazyNamed(() => import("./docx-detail/docx-detail"), "DocxDetail");
+const PptxDetail = lazyNamed(() => import("./pptx-detail/pptx-detail"), "PptxDetail");
+const XlsxDetail = lazyNamed(() => import("./xlsx-detail/xlsx-detail"), "XlsxDetail");
 
 export interface FileDetailProps {
   source: FileSource | null;
@@ -50,6 +61,9 @@ function FileDetailImpl({
   const projectId = source?.source === "project" ? source.projectId : null;
   const [fileModified, setFileModified] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+
+  // 代码和 Markdown 是最常打开的文件：空闲时提前下载，其余查看器第一次用到时再加载。
+  useEffect(() => preloadWhenIdle([CodeDetail.preload, MarkdownDetail.preload]), []);
 
   // Reset modified state when file changes
   useEffect(() => {
@@ -148,34 +162,46 @@ function FileDetailImpl({
       {/* content */}
       {source && filePath && file && (
         <div className="relative flex-1 min-h-0 overflow-hidden">
-          {fileKind === "conversation" ? (
-            <ConversationDetail key={refreshKey} source={source} file={file} />
-          ) : fileKind === "text" ? (
-            <CodeDetail key={refreshKey} source={source} file={file} showAddToChat={canAddToChat} />
-          ) : fileKind === "markdown" ? (
-            <MarkdownDetail
-              key={refreshKey}
-              source={source}
-              file={file}
-              showAddToChat={canAddToChat}
-            />
-          ) : fileKind === "image" ? (
-            <ImageDetail key={refreshKey} source={source} file={file} />
-          ) : fileKind === "pdf" ? (
-            <PdfDetail key={refreshKey} source={source} file={file} />
-          ) : fileKind === "docx" ? (
-            <DocxDetail key={refreshKey} source={source} file={file} />
-          ) : fileKind === "pptx" ? (
-            <PptxDetail key={refreshKey} source={source} file={file} />
-          ) : fileKind === "xlsx" ? (
-            <XlsxDetail key={refreshKey} source={source} file={file} />
-          ) : fileKind === "html" ? (
-            <HtmlDetail key={refreshKey} source={source} file={file} showAddToChat={canAddToChat} />
-          ) : fileKind === "audio" || fileKind === "video" ? (
-            <MediaDetail key={refreshKey} source={source} file={file} kind={fileKind} />
-          ) : (
-            <FallbackDetail source={source} file={file} />
-          )}
+          <Suspense fallback={<LoadingState />}>
+            {fileKind === "conversation" ? (
+              <ConversationDetail key={refreshKey} source={source} file={file} />
+            ) : fileKind === "text" ? (
+              <CodeDetail
+                key={refreshKey}
+                source={source}
+                file={file}
+                showAddToChat={canAddToChat}
+              />
+            ) : fileKind === "markdown" ? (
+              <MarkdownDetail
+                key={refreshKey}
+                source={source}
+                file={file}
+                showAddToChat={canAddToChat}
+              />
+            ) : fileKind === "image" ? (
+              <ImageDetail key={refreshKey} source={source} file={file} />
+            ) : fileKind === "pdf" ? (
+              <PdfDetail key={refreshKey} source={source} file={file} />
+            ) : fileKind === "docx" ? (
+              <DocxDetail key={refreshKey} source={source} file={file} />
+            ) : fileKind === "pptx" ? (
+              <PptxDetail key={refreshKey} source={source} file={file} />
+            ) : fileKind === "xlsx" ? (
+              <XlsxDetail key={refreshKey} source={source} file={file} />
+            ) : fileKind === "html" ? (
+              <HtmlDetail
+                key={refreshKey}
+                source={source}
+                file={file}
+                showAddToChat={canAddToChat}
+              />
+            ) : fileKind === "audio" || fileKind === "video" ? (
+              <MediaDetail key={refreshKey} source={source} file={file} kind={fileKind} />
+            ) : (
+              <FallbackDetail source={source} file={file} />
+            )}
+          </Suspense>
         </div>
       )}
     </div>
