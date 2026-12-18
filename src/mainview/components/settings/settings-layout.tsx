@@ -1,5 +1,6 @@
+import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Outlet, NavLink, useLocation, Navigate } from "react-router-dom";
+import { Outlet, NavLink, useLocation, useNavigate, Navigate } from "react-router-dom";
 import {
   Bot,
   Globe,
@@ -24,6 +25,7 @@ import { useAppStore } from "../../store";
 export function SettingsLayout() {
   const { t } = useTranslation();
   const location = useLocation();
+  const navigate = useNavigate();
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const isMacApp = useAppStore((s) => s.isMacApp);
   const isFullScreen = useAppStore((s) => s.isFullScreen);
@@ -114,6 +116,21 @@ export function SettingsLayout() {
     },
   ];
 
+  // Cmd/Ctrl/Shift/Alt-click and middle-click on an anchor open a new window.
+  // Suppress that and navigate in place, like a plain click.
+  const handleTabClick = (e: MouseEvent<HTMLAnchorElement>, href: string) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+      e.preventDefault();
+      navigate(href);
+    }
+  };
+
+  const handleTabAuxClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.button === 1) {
+      e.preventDefault();
+    }
+  };
+
   const tabLinkClass = ({ isActive }: { isActive: boolean }) =>
     cn(
       "flex items-center gap-2 rounded-md px-3 py-2 text-xs transition-colors cursor-default",
@@ -138,13 +155,24 @@ export function SettingsLayout() {
           <ScrollArea className="flex-1 overflow-hidden">
             <nav className="flex flex-col gap-1 p-4 max-[800px]:px-2 transition-all">
               {tabs.map((tab) => (
-                <NavLink key={tab.id} to={tab.href} className={tabLinkClass}>
+                <NavLink
+                  key={tab.id}
+                  to={tab.href}
+                  className={tabLinkClass}
+                  onClick={(e) => handleTabClick(e, tab.href)}
+                  onAuxClick={handleTabAuxClick}
+                >
                   {tab.icon}
                   {tab.label}
                 </NavLink>
               ))}
               <Separator className="my-0.5" />
-              <NavLink to="/settings/advanced" className={tabLinkClass}>
+              <NavLink
+                to="/settings/advanced"
+                className={tabLinkClass}
+                onClick={(e) => handleTabClick(e, "/settings/advanced")}
+                onAuxClick={handleTabAuxClick}
+              >
                 <ShieldCogCorner className="size-4" />
                 {t("settings.advanced.title", "Advanced")}
               </NavLink>

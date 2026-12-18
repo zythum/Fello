@@ -1,4 +1,5 @@
-import { Outlet, NavLink, useLocation, Navigate } from "react-router-dom";
+import type { MouseEvent } from "react";
+import { Outlet, NavLink, useLocation, useNavigate, Navigate } from "react-router-dom";
 import { Library, PackageSearch } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
@@ -7,6 +8,7 @@ import { useAppStore } from "../../store";
 export function SkillsLayout() {
   const { t } = useTranslation();
   const location = useLocation();
+  const navigate = useNavigate();
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const isMacApp = useAppStore((s) => s.isMacApp);
   const isFullScreen = useAppStore((s) => s.isFullScreen);
@@ -15,6 +17,21 @@ export function SkillsLayout() {
   if (location.pathname === "/skills" || location.pathname === "/skills/") {
     return <Navigate to="/skills/installed" replace />;
   }
+
+  // Cmd/Ctrl/Shift/Alt-click and middle-click on an anchor open a new window.
+  // Suppress that and navigate in place, like a plain click.
+  const handleTabClick = (e: MouseEvent<HTMLAnchorElement>, href: string) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+      e.preventDefault();
+      navigate(href);
+    }
+  };
+
+  const handleTabAuxClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.button === 1) {
+      e.preventDefault();
+    }
+  };
 
   const tabs = [
     {
@@ -49,6 +66,8 @@ export function SkillsLayout() {
               <NavLink
                 key={tab.id}
                 to={tab.href}
+                onClick={(e) => handleTabClick(e, tab.href)}
+                onAuxClick={handleTabAuxClick}
                 className={({ isActive }) =>
                   cn(
                     "flex items-center gap-2 rounded-md px-3 py-2 text-xs transition-colors cursor-default",
