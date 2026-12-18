@@ -72,6 +72,8 @@ export const UserBubble = memo(function UserBubble({
   const { t } = useTranslation();
 
   const contentRef = useRef<HTMLDivElement>(null);
+  // The line-clamped wrapper in collapsed mode. Its clientHeight is the visible height.
+  const clampRef = useRef<HTMLDivElement>(null);
 
   // Hidden block tags ([META] ... [/META]) are dropped first: they may appear anywhere
   // in the text and more than once, and the leading tag is parsed on what remains.
@@ -139,17 +141,18 @@ export const UserBubble = memo(function UserBubble({
 
   useEffect(() => {
     const el = contentRef.current;
-    if (!el) return;
+    const clamp = clampRef.current;
+    if (!el || !clamp) return;
 
+    // Compare the full content height with the height the line clamp leaves visible.
+    // The +1px tolerance absorbs sub-pixel rounding.
     const checkOverflow = () => {
-      // 13px text with leading-normal (1.5) is ~19.5px per line, plus the paragraph's
-      // 8px top and bottom margins: 2 lines ≈ 55px, 3 lines ≈ 74px.
-      // 60px separates the two, so the expand button only appears from the third line.
-      setIsOverflowing(el.scrollHeight > 60);
+      setIsOverflowing(el.scrollHeight > clamp.clientHeight + 1);
     };
 
     const observer = new ResizeObserver(checkOverflow);
     observer.observe(el);
+    observer.observe(clamp);
     checkOverflow();
     return () => observer.disconnect();
   }, [message.contents, isExpanded]);
@@ -207,6 +210,7 @@ export const UserBubble = memo(function UserBubble({
           )}
           <div className="relative flex">
             <div
+              ref={clampRef}
               className={cn(
                 "flex-1 min-w-0",
                 !isExpanded ? "line-clamp-2 max-h-16" : "max-h-45",
