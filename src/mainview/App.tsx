@@ -4,7 +4,7 @@ import { useTheme } from "next-themes";
 import { liveSessionIds, useAppStore } from "./store";
 import type { AssistantConfig, SessionInfo } from "../shared/schema";
 import i18n from "./i18n";
-import { request, subscribe, BackendEvents } from "./backend";
+import { request, subscribe, BackendEvents, isWebUI } from "./backend";
 import { reduceSessionNotification } from "./lib/session-state-reducer";
 import { isSessionLifecycleBusy } from "./lib/session-lifecycle";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -413,6 +413,23 @@ function AppContent() {
       navigate(`/assistant/${detail.assistantId}`);
     };
 
+    // Clicking a Web Push notification asks the already-open page to navigate (no reload).
+    const handleServiceWorkerMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; route?: unknown } | null;
+      if (data?.type !== "fello-navigate") return;
+      if (typeof data.route !== "string" || !data.route.startsWith("#/")) return;
+      // The assistant page has its own availability check; reuse it instead of navigating blindly.
+      const assistantId = /^#\/assistant\/([^/?#]+)/.exec(data.route)?.[1];
+      if (assistantId) {
+        handleOpenAssistantRequested({ assistantId: decodeURIComponent(assistantId) });
+        return;
+      }
+      navigate(data.route.slice(1));
+    };
+    if (isWebUI && "serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("message", handleServiceWorkerMessage);
+    }
+
     const handleOpenAutomationTaskRequested = (
       detail: BackendEvents["open-automation-task-requested"],
     ) => {
@@ -700,6 +717,9 @@ function AppContent() {
       subscribe.off("open-session-requested", handleOpenSessionRequested);
       subscribe.off("open-assistant-requested", handleOpenAssistantRequested);
       subscribe.off("open-automation-task-requested", handleOpenAutomationTaskRequested);
+      if (isWebUI && "serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("message", handleServiceWorkerMessage);
+      }
       subscribe.off("assistants-changed", handleAssistantsChanged);
       subscribe.off("assistant-status-changed", handleAssistantStatusChanged);
       subscribe.off("agent-terminal-output", handleAgentTerminalOutput);

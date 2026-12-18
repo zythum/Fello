@@ -1395,5 +1395,16 @@
         "6": "Sat"
       }
     }
+  },
+  "webPush": {
+    "failed": "Failed to change push notifications.",
+    "unsupportedInsecure": "Push notifications need HTTPS. Open this page over HTTPS (for example through a tunnel).",
+    "unsupportedNoServiceWorker": "This browser does not support service workers.",
+    "unsupportedNoPush": "This browser does not support push notifications.",
+    "unsupportedIosInstall": "On iOS, add this page to the Home Screen first (Share, then \"Add to Home Screen\"), then open it from there.",
+    "unsupported": "Push notifications are not supported here.",
+    "denied": "Notifications are blocked for this site. Allow them in the browser's site settings.",
+    "subscribed": "Push notifications are on for this browser. Click to turn off.",
+    "unsubscribed": "Turn on push notifications for this browser."
   }
 }

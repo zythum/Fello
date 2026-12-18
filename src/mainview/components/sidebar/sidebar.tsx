@@ -19,6 +19,7 @@ import { useMessage } from "../providers/message";
 import { isContextMenuKey, openContextMenuFromKeyboard, useFocusTarget } from "../../lib/keyboard";
 import { renameSession } from "../../lib/session-lifecycle";
 import { RenameSessionDialog } from "./rename-session-dialog";
+import { WebPushButton } from "../common/web-push-button";
 import { UpdateCard } from "./update-card";
 import { SidebarNav } from "./sidebar-nav";
 import { AssistantSection } from "./assistant-section";
@@ -567,12 +568,21 @@ export function Sidebar() {
       className={cn(
         // 窗口窄于 800px 时收窄到 w-40，把宽度让给会话内容；
         // 收起的负 margin 必须与宽度同步，router.tsx 里开关按钮的也要跟着改。
-        "flex h-full min-h-0 w-60 max-[800px]:w-40 flex-col border-r border-border bg-sidebar text-sidebar-foreground pointer-events-auto transition-[margin,width] duration-200",
+        "relative flex h-full min-h-0 w-60 max-[800px]:w-40 flex-col border-r border-border bg-sidebar text-sidebar-foreground pointer-events-auto transition-[margin,width] duration-200",
         {
           "-ml-60 max-[800px]:-ml-40": !sidebarOpen,
         },
       )}
     >
+      {isWebUI && (
+        // 仅 WebUI：Web Push 订阅开关，固定在侧边栏右上角，收起按钮的左侧。
+        <div
+          className="absolute top-0 right-5.5 z-10 flex h-12 w-12 items-center justify-center"
+          style={{ WebkitAppRegion: "no-drag" }}
+        >
+          <WebPushButton />
+        </div>
+      )}
       <div
         className={cn(
           "transition-[height] duration-200",

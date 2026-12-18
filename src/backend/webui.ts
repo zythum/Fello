@@ -35,6 +35,20 @@ const IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable";
 /** 固定名字的文件 → 每次都要协商（可用 304 省流量，但不能省掉校验）。 */
 const REVALIDATE_CACHE_CONTROL = "no-cache";
 
+/**
+ * `index.html` 里只有 WebUI 需要的 `<head>` 内容的占位符。桌面端用 `loadFile` 直接读这个
+ * 文件，占位符只是一条注释；经本服务提供时才替换成下面的标记。
+ */
+const WEBUI_HEAD_PLACEHOLDER = "<!--fello:webui-head-->";
+/**
+ * PWA / Web Push：manifest 由本服务动态生成（带当前 token），所以要带凭据去取。
+ * iOS 添加到主屏幕需要 apple-touch-icon。
+ */
+const WEBUI_HEAD_MARKUP = [
+  '<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />',
+  '<link rel="apple-touch-icon" href="/apple-touch-icon.png" />',
+].join("\n    ");
+
 // ── Types ────────────────────────────────────────────────────────────
 
 export interface WebUIModule {
@@ -216,6 +230,32 @@ export function createWebUIModule(): WebUIModule {
         return;
       }
 
+      // ── PWA manifest ──
+      // 动态生成：页面请求只认 URL 里的 ?token=（cookie 不算），所以 start_url 必须带上当前
+      // token，从主屏幕图标打开才不会 401。不指定固定 --token 时重启会换 token，已安装的
+      // 图标随之失效。
+      if (url.pathname === "/manifest.webmanifest") {
+        const manifest = {
+          name: "Fello",
+          short_name: "Fello",
+          start_url: `/?token=${encodeURIComponent(currentToken ?? "")}`,
+          scope: "/",
+          display: "standalone",
+          background_color: "#ffffff",
+          theme_color: "#ffffff",
+          icons: [
+            { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
+            { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
+          ],
+        };
+        res.writeHead(200, {
+          "Content-Type": "application/manifest+json; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(isHead ? undefined : JSON.stringify(manifest));
+        return;
+      }
+
       // ── 统一文件服务路由 ──
       // 由 file-routes.ts 统一解析，支持:
       //   /project/<projectId>/<relativePath>
@@ -292,6 +332,31 @@ export function createWebUIModule(): WebUIModule {
         if (!fileStat) throw new Error(`renderer asset not found: ${reqPath}`);
 
         const mime = mimeTypes.lookup(filePath) || "application/octet-stream";
+
+        // ── index.html：替换 WebUI 专属的 <head> 占位符 ──
+        // 内容与磁盘上的预压缩文件不再一致，所以不走下面的 br / gzip 协商；
+        // 文件只有几 KB，明文回传即可。
+        if (filePath === indexHtmlPath) {
+          const html = (await readFile(indexHtmlPath, "utf8")).replace(
+            WEBUI_HEAD_PLACEHOLDER,
+            WEBUI_HEAD_MARKUP,
+          );
+          const body = Buffer.from(html, "utf8");
+          const etag = `"${createHash("md5").update(body).digest("hex")}"`;
+          const validators = { ETag: etag, "Cache-Control": REVALIDATE_CACHE_CONTROL };
+          if (req.headers["if-none-match"] === etag) {
+            res.writeHead(304, validators);
+            res.end();
+            return;
+          }
+          res.writeHead(200, {
+            "Content-Type": mime,
+            ...validators,
+            "Content-Length": String(body.length),
+          });
+          res.end(isHead ? undefined : body);
+          return;
+        }
 
         // ── Negotiate content encoding (brotli > gzip > identity) ──
         const acceptEncoding = (req.headers["accept-encoding"] as string) || "";

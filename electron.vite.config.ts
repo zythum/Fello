@@ -57,7 +57,8 @@ export default defineConfig({
     plugins: [
       react(),
       compression({
-        include: /\.(js|mjs|json|css|html)$/i,
+        // index.html is not precompressed: the WebUI server rewrites it per request (see webui.ts).
+        include: /\.(js|mjs|json|css)$/i,
         threshold: 1024,
         algorithms: [
           defineAlgorithm("brotliCompress", {

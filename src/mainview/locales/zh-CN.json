@@ -1391,5 +1391,16 @@
         "6": "周六"
       }
     }
+  },
+  "webPush": {
+    "failed": "切换推送通知失败。",
+    "unsupportedInsecure": "推送通知需要 HTTPS。请通过 HTTPS 访问（例如使用公网隧道）。",
+    "unsupportedNoServiceWorker": "此浏览器不支持 Service Worker。",
+    "unsupportedNoPush": "此浏览器不支持推送通知。",
+    "unsupportedIosInstall": "在 iOS 上需要先把此页面添加到主屏幕（分享，再选“添加到主屏幕”），然后从主屏幕打开。",
+    "unsupported": "此处不支持推送通知。",
+    "denied": "此站点的通知已被浏览器屏蔽。请在浏览器的站点设置中允许通知。",
+    "subscribed": "此浏览器已开启推送通知。点击关闭。",
+    "unsubscribed": "为此浏览器开启推送通知。"
   }
 }

@@ -1516,6 +1516,22 @@ export type FelloIPCRequests = {
   /** 注册客户端 */
   registerClient: { params: { clientId: string }; response: void };
 
+  /**
+   * Web Push：取 VAPID 公钥，并按 endpoint 核对当前浏览器的订阅在服务端是否还有记录。
+   * 仅 WebUI 使用。
+   */
+  getWebPushState: {
+    params: { endpoint?: string };
+    response: { publicKey: string; registered: boolean };
+  };
+  /** Web Push：保存当前浏览器的订阅。 */
+  subscribeWebPush: {
+    params: { subscription: { endpoint: string; keys: { p256dh: string; auth: string } } };
+    response: void;
+  };
+  /** Web Push：删除指定 endpoint 的订阅。 */
+  unsubscribeWebPush: { params: { endpoint: string }; response: void };
+
   /** 创建终端实例 */
   createTerminal: {
     params: { projectId: string; cwd?: string; cols?: number; rows?: number; clientId?: string };

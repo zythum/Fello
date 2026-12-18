@@ -52,7 +52,13 @@ import { storageOps } from "../backend/storage";
 import { parseFileRoute, serveRoute } from "../backend/file-routes";
 import { applyProxy, detectSystemProxy, settingProxyInfoToProxyConfig } from "../backend/proxy";
 import type { SettingProxyInfo } from "../shared/schema";
-import { resolveSessionTitle } from "../shared/session-title";
+import {
+  describeNotification,
+  targetToRoute,
+  type NotificationContent,
+  type NotificationDeps,
+  type NotificationTarget,
+} from "../backend/notification/describe";
 import {
   createAutoUpdateCheckGate,
   createUpdaterEvent,
@@ -86,6 +92,13 @@ let rendererReadyWindow: BrowserWindow | null = null;
 /** Filled in after initBackend(); safe to call from notification handlers after startup. */
 let isAssistantSessionId = (_sessionId: string): boolean => false;
 let isAssistantAvailable = (_sessionId: string): boolean => false;
+const notificationDeps: NotificationDeps = {
+  getSettings: () => storageOps.getSettings().notification,
+  getSession: (sessionId) => storageOps.getSession(sessionId),
+  isAssistantSession: (id) => isAssistantSessionId(id),
+  isAssistantAvailable: (id) => isAssistantAvailable(id),
+  t,
+};
 
 function getActiveSessionIdFromWindow(win: BrowserWindow): string | null {
   if (win.isDestroyed()) return null;
@@ -102,16 +115,79 @@ function getActiveSessionIdFromWindow(win: BrowserWindow): string | null {
   }
 }
 
-function shouldShowSessionNotification(sessionId: string): boolean {
+/** 用户是不是正在前台窗口里看着通知的目标；是的话不必再弹。 */
+function isNotificationTargetInView(target: NotificationTarget): boolean {
   const win = mainWindow;
   if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || !win.isFocused()) {
-    return true;
+    return false;
   }
-  // Assistant pseudo sessions are "active" whenever their own page is showing.
-  if (isAssistantSessionId(sessionId)) {
-    return !currentRouteOfWindow(win).startsWith(`/assistant/${sessionId}`);
+  switch (target.kind) {
+    case "session":
+      return getActiveSessionIdFromWindow(win) === target.sessionId;
+    case "assistant":
+    case "automation-task":
+      return currentRouteOfWindow(win).startsWith(targetToRoute(target));
   }
-  return getActiveSessionIdFromWindow(win) !== sessionId;
+}
+
+/** 桌面窗口是否在前台（可见、未最小化且有焦点）；Web Push 据此避免打扰手机。 */
+function isDesktopWindowForeground(): boolean {
+  const win = mainWindow;
+  return !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused();
+}
+
+function openNotificationTarget(target: NotificationTarget) {
+  switch (target.kind) {
+    case "session":
+      openSessionFromNotification(target.sessionId);
+      return;
+    case "assistant":
+      if (isAssistantAvailable(target.assistantId)) {
+        openAssistantFromNotification(target.assistantId);
+      }
+      return;
+    case "automation-task":
+      openAutomationTaskFromNotification(target.scheduleId, target.taskId);
+      return;
+  }
+}
+
+/** 显示一条原生通知。内容与开关由 `describeNotification` 决定，这里只管显示与点击。 */
+function showNativeNotification(
+  content: NotificationContent,
+  label: string,
+  hooks: {
+    /** 在 show() 之前挂上额外的监听。 */
+    setup?: (notification: Notification) => void;
+    /** show() 抛错时的清理。 */
+    onShowError?: (notification: Notification) => void;
+  } = {},
+) {
+  if (!app.isReady()) return;
+  if (!Notification.isSupported()) {
+    console.warn(`[${label}] Native notifications are not supported on this system`);
+    return;
+  }
+  if (isNotificationTargetInView(content.target)) return;
+
+  let notification: Notification;
+  try {
+    notification = new Notification({ id: content.id, title: content.title, body: content.body });
+  } catch (error) {
+    console.error(`[${label}] Failed to create native notification:`, error);
+    return;
+  }
+  notification.on("failed", (_event, error) => {
+    console.error(`[${label}] Native notification failed for ${content.id}:`, error);
+  });
+  notification.on("click", () => openNotificationTarget(content.target));
+  hooks.setup?.(notification);
+  try {
+    notification.show();
+  } catch (error) {
+    hooks.onShowError?.(notification);
+    console.error(`[${label}] Failed to show native notification for ${content.id}:`, error);
+  }
 }
 
 function closeAskUserNotification(askUserId: string) {
@@ -138,67 +214,34 @@ function closeDisabledAskUserNotifications() {
 }
 
 function showAskUserNotification(request: AskUserRequest) {
-  if (!app.isReady() || !storageOps.getSettings().notification.askUser) return;
+  if (askUserNotifications.has(request.askUserId)) return;
+  const content = describeNotification("ask-user-request", request, notificationDeps);
+  if (!content) return;
 
-  const supported = Notification.isSupported();
-  const shouldShow = shouldShowSessionNotification(request.sessionId);
-  if (!supported || !shouldShow || askUserNotifications.has(request.askUserId)) {
-    if (!supported) {
-      console.warn("[askUser] Native notifications are not supported on this system");
-    }
-    return;
-  }
-
-  let notification: Notification;
-  try {
-    notification = new Notification({
-      id: request.askUserId,
-      title: t("askUser.notificationTitle"),
-      body: request.title.trim() || t("askUser.notificationBody"),
-    });
-  } catch (error) {
-    console.error("[askUser] Failed to create native notification:", error);
-    return;
-  }
-  askUserNotifications.set(request.askUserId, notification);
-
-  notification.on("show", () => {
-    console.info(`[askUser] Native notification shown for ${request.askUserId}`);
-  });
-  notification.on("failed", (_event, error) => {
+  const forget = (notification: Notification) => {
     if (askUserNotifications.get(request.askUserId) === notification) {
       askUserNotifications.delete(request.askUserId);
     }
-    console.error(`[askUser] Native notification failed for ${request.askUserId}:`, error);
-    if (process.platform === "darwin" && !app.isPackaged) {
-      console.error(
-        "[askUser] macOS native notifications require a code-signed app; the Electron development binary is not a valid signed app.",
-      );
-    }
+  };
+  showNativeNotification(content, "askUser", {
+    setup: (notification) => {
+      askUserNotifications.set(request.askUserId, notification);
+      notification.on("show", () => {
+        console.info(`[askUser] Native notification shown for ${request.askUserId}`);
+      });
+      notification.on("failed", () => {
+        forget(notification);
+        if (process.platform === "darwin" && !app.isPackaged) {
+          console.error(
+            "[askUser] macOS native notifications require a code-signed app; the Electron development binary is not a valid signed app.",
+          );
+        }
+      });
+      notification.on("click", () => closeAskUserNotification(request.askUserId));
+      notification.on("close", () => forget(notification));
+    },
+    onShowError: forget,
   });
-  notification.on("click", () => {
-    closeAskUserNotification(request.askUserId);
-    if (isAssistantSessionId(request.sessionId)) {
-      if (isAssistantAvailable(request.sessionId)) {
-        openAssistantFromNotification(request.sessionId);
-      }
-    } else {
-      openSessionFromNotification(request.sessionId);
-    }
-  });
-  notification.on("close", () => {
-    if (askUserNotifications.get(request.askUserId) === notification) {
-      askUserNotifications.delete(request.askUserId);
-    }
-  });
-  try {
-    notification.show();
-  } catch (error) {
-    if (askUserNotifications.get(request.askUserId) === notification) {
-      askUserNotifications.delete(request.askUserId);
-    }
-    console.error(`[askUser] Failed to show native notification for ${request.askUserId}:`, error);
-  }
 }
 
 function flushPendingNavigation(win: BrowserWindow) {
@@ -259,151 +302,20 @@ function currentRouteOfWindow(win: BrowserWindow): string {
   }
 }
 
-function shouldShowReminderNotification(assistantId: string): boolean {
-  const win = mainWindow;
-  return (
-    !win ||
-    win.isDestroyed() ||
-    !win.isVisible() ||
-    win.isMinimized() ||
-    !win.isFocused() ||
-    !currentRouteOfWindow(win).startsWith(`/assistant/${assistantId}`)
-  );
-}
-
 function openAssistantFromNotification(assistantId: string) {
   requestNavigation("open-assistant-requested", { assistantId });
-}
-
-function showReminderNotification(reminder: FelloIPCSchema["events"]["assistant-reminder-due"]) {
-  if (!app.isReady() || !storageOps.getSettings().notification.reminder) return;
-  if (!Notification.isSupported()) {
-    console.warn("[reminder] Native notifications are not supported on this system");
-    return;
-  }
-  if (!shouldShowReminderNotification(reminder.assistantId)) return;
-
-  let notification: Notification;
-  try {
-    notification = new Notification({
-      id: `reminder:${reminder.assistantId}:${reminder.id}:${reminder.dueAt}`,
-      title: reminder.name || t("reminder.notificationTitle"),
-      body: reminder.text,
-    });
-  } catch (error) {
-    console.error("[reminder] Failed to create native notification:", error);
-    return;
-  }
-
-  notification.on("failed", (_event, error) => {
-    console.error(`[reminder] Native notification failed for ${reminder.id}:`, error);
-  });
-  notification.on("click", () => {
-    if (isAssistantAvailable(reminder.assistantId)) {
-      openAssistantFromNotification(reminder.assistantId);
-    }
-  });
-  try {
-    notification.show();
-  } catch (error) {
-    console.error("[reminder] Failed to show native notification:", error);
-  }
-}
-
-function showPromptEndNotification(event: FelloIPCSchema["events"]["prompt-end"]) {
-  if (!app.isReady() || !storageOps.getSettings().notification.promptEnd) return;
-  // User cancelled: they already know.
-  if (event.stopReason === "cancelled") return;
-  // A reminder-triggered turn: the reminder notification already told the user (or, with
-  // notify=false, they asked not to be disturbed).
-  if (event.source === "reminder") return;
-  const isAssistant = isAssistantSessionId(event.sessionId);
-  const session = isAssistant ? undefined : storageOps.getSession(event.sessionId);
-  if (isAssistant ? !isAssistantAvailable(event.sessionId) : !session) return;
-  if (!Notification.isSupported()) {
-    console.warn("[promptEnd] Native notifications are not supported on this system");
-    return;
-  }
-  if (!shouldShowSessionNotification(event.sessionId)) return;
-
-  const failed = Boolean(event.error) || (event.stopReason && event.stopReason !== "end_turn");
-  const subject = session
-    ? resolveSessionTitle(session).trim() || t("promptEnd.fallbackTitle")
-    : (event.name ?? "").trim() || t("promptEnd.assistantTitle");
-  let notification: Notification;
-  try {
-    notification = new Notification({
-      id: `prompt-end:${event.sessionId}`,
-      title: subject,
-      body: failed ? t("promptEnd.bodyFailed") : event.summary || t("promptEnd.bodyDone"),
-    });
-  } catch (error) {
-    console.error("[promptEnd] Failed to create native notification:", error);
-    return;
-  }
-  notification.on("failed", (_event, error) => {
-    console.error(`[promptEnd] Native notification failed for ${event.sessionId}:`, error);
-  });
-  notification.on("click", () => {
-    if (isAssistant) openAssistantFromNotification(event.sessionId);
-    else openSessionFromNotification(event.sessionId);
-  });
-  try {
-    notification.show();
-  } catch (error) {
-    console.error("[promptEnd] Failed to show native notification:", error);
-  }
 }
 
 function openAutomationTaskFromNotification(scheduleId: string, taskId: string) {
   requestNavigation("open-automation-task-requested", { scheduleId, taskId });
 }
 
-function showAutomationNotification(event: FelloIPCSchema["events"]["automation-task-finished"]) {
-  if (!app.isReady() || !storageOps.getSettings().notification.automation) return;
-  if (!Notification.isSupported()) {
-    console.warn("[automation] Native notifications are not supported on this system");
-    return;
-  }
-  // Skip only while the user is looking at this very task.
-  const win = mainWindow;
-  const viewing =
-    win &&
-    !win.isDestroyed() &&
-    win.isVisible() &&
-    !win.isMinimized() &&
-    win.isFocused() &&
-    currentRouteOfWindow(win).startsWith(
-      `/automation/schedule/${event.scheduleId}/task/${event.taskId}`,
-    );
-  if (viewing) return;
-
-  let notification: Notification;
-  try {
-    notification = new Notification({
-      id: `automation:${event.scheduleId}:${event.taskId}`,
-      title: event.scheduleName.trim() || t("automation.fallbackTitle"),
-      body:
-        event.status === "error"
-          ? t("automation.bodyFailed")
-          : event.summary || t("automation.bodyDone"),
-    });
-  } catch (error) {
-    console.error("[automation] Failed to create native notification:", error);
-    return;
-  }
-  notification.on("failed", (_event, error) => {
-    console.error(`[automation] Native notification failed for ${event.taskId}:`, error);
-  });
-  notification.on("click", () =>
-    openAutomationTaskFromNotification(event.scheduleId, event.taskId),
-  );
-  try {
-    notification.show();
-  } catch (error) {
-    console.error("[automation] Failed to show native notification:", error);
-  }
-}
+/** 其余会弹原生通知的事件（ask-user-request 因需要撤回，单独处理）。 */
+const NATIVE_NOTIFICATION_LABELS: Partial<Record<keyof FelloIPCSchema["events"], string>> = {
+  "prompt-end": "promptEnd",
+  "automation-task-finished": "automation",
+  "assistant-reminder-due": "reminder",
+};
 
 function safeSend<K extends keyof FelloIPCSchema["events"]>(
   channel: K,
@@ -413,12 +325,10 @@ function safeSend<K extends keyof FelloIPCSchema["events"]>(
     showAskUserNotification(payload as AskUserRequest);
   } else if (channel === "ask-user-response") {
     closeAskUserNotification((payload as AskUserResponse).askUserId);
-  } else if (channel === "automation-task-finished") {
-    showAutomationNotification(payload as FelloIPCSchema["events"]["automation-task-finished"]);
-  } else if (channel === "prompt-end") {
-    showPromptEndNotification(payload as FelloIPCSchema["events"]["prompt-end"]);
-  } else if (channel === "assistant-reminder-due") {
-    showReminderNotification(payload as FelloIPCSchema["events"]["assistant-reminder-due"]);
+  } else {
+    const label = NATIVE_NOTIFICATION_LABELS[channel];
+    const content = label ? describeNotification(channel, payload, notificationDeps) : null;
+    if (label && content) showNativeNotification(content, label);
   }
 
   if (!mainWindow || mainWindow.isDestroyed()) return false;
@@ -473,6 +383,7 @@ try {
   backend = initBackend(safeSend, {
     trashItem: (path) => shell.trashItem(path),
     diagnostics: collectElectronDiagnostics,
+    isDesktopForeground: isDesktopWindowForeground,
   });
 } catch (error) {
   reportFatal("initBackend", error);

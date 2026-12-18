@@ -12,7 +12,8 @@ import {
   setDataRoot as applyDataRoot,
 } from "./config/config";
 import { samePath } from "../shared/node/path-utils";
-import { setLanguage } from "./i18n";
+import { setLanguage, t } from "./i18n";
+import { createWebPushModule } from "./web-push";
 import { startTempCleaner } from "./temp-cleaner";
 import {
   deleteAgentPersistedStorage,
@@ -58,6 +59,8 @@ export function initBackend(
     trashItem?: (path: string) => Promise<void>;
     /** Runtime info that only Electron can report; omitted by the headless server. */
     diagnostics?: () => ElectronDiagnostics;
+    /** 桌面窗口是否在前台；Web Push 据此避免打扰手机。无头服务器没有桌面窗口。 */
+    isDesktopForeground?: () => boolean;
   },
 ) {
   // ── Event bus ──
@@ -158,6 +161,23 @@ export function initBackend(
     getAssistantStatus: assistant.getStatus,
   });
 
+  // ── Web Push: same notifications as the desktop, for subscribed browsers ──
+  const webPush = createWebPushModule(ctx, {
+    notification: {
+      getSettings: () => storageOps.getSettings().notification,
+      getSession: (sessionId) => storageOps.getSession(sessionId),
+      isAssistantSession: assistant.isAssistantSession,
+      isAssistantAvailable: (assistantId) =>
+        assistant.isAssistantSession(assistantId) && assistant.getStatus(assistantId).enabled,
+      t,
+    },
+    getAccess: () => {
+      const access = webui.getAccessInfo();
+      return { enabled: access.enabled, token: access.token };
+    },
+    isDesktopForeground: native?.isDesktopForeground,
+  });
+
   // ── Layer 5: automation + personal assistant lifecycle ──
   const automation = createAutomationModule(ctx, { inference: _inference });
   assistant.startAll().catch((err) => {
@@ -171,6 +191,17 @@ export function initBackend(
 
   // ── Assemble backendHandlers ───────────────────────────────────────
   const backendHandlers: BackendHandlers = {
+    // Web Push
+    async getWebPushState(params) {
+      return webPush.getState(params ?? {});
+    },
+    async subscribeWebPush(params) {
+      return webPush.subscribe(params);
+    },
+    async unsubscribeWebPush(params) {
+      return webPush.unsubscribe(params);
+    },
+
     // WebUI
     async getWebUIStatus() {
       return webui.getStatus();

@@ -188,6 +188,9 @@ sendPrompt: {
 | `resizeTerminal` | `{ terminalId, cols, rows }` | `{ ok }` | 调整终端尺寸 |
 | `getAgentTerminalOutput` | `{ sessionId, terminalId }` | `string` | 获取 Agent 专属终端输出 |
 | `registerClient` | `{ clientId }` | `void` | 注册客户端标识 |
+| `getWebPushState` | `{ endpoint? }` | `{ publicKey, registered }` | Web Push：取 VAPID 公钥，并核对该浏览器订阅在服务端是否有记录（仅 WebUI） |
+| `subscribeWebPush` | `{ subscription }` | `void` | Web Push：保存当前浏览器的订阅 |
+| `unsubscribeWebPush` | `{ endpoint }` | `void` | Web Push：删除订阅 |
 
 ### iLink 微信
 
