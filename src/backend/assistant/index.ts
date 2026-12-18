@@ -18,11 +18,17 @@ import type {
   SettingsInfo,
   StopReason,
 } from "../../shared/schema";
-import type { AssistantDiary, AssistantReminderList } from "../../shared/schema";
+import type {
+  AssistantDiary,
+  AssistantReminderList,
+  AssistantWakeSource,
+} from "../../shared/schema";
 import { listDiarySummaries, readDiary } from "../../assistant/diary-query";
 import { serverTimeZone } from "../../assistant/reminders/service";
 import { wasFired } from "../../shared/reminder";
 import { ASSISTANT_AGENT_ID } from "../../assistant/constants";
+import { NOTIFICATION_SUMMARY_LENGTH } from "../../shared/constants";
+import { createFinalTextTracker } from "../../shared/turn-summary";
 import { AssistantBusyError } from "./errors";
 import { AssistantStorage, type AssistantMessageSegment } from "../../assistant/storage";
 import type { DreamStatusUpdate } from "../../assistant/assistant-agent";
@@ -58,6 +64,12 @@ import {
 import { WorkerManager } from "./worker/manager";
 import { t } from "../i18n";
 import { formatLocalIso } from "../../shared/local-time";
+
+export interface AssistantSendPromptOptions {
+  onlyIfIdle?: boolean;
+  /** 由系统唤醒的轮次的触发来源；用户主动发起的轮次不传。 */
+  source?: AssistantWakeSource;
+}
 
 export interface AssistantModule {
   start: () => Promise<void>;
@@ -96,7 +108,7 @@ export interface AssistantModule {
   }) => ReturnType<AssistantStorage["readMessageSegment"]>;
   sendPrompt: (
     contents: ContentBlock[],
-    options?: { onlyIfIdle?: boolean },
+    options?: AssistantSendPromptOptions,
   ) => Promise<PromptResult>;
   cancelPrompt: () => Promise<void>;
   setModel: (modelId: string) => Promise<void>;
@@ -155,7 +167,7 @@ export interface AssistantManager {
   sendPrompt: (
     assistantId: string,
     contents: ContentBlock[],
-    options?: { onlyIfIdle?: boolean },
+    options?: AssistantSendPromptOptions,
   ) => Promise<PromptResult>;
   cancelPrompt: (assistantId: string) => Promise<void>;
   setModel: (assistantId: string, modelId: string) => Promise<void>;
@@ -336,6 +348,8 @@ function createAssistantRuntime(
     render: (attempt: number) => string;
     /** Failed delivery attempts so far. The next attempt number is this plus one. */
     failedAttempts?: number;
+    /** What triggered this wake; carried to the turn's prompt-end event. */
+    source: AssistantWakeSource;
   };
   const pendingWakes: Wake[] = [];
   let draining = false;
@@ -414,6 +428,7 @@ function createAssistantRuntime(
     notify: (text) => {
       enqueueWake({
         key: `worker:${randomUUID()}`,
+        source: "worker",
         render: (attempt) => {
           const retry = attempt - 1;
           if (retry <= 0) return text;
@@ -481,6 +496,7 @@ function createAssistantRuntime(
           return !!current && !current.disabled && !wasFired(current, due.dueAt);
         },
         onDelivered: () => reminders.markDelivered(due.id, due.dueAt),
+        source: "reminder",
       });
     },
     onChange: () => {
@@ -500,6 +516,7 @@ function createAssistantRuntime(
     const completedAt = Date.now();
     enqueueWake({
       key: `dream:${randomUUID()}`,
+      source: "dream",
       render: (attempt) => {
         // retry counts retries, not attempts: the second delivery carries retry="1".
         const retry = attempt - 1;
@@ -554,7 +571,10 @@ function createAssistantRuntime(
         attemptedKeys.add(wake.key);
         const attempt = (wake.failedAttempts ?? 0) + 1;
         try {
-          await sendPrompt([{ type: "text", text: wake.render(attempt) }], { onlyIfIdle: true });
+          await sendPrompt([{ type: "text", text: wake.render(attempt) }], {
+            onlyIfIdle: true,
+            source: wake.source,
+          });
         } catch (error) {
           // Busy is not a failure: the wake waits for the assistant to become idle.
           if (error instanceof AssistantBusyError) {
@@ -640,6 +660,7 @@ function createAssistantRuntime(
   const pendingToolCalls = new Map<string, ToolCallUpdate>();
   let activeMessageSegment: AssistantMessageSegment | null = null;
   let notificationTail = Promise.resolve();
+  let replyTracker = createFinalTextTracker();
 
   function queuePersistAndPublish(
     notification: SessionNotification,
@@ -656,6 +677,7 @@ function createAssistantRuntime(
   ): Promise<void> {
     const enriched = enrichNotification(notification);
     const type = enriched.update.sessionUpdate;
+    replyTracker.push(notification);
 
     // Same iLink forwarding as regular sessions: the assistant can drive WeChat when selected.
     bufferAgentChunkForIlink(deps.ilink, assistantId, enriched);
@@ -881,7 +903,7 @@ function createAssistantRuntime(
 
   async function sendPrompt(
     contents: ContentBlock[],
-    options: { onlyIfIdle?: boolean } = {},
+    options: AssistantSendPromptOptions = {},
   ): Promise<PromptResult> {
     const activeBridge = await requireBridge();
     // Check and set the busy state with no await in between, so a user prompt and a reminder cannot both start.
@@ -891,6 +913,7 @@ function createAssistantRuntime(
     if (status.dreaming) throw new AssistantBusyError();
     if (status.isStreaming) await cancelPrompt();
     updateStatus({ isStreaming: true });
+    replyTracker = createFinalTextTracker();
     ctx.sendEvent("prompt-start", { sessionId: assistantId });
 
     const messageSegment = await storage.beginMessageTurn();
@@ -930,8 +953,12 @@ function createAssistantRuntime(
         activeMessageSegment = null;
       }
       updateStatus({ isStreaming: false });
+      const replySummary = replyTracker.summary(NOTIFICATION_SUMMARY_LENGTH);
       ctx.sendEvent("prompt-end", {
         sessionId: assistantId,
+        name: getName(),
+        ...(options.source ? { source: options.source } : {}),
+        ...(replySummary ? { summary: replySummary } : {}),
         ...(stopReason ? { stopReason } : {}),
         ...(promptError ? { error: promptError } : {}),
       });

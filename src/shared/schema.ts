@@ -562,6 +562,10 @@ export interface SettingNotificationInfo {
   askUser: boolean;
   /** 是否在个人助理提醒到点时显示系统通知 */
   reminder: boolean;
+  /** 会话或个人助理的一轮 prompt 处理结束时是否显示系统通知 */
+  promptEnd: boolean;
+  /** 自动化任务执行结束（成功或失败）时是否显示系统通知 */
+  automation: boolean;
 }
 
 /**
@@ -880,6 +884,9 @@ export interface ILinkStatus {
 
 /** iLink 二维码状态机 */
 export type IlinkQrcodeState = "wait" | "scaned" | "confirmed" | "expired";
+
+/** 个人助理被系统唤醒（而非用户发消息）的触发来源。 */
+export type AssistantWakeSource = "reminder" | "worker" | "dream";
 
 /** Prompt 结束原因 */
 export type StopReason = "end_turn" | "max_tokens" | "max_turn_requests" | "refusal" | "cancelled";
@@ -1713,6 +1720,8 @@ export type FelloIPCEvents = {
   "open-session-requested": { sessionId: string };
   /** 点击提醒的系统通知后，请求前端打开对应的个人助理页面。 */
   "open-assistant-requested": { assistantId: string };
+  /** 点击自动化任务结束的系统通知后，请求前端打开对应任务详情页。 */
+  "open-automation-task-requested": { scheduleId: string; taskId: string };
   /** 个人助理提醒到点时发出，由主进程决定是否显示系统通知。 */
   "assistant-reminder-due": {
     assistantId: string;
@@ -1760,7 +1769,17 @@ export type FelloIPCEvents = {
   /** Prompt 开始处理（个人助理的轮次也走这里，`sessionId` 即 `assistantId`） */
   "prompt-start": { sessionId: string };
   /** Prompt 处理结束（个人助理的轮次也走这里，`sessionId` 即 `assistantId`） */
-  "prompt-end": { sessionId: string; stopReason?: StopReason; error?: string };
+  "prompt-end": {
+    sessionId: string;
+    stopReason?: StopReason;
+    error?: string;
+    /** 仅个人助理的轮次携带：助理名称，用于系统通知标题。 */
+    name?: string;
+    /** 仅个人助理由系统唤醒的轮次携带，表示触发来源；用户主动发起的轮次缺省。 */
+    source?: AssistantWakeSource;
+    /** 本轮 Agent 最后一段回复的纯文本摘要，用于系统通知正文；没有文本时缺省。 */
+    summary?: string;
+  };
   /** 待发送 Prompt 列表或自动发送状态变更（入队 / 取消 / 暂停 / 自动发送后）。 */
   "pending-prompts-changed": { sessionId: string } & PendingPromptsState;
   /** 待发送 Prompt 自动发送失败；该条已从队列移除，不会自动重试。 */
@@ -1772,6 +1791,16 @@ export type FelloIPCEvents = {
   "schedules-changed": void;
   /** 任务状态更新 */
   "task-update": { scheduleId: string; task: Task };
+  /** 自动化任务执行结束（成功或失败）时发出，由主进程决定是否显示系统通知。 */
+  "automation-task-finished": {
+    scheduleId: string;
+    /** 计划名称，用作系统通知标题。 */
+    scheduleName: string;
+    taskId: string;
+    status: "success" | "error";
+    /** 成功时 Agent 最后一段输出的单行摘要；没有文本输出时缺省。 */
+    summary?: string;
+  };
   /** 任务列表发生结构性变更（如删除），前端据此重新拉取列表 */
   "tasks-changed": { scheduleId: string };
   /** 实时 ASR 的 partial/final 结果 */

@@ -136,6 +136,9 @@ bridge.on("ask-user-request", (payload) => emit("ask-user-request", payload));
 bridge.on("ask-user-response", (payload) => emit("ask-user-response", payload));
 bridge.on("open-session-requested", (payload) => emit("open-session-requested", payload));
 bridge.on("open-assistant-requested", (payload) => emit("open-assistant-requested", payload));
+bridge.on("open-automation-task-requested", (payload) =>
+  emit("open-automation-task-requested", payload),
+);
 bridge.on("terminal-output", (payload) => emit("terminal-output", payload));
 bridge.on("terminal-exit", (payload) => emit("terminal-exit", payload));
 bridge.on("agent-terminal-output", (payload) => emit("agent-terminal-output", payload));

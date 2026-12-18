@@ -1,7 +1,8 @@
 import { Cron } from "croner";
 import type { McpServer, SessionNotification } from "@agentclientprotocol/sdk";
 import { store, normalizeRemainingRuns } from "./store";
-import { summarizeTaskOutput } from "./summary";
+import { NOTIFICATION_SUMMARY_LENGTH } from "../../shared/constants";
+import { summarizeTaskOutput } from "../../shared/turn-summary";
 import type { BackendContext } from "../types";
 import type { InferenceFailure, InferenceModule } from "../inference";
 import type { Schedule, Task, SessionNotificationFelloExt } from "../../shared/schema";
@@ -328,11 +329,22 @@ export function createAutomationModule(
       task.completedAt = Date.now();
       task.status = "success";
       task.summary = summarizeTaskOutput(result.notifications);
+      const notificationSummary = summarizeTaskOutput(
+        result.notifications,
+        NOTIFICATION_SUMMARY_LENGTH,
+      );
       // 运行期间用户可能已打开过详情并置为已读，完成时不要用启动时的快照覆盖 readAt
       task.readAt = store.getTask(scheduleId, taskId)?.readAt ?? null;
       if (!deletedTasks.has(taskKey(scheduleId, taskId))) {
         store.saveTask(scheduleId, task);
         sendEvent("task-update", { scheduleId, task });
+        sendEvent("automation-task-finished", {
+          scheduleId,
+          scheduleName: schedule.name,
+          taskId,
+          status: "success",
+          ...(notificationSummary ? { summary: notificationSummary } : {}),
+        });
       }
       return task;
     } catch (err) {
@@ -358,6 +370,12 @@ export function createAutomationModule(
       if (!deletedTasks.has(taskKey(scheduleId, taskId))) {
         store.saveTask(scheduleId, task);
         sendEvent("task-update", { scheduleId, task });
+        sendEvent("automation-task-finished", {
+          scheduleId,
+          scheduleName: schedule.name,
+          taskId,
+          status: "error",
+        });
       }
       console.error(`[Automation] Task failed:`, errorMessage);
       return task;

@@ -336,7 +336,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   editor: { name: "code" },
   sound: { volume: 50, muted: false, theme: "soft" },
   voiceInput: { altDoublePress: true },
-  notification: { askUser: true, reminder: true },
+  notification: { askUser: true, reminder: true, promptEnd: true, automation: true },
   snippets: [],
   imageGeneration: [],
   speechProviders: [],

@@ -52,6 +52,7 @@ import { storageOps } from "../backend/storage";
 import { parseFileRoute, serveRoute } from "../backend/file-routes";
 import { applyProxy, detectSystemProxy, settingProxyInfoToProxyConfig } from "../backend/proxy";
 import type { SettingProxyInfo } from "../shared/schema";
+import { resolveSessionTitle } from "../shared/session-title";
 import {
   createAutoUpdateCheckGate,
   createUpdaterEvent,
@@ -79,7 +80,8 @@ const UPDATER_MOCK = false;
 
 let mainWindow: BrowserWindow | null = null;
 const askUserNotifications = new Map<string, Notification>();
-let pendingSessionNavigation: string | null = null;
+/** 点击系统通知后待发给渲染层的跳转；等渲染层就绪后发送，避免窗口刚重建时事件丢失。 */
+let pendingNavigation: (() => void) | null = null;
 let rendererReadyWindow: BrowserWindow | null = null;
 /** Filled in after initBackend(); safe to call from notification handlers after startup. */
 let isAssistantSessionId = (_sessionId: string): boolean => false;
@@ -100,7 +102,7 @@ function getActiveSessionIdFromWindow(win: BrowserWindow): string | null {
   }
 }
 
-function shouldShowAskUserNotification(sessionId: string): boolean {
+function shouldShowSessionNotification(sessionId: string): boolean {
   const win = mainWindow;
   if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized() || !win.isFocused()) {
     return true;
@@ -139,7 +141,7 @@ function showAskUserNotification(request: AskUserRequest) {
   if (!app.isReady() || !storageOps.getSettings().notification.askUser) return;
 
   const supported = Notification.isSupported();
-  const shouldShow = shouldShowAskUserNotification(request.sessionId);
+  const shouldShow = shouldShowSessionNotification(request.sessionId);
   if (!supported || !shouldShow || askUserNotifications.has(request.askUserId)) {
     if (!supported) {
       console.warn("[askUser] Native notifications are not supported on this system");
@@ -151,7 +153,6 @@ function showAskUserNotification(request: AskUserRequest) {
   try {
     notification = new Notification({
       id: request.askUserId,
-      groupId: "ask-user",
       title: t("askUser.notificationTitle"),
       body: request.title.trim() || t("askUser.notificationBody"),
     });
@@ -200,9 +201,9 @@ function showAskUserNotification(request: AskUserRequest) {
   }
 }
 
-function flushPendingSessionNavigation(win: BrowserWindow) {
+function flushPendingNavigation(win: BrowserWindow) {
   if (
-    !pendingSessionNavigation ||
+    !pendingNavigation ||
     mainWindow !== win ||
     rendererReadyWindow !== win ||
     win.isDestroyed() ||
@@ -212,13 +213,24 @@ function flushPendingSessionNavigation(win: BrowserWindow) {
     return;
   }
 
-  const sessionId = pendingSessionNavigation;
-  pendingSessionNavigation = null;
-  safeSend("open-session-requested", { sessionId });
+  const send = pendingNavigation;
+  pendingNavigation = null;
+  send();
 }
 
-function openSessionFromNotification(sessionId: string) {
-  pendingSessionNavigation = sessionId;
+type NavigationChannel =
+  | "open-session-requested"
+  | "open-assistant-requested"
+  | "open-automation-task-requested";
+
+/** 聚焦（必要时重建）主窗口，并在渲染层就绪后让它跳转。 */
+function requestNavigation<K extends NavigationChannel>(
+  channel: K,
+  payload: FelloIPCSchema["events"][K],
+) {
+  pendingNavigation = () => {
+    safeSend(channel, payload);
+  };
 
   let win = mainWindow;
   if (!win || win.isDestroyed()) {
@@ -230,7 +242,11 @@ function openSessionFromNotification(sessionId: string) {
   if (!win.isVisible()) win.show();
   win.focus();
 
-  flushPendingSessionNavigation(win);
+  flushPendingNavigation(win);
+}
+
+function openSessionFromNotification(sessionId: string) {
+  requestNavigation("open-session-requested", { sessionId });
 }
 
 /** Route of the window's current page, for example "/assistant", or "" when unknown. */
@@ -256,27 +272,7 @@ function shouldShowReminderNotification(assistantId: string): boolean {
 }
 
 function openAssistantFromNotification(assistantId: string) {
-  let win = mainWindow;
-  if (!win || win.isDestroyed()) {
-    if (!app.isReady()) return;
-    win = createMainWindow();
-  }
-
-  if (win.isMinimized()) win.restore();
-  if (!win.isVisible()) win.show();
-  win.focus();
-
-  const target = win;
-  const send = () => {
-    if (!target.isDestroyed()) {
-      target.webContents.send("open-assistant-requested", { assistantId });
-    }
-  };
-  if (target.webContents.isLoading()) {
-    target.webContents.once("did-finish-load", send);
-  } else {
-    send();
-  }
+  requestNavigation("open-assistant-requested", { assistantId });
 }
 
 function showReminderNotification(reminder: FelloIPCSchema["events"]["assistant-reminder-due"]) {
@@ -291,7 +287,6 @@ function showReminderNotification(reminder: FelloIPCSchema["events"]["assistant-
   try {
     notification = new Notification({
       id: `reminder:${reminder.assistantId}:${reminder.id}:${reminder.dueAt}`,
-      groupId: "reminder",
       title: reminder.name || t("reminder.notificationTitle"),
       body: reminder.text,
     });
@@ -315,6 +310,101 @@ function showReminderNotification(reminder: FelloIPCSchema["events"]["assistant-
   }
 }
 
+function showPromptEndNotification(event: FelloIPCSchema["events"]["prompt-end"]) {
+  if (!app.isReady() || !storageOps.getSettings().notification.promptEnd) return;
+  // User cancelled: they already know.
+  if (event.stopReason === "cancelled") return;
+  // A reminder-triggered turn: the reminder notification already told the user (or, with
+  // notify=false, they asked not to be disturbed).
+  if (event.source === "reminder") return;
+  const isAssistant = isAssistantSessionId(event.sessionId);
+  const session = isAssistant ? undefined : storageOps.getSession(event.sessionId);
+  if (isAssistant ? !isAssistantAvailable(event.sessionId) : !session) return;
+  if (!Notification.isSupported()) {
+    console.warn("[promptEnd] Native notifications are not supported on this system");
+    return;
+  }
+  if (!shouldShowSessionNotification(event.sessionId)) return;
+
+  const failed = Boolean(event.error) || (event.stopReason && event.stopReason !== "end_turn");
+  const subject = session
+    ? resolveSessionTitle(session).trim() || t("promptEnd.fallbackTitle")
+    : (event.name ?? "").trim() || t("promptEnd.assistantTitle");
+  let notification: Notification;
+  try {
+    notification = new Notification({
+      id: `prompt-end:${event.sessionId}`,
+      title: subject,
+      body: failed ? t("promptEnd.bodyFailed") : event.summary || t("promptEnd.bodyDone"),
+    });
+  } catch (error) {
+    console.error("[promptEnd] Failed to create native notification:", error);
+    return;
+  }
+  notification.on("failed", (_event, error) => {
+    console.error(`[promptEnd] Native notification failed for ${event.sessionId}:`, error);
+  });
+  notification.on("click", () => {
+    if (isAssistant) openAssistantFromNotification(event.sessionId);
+    else openSessionFromNotification(event.sessionId);
+  });
+  try {
+    notification.show();
+  } catch (error) {
+    console.error("[promptEnd] Failed to show native notification:", error);
+  }
+}
+
+function openAutomationTaskFromNotification(scheduleId: string, taskId: string) {
+  requestNavigation("open-automation-task-requested", { scheduleId, taskId });
+}
+
+function showAutomationNotification(event: FelloIPCSchema["events"]["automation-task-finished"]) {
+  if (!app.isReady() || !storageOps.getSettings().notification.automation) return;
+  if (!Notification.isSupported()) {
+    console.warn("[automation] Native notifications are not supported on this system");
+    return;
+  }
+  // Skip only while the user is looking at this very task.
+  const win = mainWindow;
+  const viewing =
+    win &&
+    !win.isDestroyed() &&
+    win.isVisible() &&
+    !win.isMinimized() &&
+    win.isFocused() &&
+    currentRouteOfWindow(win).startsWith(
+      `/automation/schedule/${event.scheduleId}/task/${event.taskId}`,
+    );
+  if (viewing) return;
+
+  let notification: Notification;
+  try {
+    notification = new Notification({
+      id: `automation:${event.scheduleId}:${event.taskId}`,
+      title: event.scheduleName.trim() || t("automation.fallbackTitle"),
+      body:
+        event.status === "error"
+          ? t("automation.bodyFailed")
+          : event.summary || t("automation.bodyDone"),
+    });
+  } catch (error) {
+    console.error("[automation] Failed to create native notification:", error);
+    return;
+  }
+  notification.on("failed", (_event, error) => {
+    console.error(`[automation] Native notification failed for ${event.taskId}:`, error);
+  });
+  notification.on("click", () =>
+    openAutomationTaskFromNotification(event.scheduleId, event.taskId),
+  );
+  try {
+    notification.show();
+  } catch (error) {
+    console.error("[automation] Failed to show native notification:", error);
+  }
+}
+
 function safeSend<K extends keyof FelloIPCSchema["events"]>(
   channel: K,
   payload: FelloIPCSchema["events"][K],
@@ -323,6 +413,10 @@ function safeSend<K extends keyof FelloIPCSchema["events"]>(
     showAskUserNotification(payload as AskUserRequest);
   } else if (channel === "ask-user-response") {
     closeAskUserNotification((payload as AskUserResponse).askUserId);
+  } else if (channel === "automation-task-finished") {
+    showAutomationNotification(payload as FelloIPCSchema["events"]["automation-task-finished"]);
+  } else if (channel === "prompt-end") {
+    showPromptEndNotification(payload as FelloIPCSchema["events"]["prompt-end"]);
   } else if (channel === "assistant-reminder-due") {
     showReminderNotification(payload as FelloIPCSchema["events"]["assistant-reminder-due"]);
   }
@@ -446,7 +540,7 @@ ipcMain.handle("rendererReady", (event) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   if (!win || win !== mainWindow || win.isDestroyed()) return;
   rendererReadyWindow = win;
-  flushPendingSessionNavigation(win);
+  flushPendingNavigation(win);
 });
 
 // ── 外设宿主（Electron 专属） ───────────────────────────────────────
@@ -1187,7 +1281,7 @@ function createMainWindow() {
   });
 
   win.webContents.on("did-finish-load", () => {
-    flushPendingSessionNavigation(win);
+    flushPendingNavigation(win);
   });
 
   if (isDev) {

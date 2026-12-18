@@ -143,6 +143,8 @@ interface SettingsMeta {
   notification: {
     askUser: boolean;
     reminder: boolean;
+    promptEnd: boolean;
+    automation: boolean;
   };
   shortcuts: ShortcutSettings;
   proxy?: SettingProxyInfo;
@@ -194,6 +196,8 @@ const DEFAULT_SETTINGS: SettingsMeta = {
   notification: {
     askUser: true,
     reminder: true,
+    promptEnd: true,
+    automation: true,
   },
   shortcuts: {},
   proxy: {
@@ -485,6 +489,14 @@ function readSettings(): SettingsMeta {
           typeof raw?.reminder === "boolean"
             ? raw.reminder
             : DEFAULT_SETTINGS.notification.reminder,
+        promptEnd:
+          typeof raw?.promptEnd === "boolean"
+            ? raw.promptEnd
+            : DEFAULT_SETTINGS.notification.promptEnd,
+        automation:
+          typeof raw?.automation === "boolean"
+            ? raw.automation
+            : DEFAULT_SETTINGS.notification.automation,
       };
     })();
 
@@ -772,6 +784,8 @@ export function getSettings(): SettingsInfo {
     notification: {
       askUser: meta.notification.askUser,
       reminder: meta.notification.reminder,
+      promptEnd: meta.notification.promptEnd,
+      automation: meta.notification.automation,
     },
     shortcuts: Object.fromEntries(
       Object.entries(meta.shortcuts).map(([commandId, shortcuts]) => [
@@ -1018,6 +1032,14 @@ export function updateSettings(settings: Partial<SettingsInfo>): void {
           typeof settings.notification.reminder === "boolean"
             ? settings.notification.reminder
             : prevMeta.notification.reminder,
+        promptEnd:
+          typeof settings.notification.promptEnd === "boolean"
+            ? settings.notification.promptEnd
+            : prevMeta.notification.promptEnd,
+        automation:
+          typeof settings.notification.automation === "boolean"
+            ? settings.notification.automation
+            : prevMeta.notification.automation,
       };
     })(),
     shortcuts: settings.shortcuts

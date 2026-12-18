@@ -115,6 +115,30 @@ export function SettingsGeneral() {
     }
   };
 
+  const handlePromptEndNotificationChange = async (checked: boolean) => {
+    const newNotification = { ...notification, promptEnd: checked };
+    setNotification(newNotification);
+    try {
+      await request.updateSettings({ notification: newNotification });
+    } catch {
+      toast.error(
+        t("settings.general.saveNotificationFailed", "Failed to save notification setting."),
+      );
+    }
+  };
+
+  const handleAutomationNotificationChange = async (checked: boolean) => {
+    const newNotification = { ...notification, automation: checked };
+    setNotification(newNotification);
+    try {
+      await request.updateSettings({ notification: newNotification });
+    } catch {
+      toast.error(
+        t("settings.general.saveNotificationFailed", "Failed to save notification setting."),
+      );
+    }
+  };
+
   const handleReminderNotificationChange = async (checked: boolean) => {
     const newNotification = { ...notification, reminder: checked };
     setNotification(newNotification);
@@ -503,12 +527,12 @@ export function SettingsGeneral() {
                 <div className="flex items-center justify-between">
                   <div className="flex flex-col gap-1.5">
                     <label className="text-sm font-medium leading-none">
-                      {t("settings.general.askUserNotification", "Ask user")}
+                      {t("settings.general.askUserNotification", "Waiting for your confirmation")}
                     </label>
                     <span className="text-xs text-muted-foreground/90">
                       {t(
                         "settings.general.askUserNotificationDesc",
-                        "Show a system notification when a session is waiting for your response.",
+                        "Notify when a session needs your confirmation or answer. Skipped while you are viewing that session.",
                       )}
                     </span>
                   </div>
@@ -520,12 +544,46 @@ export function SettingsGeneral() {
                 <div className="flex items-center justify-between">
                   <div className="flex flex-col gap-1.5">
                     <label className="text-sm font-medium leading-none">
-                      {t("settings.general.reminderNotification", "Reminders")}
+                      {t("settings.general.promptEndNotification", "Reply finished")}
+                    </label>
+                    <span className="text-xs text-muted-foreground/90">
+                      {t(
+                        "settings.general.promptEndNotificationDesc",
+                        "Notify when a session or the Personal Assistant finishes a turn. Skipped while you are viewing it.",
+                      )}
+                    </span>
+                  </div>
+                  <Switch
+                    checked={notification.promptEnd}
+                    onCheckedChange={handlePromptEndNotificationChange}
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-sm font-medium leading-none">
+                      {t("settings.general.automationNotification", "Automation finished")}
+                    </label>
+                    <span className="text-xs text-muted-foreground/90">
+                      {t(
+                        "settings.general.automationNotificationDesc",
+                        "Notify when an automation task succeeds or fails.",
+                      )}
+                    </span>
+                  </div>
+                  <Switch
+                    checked={notification.automation}
+                    onCheckedChange={handleAutomationNotificationChange}
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-sm font-medium leading-none">
+                      {t("settings.general.reminderNotification", "Assistant reminders")}
                     </label>
                     <span className="text-xs text-muted-foreground/90">
                       {t(
                         "settings.general.reminderNotificationDesc",
-                        "Show a system notification when a Personal Assistant reminder is due.",
+                        "Notify when a Personal Assistant reminder is due.",
                       )}
                     </span>
                   </div>

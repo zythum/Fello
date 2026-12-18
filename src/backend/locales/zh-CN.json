@@ -86,6 +86,17 @@
     "featureAskUser": "向我提问",
     "featureShareToUser": "分享给用户"
   },
+  "promptEnd": {
+    "fallbackTitle": "Fello",
+    "assistantTitle": "个人助理",
+    "bodyDone": "回复已完成",
+    "bodyFailed": "处理出错，点击查看"
+  },
+  "automation": {
+    "fallbackTitle": "自动化任务",
+    "bodyDone": "任务已完成",
+    "bodyFailed": "任务执行失败，点击查看"
+  },
   "reminder": {
     "notificationTitle": "Fello 提醒"
   },

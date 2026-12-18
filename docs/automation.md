@@ -157,6 +157,7 @@ src/backend/automation/
 |------|---------|---------|
 | `schedules-changed` | `void` | Schedule 创建/更新/删除时 |
 | `task-update` | `{ scheduleId, task: Task }` | Task 状态变更时（创建、完成、失败） |
+| `automation-task-finished` | `{ scheduleId, scheduleName, taskId, status, summary? }` | Task 完成或失败时；桌面端据此显示系统通知（`notification.automation`），点击发出 `open-automation-task-requested` 打开任务详情 |
 
 ## 前端组件
 

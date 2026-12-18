@@ -413,6 +413,13 @@ function AppContent() {
       navigate(`/assistant/${detail.assistantId}`);
     };
 
+    const handleOpenAutomationTaskRequested = (
+      detail: BackendEvents["open-automation-task-requested"],
+    ) => {
+      if (!detail?.scheduleId || !detail.taskId) return;
+      navigate(`/automation/schedule/${detail.scheduleId}/task/${detail.taskId}`);
+    };
+
     const handleAgentTerminalOutput = (detail: BackendEvents["agent-terminal-output"]) => {
       const store = useAppStore.getState();
       if (!store.sessionStates.has(detail.sessionId)) {
@@ -567,6 +574,7 @@ function AppContent() {
     subscribe.on("ask-user-response", handleAskUserResponse);
     subscribe.on("open-session-requested", handleOpenSessionRequested);
     subscribe.on("open-assistant-requested", handleOpenAssistantRequested);
+    subscribe.on("open-automation-task-requested", handleOpenAutomationTaskRequested);
     subscribe.on("assistants-changed", handleAssistantsChanged);
     subscribe.on("assistant-status-changed", handleAssistantStatusChanged);
     subscribe.on("agent-terminal-output", handleAgentTerminalOutput);
@@ -691,6 +699,7 @@ function AppContent() {
       subscribe.off("ask-user-response", handleAskUserResponse);
       subscribe.off("open-session-requested", handleOpenSessionRequested);
       subscribe.off("open-assistant-requested", handleOpenAssistantRequested);
+      subscribe.off("open-automation-task-requested", handleOpenAutomationTaskRequested);
       subscribe.off("assistants-changed", handleAssistantsChanged);
       subscribe.off("assistant-status-changed", handleAssistantStatusChanged);
       subscribe.off("agent-terminal-output", handleAgentTerminalOutput);

@@ -5,6 +5,7 @@ import type { SessionNotification, ContentBlock, ToolCallUpdate } from "@agentcl
 import type { BackendContext } from "../types";
 import type { SessionNotificationFelloExt } from "../../shared/schema";
 import type { IlinkState } from "../ilink";
+import { createFinalTextTracker } from "../../shared/turn-summary";
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
@@ -150,6 +151,7 @@ export function createNotificationHandler(ctx: BackendContext, deps: { ilink: Il
   const { sendEvent, storage } = ctx;
   const restoringSessions = new Set<string>();
   const pendingToolCalls = new Map<string, ToolCallUpdate>();
+  const replyTrackers = new Map<string, ReturnType<typeof createFinalTextTracker>>();
 
   function getPendingToolCallKey(sessionId: string, toolCallId: string) {
     return `${sessionId}:${toolCallId}`;
@@ -161,6 +163,18 @@ export function createNotificationHandler(ctx: BackendContext, deps: { ilink: Il
 
   function removeRestoring(sessionId: string) {
     restoringSessions.delete(sessionId);
+  }
+
+  /** 开始新一轮 prompt 前清空该会话已记录的回复文本。 */
+  function resetReplySummary(sessionId: string) {
+    replyTrackers.set(sessionId, createFinalTextTracker());
+  }
+
+  /** 取出并清除该会话本轮最后一段回复的摘要。 */
+  function takeReplySummary(sessionId: string, maxLength: number): string | undefined {
+    const summary = replyTrackers.get(sessionId)?.summary(maxLength);
+    replyTrackers.delete(sessionId);
+    return summary;
   }
 
   function broadcastAndSaveSessionUpdate(sessionId: string, notification: SessionNotification) {
@@ -188,6 +202,8 @@ export function createNotificationHandler(ctx: BackendContext, deps: { ilink: Il
         },
       },
     };
+
+    replyTrackers.get(sessionId)?.push(notification);
 
     const ilinkBridge = deps.ilink.getBridge();
     const ilinkActive = !!ilinkBridge?.isConnected && sessionId === deps.ilink.getActiveSessionId();
@@ -294,6 +310,7 @@ export function createNotificationHandler(ctx: BackendContext, deps: { ilink: Il
 
   function clear() {
     restoringSessions.clear();
+    replyTrackers.clear();
     pendingToolCalls.clear();
   }
 
@@ -302,6 +319,8 @@ export function createNotificationHandler(ctx: BackendContext, deps: { ilink: Il
     mergeNotifications,
     addRestoring,
     removeRestoring,
+    resetReplySummary,
+    takeReplySummary,
     clear,
   };
 }

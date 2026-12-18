@@ -248,7 +248,7 @@ sendPrompt: {
 | `fs-changed` | `{ projectId, changes, selfChanges? }` | 文件系统变更（selfChanges 为应用自写触发的子集） |
 | `git-changed` | `{ projectId }` | 项目 git 状态可能已变化（只改 `.git` 的暂存、提交、切换分支等；工作区文件变化走 `fs-changed`） |
 | `prompt-start` | `{ sessionId }` | Prompt 开始处理；个人助理的轮次也走这里（`sessionId` = `assistantId`） |
-| `prompt-end` | `{ sessionId, stopReason?, error? }` | Prompt 处理结束；个人助理的轮次也走这里 |
+| `prompt-end` | `{ sessionId, stopReason?, error?, name?, source?, summary? }` | Prompt 处理结束；个人助理的轮次也走这里（带 `name`）；`source` 仅助理被系统唤醒的轮次携带（`reminder` / `worker` / `dream`），桌面端对 `reminder` 不再弹结束通知（提醒本身已通知）；`summary` 为本轮最后一段回复的单行摘要，供系统通知正文使用 |
 | `pending-prompts-changed` | `{ sessionId, prompts: PendingPromptInfo[], autoSend }` | 待发送列表或自动发送状态变更（入队 / 取消 / 暂停 / 自动发送后） |
 | `pending-prompt-failed` | `{ sessionId, error?, stopReason? }` | 待发送 Prompt 自动发送失败；该条已移除，不会自动重试。前端按自己的语言映射 stopReason |
 | `assistants-changed` | `AssistantConfig[]` | 助理列表 / 名称 / disabled 变更 |
@@ -258,8 +258,10 @@ sendPrompt: {
 | `assistant-workers-changed` | `{ assistantId, workers }` | Worker 列表 / 状态变更 |
 | `assistant-worker-update` | `{ assistantId, workerId, notification }` | Worker 实时 ACP 通知 |
 | `open-assistant-requested` | `{ assistantId }` | 系统通知点击后打开助理页 |
+| `open-automation-task-requested` | `{ scheduleId, taskId }` | 系统通知点击后打开自动化任务详情页 |
 | `schedules-changed` | `void` | 调度列表发生变更（新增/删除/更新） |
 | `task-update` | `{ scheduleId, task }` | 自动化任务状态更新 |
+| `automation-task-finished` | `{ scheduleId, scheduleName, taskId, status, summary? }` | 自动化任务结束（成功/失败），主进程据此显示系统通知 |
 
 ## 前后端调用链路
 

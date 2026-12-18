@@ -355,8 +355,8 @@
       "altDoublePressDesc": "输入框聚焦时快速双击 Alt，开始或停止语音输入。",
       "saveVoiceInputFailed": "保存语音输入设置失败。",
       "groupNotification": "系统通知",
-      "askUserNotification": "询问用户",
-      "askUserNotificationDesc": "当会话等待你的回复时显示系统通知。",
+      "askUserNotification": "等待你的确认",
+      "askUserNotificationDesc": "会话需要你确认或回答问题时通知；你正在查看该会话时不通知。",
       "saveNotificationFailed": "保存通知设置失败。",
       "groupNetwork": "网络",
       "proxy": "网络代理",
@@ -382,8 +382,12 @@
       "editorDesc": "选择用于打开文件的编辑器",
       "selectEditor": "选择编辑器",
       "saveEditorFailed": "保存编辑器设置失败。",
-      "reminderNotification": "提醒",
-      "reminderNotificationDesc": "个人助理的提醒到点时显示系统通知。"
+      "reminderNotification": "助理提醒",
+      "reminderNotificationDesc": "个人助理的提醒到点时通知。",
+      "promptEndNotification": "回复完成",
+      "promptEndNotificationDesc": "会话或个人助理处理完一轮后通知；你正在查看时不通知。",
+      "automationNotification": "自动化任务完成",
+      "automationNotificationDesc": "自动化任务执行成功或失败时通知。"
     },
     "shortcuts": {
       "title": "快捷键",

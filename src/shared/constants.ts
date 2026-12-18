@@ -143,3 +143,6 @@ export const EDITOR_LABELS: Record<string, string> = {
   "notepad++": "Notepad++",
   brackets: "Brackets",
 };
+
+/** 系统通知正文里回复/结果摘要的最大字符数（超出以省略号截断）。 */
+export const NOTIFICATION_SUMMARY_LENGTH = 120;

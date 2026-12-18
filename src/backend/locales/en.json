@@ -86,6 +86,17 @@
     "featureAskUser": "Ask Me",
     "featureShareToUser": "Share to User"
   },
+  "promptEnd": {
+    "fallbackTitle": "Fello",
+    "assistantTitle": "Personal Assistant",
+    "bodyDone": "Reply ready",
+    "bodyFailed": "Stopped with an error. Click to view."
+  },
+  "automation": {
+    "fallbackTitle": "Automation",
+    "bodyDone": "Task completed",
+    "bodyFailed": "Task failed. Click to view."
+  },
   "reminder": {
     "notificationTitle": "Fello reminder"
   },

@@ -23,7 +23,7 @@ import type {
   PendingPromptInfo,
   PendingPromptsState,
 } from "../../shared/schema";
-import { ALL_FEATURES } from "../../shared/constants";
+import { ALL_FEATURES, NOTIFICATION_SUMMARY_LENGTH } from "../../shared/constants";
 import { normalizeSessionTitle, resolveSessionTitle } from "../../shared/session-title";
 import {
   buildConversationDocument,
@@ -1089,6 +1089,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     storage.updateSession(sessionId, { isStreaming: true });
     const updated = storage.getSession(sessionId);
     if (updated) sendEvent("session-changed", { session: updated });
+    notif.resetReplySummary(sessionId);
     sendEvent("prompt-start", { sessionId });
 
     startIlinkTyping(ilinkState, sessionId, true);
@@ -1114,11 +1115,13 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
       throw err;
     } finally {
       if (hasPromptContents) storage.endSessionMessageTurn(session.id);
+      const replySummary = notif.takeReplySummary(sessionId, NOTIFICATION_SUMMARY_LENGTH);
       sendEvent("prompt-end", {
         sessionId,
         stopReason:
           promptResponse?.stopReason as FelloIPCSchema["events"]["prompt-end"]["stopReason"],
         error: promptError,
+        ...(replySummary ? { summary: replySummary } : {}),
       });
       storage.updateSession(sessionId, {
         isStreaming: false,
