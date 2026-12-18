@@ -46,7 +46,7 @@ FELLO_DATA_ROOT=.fello-data
 ~/.fello/
 ├── settings.json                  # 全局设置（代理配置、MCP 服务器、主题、语言等）
 ├── sockets/                       # Unix-like 系统的 MCP IPC socket 文件
-├── temp/                          # 临时文件目录
+├── temp/                          # 临时文件目录：每个 API Agent 会话 `<session_id>/`、助理 `assistant-<id>/`，以及各模块的短生命周期文件；由 temp 清理器按时间与大小清理（见下）
 ├── projects/                      # 项目工作区数据（Stdio Agent 会话）
 │   └── <project_id>/              # 每个项目一个独立文件夹，<project_id> 是项目路径 cwd 的 SHA1 哈希值
 │       ├── project.json           # 该项目的元数据
@@ -99,6 +99,18 @@ FELLO_DATA_ROOT=.fello-data
     ├── cursor.json                # 消息轮询游标
     └── active-session.json        # 当前活跃会话 ID
 ```
+
+## 临时目录（`temp/`）的清理
+
+`src/backend/temp-cleaner.ts` 只看修改时间和大小，不关心里面是什么文件：
+
+- **过期：** 修改时间超过 24 小时的文件删除；空目录的修改时间同样超过 24 小时才删，所以刚建好、准备写入的目录不会被误删。
+- **超限：** 删完过期的之后，总大小仍超过 2 GB 时，按修改时间从旧到新继续删。
+- **时机：** 每次启动异步扫一次（不阻塞启动），之后每小时一次。**退出时不清理**，崩溃或退出残留的文件在下次启动时处理，所以不再打开 Fello 时，未过期的部分会留在磁盘上。
+- **安全：** 用 `lstat` 遍历，不跟随符号链接（过期的链接只删链接本身）；单个条目删除失败（例如 Windows 上文件被占用）留到下一次。
+- **修改时间不会因读取而刷新**，所以这里的“最久”是最久没写入，不是最久没使用。
+
+API Agent 与助理每一轮开始时对自己的目录做一次 `mkdir -p` 并刷新修改时间（`ensureTempDir`），并在系统提示词里告诉模型：临时文件放这里，过期自动清理，要保留的复制到项目里。MCP 工具返回的图片、音频和 blob 也存到这个目录。上限数值在 `src/shared/node/temp-dir.ts`，提示词文案由它生成，两者不会不一致。
 
 ## 数据文件及字段详解
 

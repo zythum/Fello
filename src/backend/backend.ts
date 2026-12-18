@@ -1,5 +1,5 @@
 import { existsSync, statfsSync } from "fs";
-import { readdir, rm, readFile } from "fs/promises";
+import { rm, readFile } from "fs/promises";
 import { join } from "path";
 import * as qr from "qr-image";
 import type { ElectronDiagnostics, FelloIPCSchema, Schedule } from "../shared/schema";
@@ -13,6 +13,7 @@ import {
 } from "./config/config";
 import { samePath } from "../shared/node/path-utils";
 import { setLanguage } from "./i18n";
+import { startTempCleaner } from "./temp-cleaner";
 import {
   deleteAgentPersistedStorage,
   deleteOrphanedAgentSessionDirectories,
@@ -82,6 +83,9 @@ export function initBackend(
   };
 
   const ctx: BackendContext = { sendEvent, onEvent, storage: storageOps };
+
+  // temp/ holds short-lived files; this ages them out (and sweeps what a crash left behind).
+  const stopTempCleaner = startTempCleaner(TEMP_DIR);
 
   // ── Layer 0: ilink (provides state for ask-user, share-to-user, session) ──
   const ilink = createIlinkModule(ctx);
@@ -782,9 +786,8 @@ export function initBackend(
     await new Promise((resolve) => setTimeout(resolve, 100));
     terminal.killAllTerminals();
     await watcher.stopAll();
-    for (const file of await readdir(TEMP_DIR)) {
-      await rm(join(TEMP_DIR, file), { recursive: true, force: true });
-    }
+    // Quitting leaves temp/ alone: the cleaner sweeps it at the next start.
+    stopTempCleaner();
   }
 
   return {

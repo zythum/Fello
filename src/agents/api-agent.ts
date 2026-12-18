@@ -54,6 +54,7 @@ import {
   loadPersistedSessionState,
   savePersistedSessionHistory,
   savePersistedSessionState,
+  sessionTempDir,
 } from "./storage";
 import { BASE_SYSTEM_PROMPT } from "./system-prompts";
 import {
@@ -63,6 +64,7 @@ import {
   emptyReplyError,
   trimUnfinishedTurnTail,
 } from "../shared/node/agent-utils";
+import { ensureTempDir, tempDirPrompt } from "../shared/node/temp-dir";
 import type { ApiLanguageModel } from "./api-language-model";
 import { createSubagentTool } from "./subagent-tool";
 import { createImageTools } from "./image-tools";
@@ -95,12 +97,16 @@ const THOUGHT_LEVEL_OPTIONS = [
 /** Default context window tokens when none is configured. */
 const DEFAULT_CONTEXT_WINDOW_TOKENS = 128_000;
 
-function buildWorkspaceSystemPrompt(cwd: string, additionalDirectories: string[]): string {
+function buildWorkspaceSystemPrompt(
+  cwd: string,
+  additionalDirectories: string[],
+  tempDir: string,
+): string {
   const extras =
     additionalDirectories.length > 0
       ? ` Additional workspace roots: ${additionalDirectories.join(", ")}.`
       : "";
-  const workspacePrompt = `Current session working directory (cwd): ${cwd}.${extras} Use this as the default base path for relative paths.`;
+  const workspacePrompt = `Current session working directory (cwd): ${cwd}.${extras} Use this as the default base path for relative paths. ${tempDirPrompt(tempDir)}`;
 
   // Temporal & environment context — LLMs often hallucinate the current time.
   // Only the date is injected: precise time changes every second and would
@@ -814,7 +820,14 @@ export abstract class ApiAgent {
       }
       // 子代理复用 buildWorkspaceSystemPrompt 的结果；标题工具只挂主会话，所以标题指引
       // 只追加到主会话的 system prompt，避免子代理被告知一个它没有的工具。
-      const systemPrompt = buildWorkspaceSystemPrompt(session.cwd, session.additionalDirectories);
+      // Created every turn: the cleaner removes an empty directory that has not been used for a day.
+      const tempDir = sessionTempDir(session.id);
+      await ensureTempDir(tempDir);
+      const systemPrompt = buildWorkspaceSystemPrompt(
+        session.cwd,
+        session.additionalDirectories,
+        tempDir,
+      );
       const mainSystemPrompt = systemPrompt + SESSION_TITLE_PROMPT;
       const sharedTools: ToolSet = {
         ...session.mcp.tools,

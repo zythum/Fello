@@ -27,8 +27,9 @@
 | `src/shared/node/path-utils.ts` | 全部路径工具：`resolveUserPath`（`~` 展开，相对路径按给定目录解析）、`resolveSafePath`（防路径穿越）、`isInsidePath`、`samePath` / `realpathOrSelf`、`toPosixPath`。`shared/node/` 放依赖 Node 的共享代码，渲染端不得导入；助理和后端从这里共用，不必互相引用 |
 | `src/assistant/worker/` | 暴露给助理的 `worker_*` 工具与类型 |
 | `src/assistant/diary-query.ts` | 日记检索子代理与 `diary_query` 工具 |
-| `src/assistant/mcp-tools.ts` | 按助理配置懒连接 MCP Server；工具结果在交给模型前先把 image / audio / blob 存成 workspace 文件 |
+| `src/assistant/mcp-tools.ts` | 按助理配置懒连接 MCP Server；工具结果在交给模型前先把 image / audio / blob 存成 temp 目录下的文件 |
 | `src/shared/node/mcp-media.ts` | `saveMcpMedia`：按 MCP content 类型识别 base64 并存盘，助理与 API agent 的 MCP 包装共用 |
+| `src/shared/node/temp-dir.ts` | `ensureTempDir` 与系统提示词里的临时目录说明 |
 | `src/assistant/image-tool.ts` | `image_read` / `image_analysis` 工具 |
 | `src/shared/node/image-vision.ts` | 读图共用逻辑：解码、缩放、批量预算、视觉能力探测、工具输入 schema 与说明文字；助理与 API agent 的读图工具共用 |
 | `src/assistant/search-tool.ts` | `grep` / `glob` / `file_outline` 工具 |
@@ -105,7 +106,7 @@
 | `image_read` / `image_analysis` | 读图，详见「图片与 MCP 媒体」。`image_read` 把图片附到下一步给模型直接看，`image_analysis` 返回关于图片的文字回答 |
 | `ask_user` | 阻塞式提问，直接复用会话的 Ask User 通道（`sessionId = assistantId`） |
 | `share_to_user` | 进程内直接执行的分享工具（不经 socket server / MCP 子进程），只允许分享 workspace 内已存在的文件（`type="project"`），不支持 link / base64 |
-| `mcp_<server>__<tool>` | 用户在助理配置中勾选的 MCP Server。结果里的 image / audio / blob 会先存成 workspace 文件，详见「图片与 MCP 媒体」 |
+| `mcp_<server>__<tool>` | 用户在助理配置中勾选的 MCP Server。结果里的 image / audio / blob 会先存成 temp 目录下的文件，详见「图片与 MCP 媒体」 |
 | `worker_run` / `worker_create` / `worker_send` / `worker_status` / `worker_list` / `worker_read` / `worker_cancel` / `worker_close` / `worker_terminate` / `worker_permission` | 后台 ACP 子代理，仅在存在可用 worker 类型时暴露 |
 
 文件工具的限制：
@@ -134,13 +135,13 @@
 
 聊天接口把工具结果当文本发送，MCP 返回的截图如果以 base64 留在结果里，一张图就是上百万 token，并且留在历史里拖累之后每一次请求。所以：
 
-- **存盘**：MCP 工具结果里的 `image`、`audio` 以及资源的 `blob`，在交给模型前由 `saveMcpMedia` 存到 workspace 根目录，文件名 `mcp-<类型>-<toolCallId>-<序号>.<扩展名>`；扩展名取自 mime type（查不到为 `bin`），重名时依次加 `-1`、`-2`……，不覆盖已有文件。结果里该部分换成一行说明，例如 `[image image/png, 1.2 MB, saved to /…/mcp-image-….png]`；保存失败写 `could not be saved`。
+- **存盘**：MCP 工具结果里的 `image`、`audio` 以及资源的 `blob`，在交给模型前由 `saveMcpMedia` 存到助理的 temp 目录 `temp/assistant-<id>/`（不在 workspace 里，也不在受保护的助理数据目录里），文件名 `mcp-<类型>-<toolCallId>-<序号>.<扩展名>`；扩展名取自 mime type（查不到为 `bin`），重名时依次加 `-1`、`-2`……，不覆盖已有文件。结果里该部分换成一行说明，例如 `[image image/png, 1.2 MB, saved to /…/mcp-image-….png]`；保存失败写 `could not be saved`。
 - **识别方式**：按 MCP 规范里携带 base64 的内容类型识别，不嗅探字符串。只返回 `structuredContent`（SDK 会合成文本部件）或把 base64 放进文本的结果识别不到。
-- **不自动清理**：文件由模型自己用 `fs_move` / `fs_delete` 处理。
+- **自动清理**：由 temp 清理器处理（24 小时过期，目录总量超 2 GB 时从旧到新删，详见 [数据存储](./storage.md)），模型不用也不能自己删：`fs_delete` 只接受 workspace 内的路径。想长期保留的文件要复制出来。系统提示词把这个目录声明为 workspace 规则的例外：直接写，不需要先问用户。
 - **自动注入**：存盘成功的 `image` 会按内容顺序进入会话级的 `McpImageInbox`（`shared/node/mcp-image-inbox.ts`），下一个 step 的 `prepareStep` 取出，走与 `image_read` 相同的缩放、预算与视觉探测，附成一条 user 消息，模型不必再调 `image_read`。只在这一步可见，提示语里写明之后要再看就用保存的路径调 `image_read`。模型不能看图时不注入，只留路径；一次最多 10 张，超出的保留最新的，其余只留路径；上一轮被取消后残留的图在新一轮开始时丢弃。audio 与资源 blob 不注入。
 - **换算系数**：缩小过的图，标题与 `image_read` 的返回里都带 `resized from W×H; multiply x and y by N`，模型在缩小后的图上读到的坐标乘 N 即为原图坐标；N 按最长边计算，一次读多张时每张更小，系数随之变化。
 - **读图**：`image_read` 按路径加载图片（`~` 与相对 workspace 的路径都可以），单张最长边缩到 2000 px（一次读多张时每张更小）、单张重新编码到 5 MB 以内、一次调用共 12 MB，最多 10 张；图片只在下一个 step 可见，之后需要再读一次。`image_analysis` 把图片和问题交给当前模型，返回文字。首次调用会用一张四色探测图确认模型真能看图，结论缓存 3 小时；不能看图时直接报错并说明原因，不会让模型编造内容。
-- **与 API agent 的关系**：加载、缩放、探测等逻辑在 `shared/node/image-vision.ts`，API agent 的 `ImageRead` / `ImageAnalysis` 共用；两边的工具各自实现，汇报界面的方式不同。API agent 的 MCP 包装同样调用 `saveMcpMedia`，写入会话的工作目录，界面仍显示原始结果。
+- **与 API agent 的关系**：加载、缩放、探测等逻辑在 `shared/node/image-vision.ts`，API agent 的 `ImageRead` / `ImageAnalysis` 共用；两边的工具各自实现，汇报界面的方式不同。API agent 的 MCP 包装同样调用 `saveMcpMedia`，写入会话的 temp 目录（`temp/<session_id>/`），界面仍显示原始结果。
 
 ## Dream（记忆沉淀）
 

@@ -18,6 +18,8 @@ export type AssistantMcpTools = {
 export type CreateAssistantMcpToolsParams = {
   servers: McpServer[];
   cwd: string;
+  /** Where images, audio and blobs the tools return are saved. */
+  tempDir: string;
   sendUpdate: ToolUpdateSender;
 };
 
@@ -194,7 +196,7 @@ export async function createAssistantMcpTools(
             });
             try {
               const output = await saveMcpMedia(await execute(input, options), {
-                cwd: params.cwd,
+                directory: params.tempDir,
                 toolCallId,
                 onImage: images.push,
               });

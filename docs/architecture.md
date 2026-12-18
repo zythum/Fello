@@ -100,6 +100,7 @@
 - **`src/backend/skills.ts`**：Skills 目录扫描、解析、skills.sh 市场搜索与安装、Socket 路由注册（`registerSkillsRoute`/`buildSkillsMcpServer`）
 - **`src/backend/memory.ts`**：项目级持久记忆模块（语义查询/存储 + memo 事务管理），Socket 路由注册（`memory/query`、`memory/store`、`memo/read`、`memo/touch`、`memo/add`、`memo/delete`、`memo/set-weight`）
 - **`src/backend/image-generation.ts`**：图片生成模块，调用 OpenAI 兼容 API 生成图片，Socket 路由注册（`image-generation/generate`）
+- **`src/backend/temp-cleaner.ts`**：`temp/` 清理器。只看修改时间与大小，24 小时过期、总量超 2 GB 时从旧到新删；启动时异步扫一次，之后每小时一次，退出不清理
 - **`src/backend/toolbox.ts`**：通用工具箱模块（编码/哈希/时间/UUID/随机数/图片处理/QR 码生成/音频文件转写/文字转语音），Socket 路由注册（`toolbox/*`）
 - **`src/backend/speech/`**：语音模块（识别 + 合成）。`asr-manager.ts` 管理实时语音输入会话；`asr-config.ts` 把 Provider 配置映射为 `unified-realtime-asr` 的 `ASRConfig`（实时输入与文件转写共用）；`tts-manager.ts` 无状态转发合成句子（每句 `sendText` + `flush`）、`tts-config.ts` 映射为 `TTSConfig`；`util.ts` 是两个方向共用的凭证读取与报错工具；`ffmpeg.ts` 定位系统 ffmpeg（解码音频文件、编码 mp3）；`transcribe.ts` 实现音频文件转文字（供 toolbox 的 `audio_transcribe` 工具调用）；`synthesize.ts` 实现文字转语音落盘（供 toolbox 的 `text_to_speech` 工具调用）
 - **`src/backend/agent/stdio-agent.ts`**：Stdio Agent 进程 spawn（child_process），进程组管理
@@ -122,7 +123,8 @@
 - **`src/shared/acp-error.ts`**：`normalizeAcpError`，还原 SDK 包装成 "Internal error" 的真实错误文本
 - **`src/shared/node/path-utils.ts`**：依赖 Node 的共享路径工具（`resolveUserPath`、`isInsidePath`、`resolveSafePath`、`samePath`、`realpathOrSelf`、`toPosixPath`）。`shared/node/` 只放依赖 Node 的代码，渲染端不得导入
 - **`src/shared/node/image-vision.ts`**：读图共用逻辑（`sharp` 解码缩放、批量预算、视觉能力探测、工具输入 schema 与说明文字），API Agent 的 `ImageRead` / `ImageAnalysis` 与助理的 `image_read` / `image_analysis` 共用
-- **`src/shared/node/mcp-media.ts`**：`saveMcpMedia`，把 MCP 工具结果里的 image / audio / blob 存成工作目录下的文件并换成路径说明，存盘成功的 image 通过 `onImage` 交给收件箱，助理与 API Agent 的 MCP 包装共用
+- **`src/shared/node/mcp-media.ts`**：`saveMcpMedia`，把 MCP 工具结果里的 image / audio / blob 存成 temp 目录下的文件并换成路径说明，存盘成功的 image 通过 `onImage` 交给收件箱，助理与 API Agent 的 MCP 包装共用
+- **`src/shared/node/temp-dir.ts`**：`ensureTempDir`（`mkdir -p` 并刷新修改时间，每轮开始调用）、清理上限常量与系统提示词里的临时目录说明
 - **`src/shared/node/mcp-image-inbox.ts`**：`McpImageInbox`，MCP 工具（会话级）与图片工具（单轮级）之间的收件箱，下一个 step 的 `prepareStep` 取出并附给模型
 - **`src/shared/node/tool-title.ts`**：工具调用标题的通用函数（`formatPurposeTitle`、`clipTitleText`、`purposeLine`）。模型写的 `purpose` 是不可信文本，只取首行并截断到 80 字符；没有 `purpose` 时回退到由真实参数生成的标题
 - **`src/shared/node/shell-title.ts`**：Shell / PowerShell 的标题格式化（命令行标题用于权限请求，`purpose` 优先用于聊天标题）
@@ -148,7 +150,7 @@
 - **`session-state.ts`**：创建会话状态（SessionState），组装 ACP client tools + MCP session tools + 权限记忆。新增 `contextUsedTokens` 字段追踪当前上下文窗口已用 Token 数
 - **`storage.ts`**：API Agent 会话持久化（session.json + history.jsonl），存储于 `~/.fello/api-agents/`。session.json 新增 `contextUsedTokens` 字段，支持跨会话持久化上下文用量
 - **`acp-client-tools.ts`**：创建 ACP 客户端工具集（文件读写、终端、搜索等）
-- **`mcp-tools.ts`**：创建 MCP 会话工具集（动态加载 MCP Server 提供的工具）；返回模型的结果经 `saveMcpMedia` 把 image / audio / blob 存成会话工作目录下的文件，界面仍显示原始结果
+- **`mcp-tools.ts`**：创建 MCP 会话工具集（动态加载 MCP Server 提供的工具）；返回模型的结果经 `saveMcpMedia` 把 image / audio / blob 存成会话 temp 目录（`temp/<session_id>/`）下的文件，界面仍显示原始结果
 - **`agent-client-proxy.ts`**：将 ACP Client 能力代理为 API Agent 可调用的客户端接口
 - **`subagent-tool.ts`**：API Agent 的子代理工具与执行协调
 - **`image-tools.ts`**：API Agent 的 `ImageRead` / `ImageAnalysis`（加载与缩放逻辑在 `shared/node/image-vision.ts`）
@@ -165,7 +167,7 @@
 - **`storage.ts` / `config.ts`**：每助理的 `config.json`、`session/`、`chat/`、`memory/` 持久化与配置管理
 - **`dream.ts`**：结构化输出日记与长期记忆，随后只保留最近两轮模型可见历史
 - **`filesystem-tool.ts`、`search-tool.ts`、`reminders/`、`worker/`、`diary-query.ts`**：文件工具、搜索工具、提醒服务、Worker 工具与日记检索子代理。文件访问与写保护由后端 `FilesystemModule` 统一实现
-- **`mcp-tools.ts`**：按助理配置懒连接 MCP Server；结果里的 image / audio / blob 经 `saveMcpMedia` 存成 workspace 文件
+- **`mcp-tools.ts`**：按助理配置懒连接 MCP Server；结果里的 image / audio / blob 经 `saveMcpMedia` 存成 temp 目录（`temp/assistant-<id>/`）下的文件
 - **`image-tool.ts`**：`image_read` / `image_analysis`，读图逻辑来自 `shared/node/image-vision.ts`
 
 完整机制见 [`docs/assistant.md`](./assistant.md)。

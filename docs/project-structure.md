@@ -102,6 +102,7 @@ fello/
 │   │   ├── memory.ts                 # 项目级持久记忆（语义查询/存储 + memo 事务管理）
 │   │   ├── image-generation.ts       # 图片生成模块（OpenAI 兼容 API）
 │   │   ├── toolbox.ts                # 通用工具箱（编码/哈希/时间/UUID/随机数/图片处理/QR 码/音频转写）
+│   │   ├── temp-cleaner.ts           # temp/ 清理器（按时间与大小；启动时与每小时一次，退出不清理）
 │   │   ├── speech/                   # 语音（识别 + 合成）
 │   │   │   ├── asr-manager.ts        # 实时 ASR 会话生命周期（start/frame/stop/closeAll）
 │   │   │   ├── asr-config.ts         # Provider 配置 → unified-realtime-asr 的 ASRConfig 映射
@@ -160,7 +161,7 @@ fello/
 │   │   ├── assistant.ts              # 助理 workspace 的虚拟 project id
 │   │   ├── filesystem.ts             # FilesystemModule 接口、选项与结果类型，EditFile 扩展请求（_fello/fs/edit_text_file）
 │   │   ├── acp-error.ts              # normalizeAcpError：还原 SDK 包装后的错误文本
-│   │   ├── node/                     # 依赖 Node 模块的共享代码（渲染端不得导入）：path-utils.ts（resolveUserPath、toPosixPath、isInsidePath、samePath、realpathOrSelf、resolveSafePath）、image-vision.ts（读图共用逻辑）、mcp-media.ts（MCP 媒体存盘）、mcp-image-inbox.ts（MCP 图片的待注入收件箱）、tool-title.ts / shell-title.ts（工具调用标题，含 `purpose` 的清洗）
+│   │   ├── node/                     # 依赖 Node 模块的共享代码（渲染端不得导入）：path-utils.ts（resolveUserPath、toPosixPath、isInsidePath、samePath、realpathOrSelf、resolveSafePath）、image-vision.ts（读图共用逻辑）、mcp-media.ts（MCP 媒体存盘）、mcp-image-inbox.ts（MCP 图片的待注入收件箱）、temp-dir.ts（temp 目录的创建与刷新、清理上限与提示词文案）、tool-title.ts / shell-title.ts（工具调用标题，含 `purpose` 的清洗）
 │   │   ├── reminder.ts               # 提醒触发时间与 cron 工具
 │   │   ├── model-id.ts               # modelIdTemplate 的 {field} 占位符替换
 │   │   ├── session-title.ts          # 会话标题规范化 + resolveSessionTitle（用户标题优先）
@@ -492,7 +493,7 @@ fello/
 ~/.fello/
 ├── settings.json                    # 全局设置
 ├── sockets/                         # Unix-like 系统的 MCP IPC socket 文件
-├── temp/                            # 临时文件目录
+├── temp/                            # 临时文件目录（<session_id>/、assistant-<id>/ 等，由 temp 清理器清理）
 ├── assistants/                      # 个人助理数据
 │   └── <assistant-id>/
 │       ├── config.json              # 身份、来源 Agent、MCP、Dream 配置

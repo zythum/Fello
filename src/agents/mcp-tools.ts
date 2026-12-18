@@ -23,6 +23,8 @@ export type CreateMCPSessionToolsParams = {
   sessionId: string;
   mcpServers: McpServer[];
   cwd: string;
+  /** Where images, audio and blobs the tools return are saved. */
+  tempDir: string;
   getConnection: () => AgentClientProxy | null;
   permissionMemory?: ToolPermissionMemory;
 };
@@ -284,7 +286,7 @@ export async function createMCPSessionTools(
               // The UI above shows the original result. What goes back to the model keeps no
               // base64: the media is saved to a file and the result names its path.
               return await saveMcpMedia(output, {
-                cwd: params.cwd,
+                directory: params.tempDir,
                 toolCallId,
                 onImage: images.push,
               });

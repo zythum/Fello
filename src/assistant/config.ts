@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "fs";
 import { join } from "path";
-import { FELLO_DIR } from "../backend/storage/constant";
+import { FELLO_DIR, TEMP_DIR } from "../backend/storage/constant";
 import type { AssistantConfig } from "../shared/schema";
 import { assistantWorkspaceName } from "../shared/assistant";
 
@@ -36,6 +36,8 @@ export interface AssistantPaths {
   /** Delegated ACP sub-agent records and transcripts. */
   workersDir: string;
   workspace: string;
+  /** Temporary files, including the images and audio MCP tools return; the temp cleaner ages them out. */
+  tempDir: string;
 }
 
 export function assistantRoot(assistantId: string): string {
@@ -61,6 +63,7 @@ export function assistantPaths(assistantId: string): AssistantPaths {
     remindersPath: join(remindersDir, "reminders.json"),
     workersDir: join(root, "workers"),
     workspace: assistantWorkspacePath(assistantId),
+    tempDir: join(TEMP_DIR, `assistant-${assistantId}`),
   };
 }
 

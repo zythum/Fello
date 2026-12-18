@@ -18,7 +18,7 @@ Fello 为 API Agent 内置了一套文件系统和执行工具，定义在 `src/
 
 > **注：** `Subagent`、`ImageAnalysis` / `ImageRead` 和 `SetSessionTitle` 不在 `acp-client-tools.ts` 中定义，而是在 `subagent-tool.ts`、`image-tools.ts` 和 `session-title-tool.ts` 中分别定义（`ImageRead` / `ImageAnalysis` 的加载、缩放与视觉探测逻辑在 `shared/node/image-vision.ts`，与助理的 `image_read` / `image_analysis` 共用），由 `api-agent.ts` 合并到 Agent 工具集中。`SetSessionTitle` 只挂主会话，不提供给子代理。
 
-> **注：** MCP 工具返回的图片（如截图）由 `saveMcpMedia` 存到工作区，返回给模型的结果里只留路径；同时图片进入会话级的 `McpImageInbox`，下一步 `prepareStep` 经 `injectPendingImages` 自动附为 user 消息（走与 `ImageRead` 相同的缩放、预算与视觉探测，仅该步可见，一次最多 10 张，超出的保留最新的）。模型不支持视觉时不注入，只留路径。子代理没有 MCP 工具，不接收收件箱。
+> **注：** MCP 工具返回的图片（如截图）由 `saveMcpMedia` 存到会话的 temp 目录（`temp/<session_id>/`，24 小时后或总量超限时自动清理），返回给模型的结果里只留路径；同时图片进入会话级的 `McpImageInbox`，下一步 `prepareStep` 经 `injectPendingImages` 自动附为 user 消息（走与 `ImageRead` 相同的缩放、预算与视觉探测，仅该步可见，一次最多 10 张，超出的保留最新的）。模型不支持视觉时不注入，只留路径。子代理没有 MCP 工具，不接收收件箱。
 
 > **注：** `file_outline` 不是 ACP client tool，而是 Search MCP Server 提供的工具（见下方 [Search MCP — file_outline](#search-mcp--file_outline) 章节）。
 

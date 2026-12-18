@@ -324,13 +324,7 @@ Agent 调用 activate_skill({ id })
 
 ## 临时文件清理
 
-Skills 使用 `TEMP_DIR`（`~/.fello/temp/`）存放初始 catalog 快照。应用退出时 `clearBackend()` 会清空此目录：
-
-```typescript
-for (const file of await readdir(TEMP_DIR)) {
-  await rm(join(TEMP_DIR, file), { recursive: true, force: true });
-}
-```
+Skills 使用 `TEMP_DIR`（`~/.fello/temp/`）存放初始 catalog 快照。MCP Server 读取后立即删除；没被读取的（例如子进程没有启动）由 temp 清理器按时间清理：启动时扫一次，之后每小时一次，退出时不清理。规则见 [数据存储](./storage.md)。
 
 ---
 

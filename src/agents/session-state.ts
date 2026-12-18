@@ -4,6 +4,7 @@ import type { ModelMessage } from "ai";
 import { createACPClientTools, type ACPSessionTools } from "./acp-client-tools";
 import { createMCPSessionTools, type MCPSessionTools } from "./mcp-tools";
 import { createPermissionMemory, type AllowedToolKinds, type PermissionKind } from "./permission";
+import { sessionTempDir } from "./storage";
 
 export type SessionState = {
   id: string;
@@ -50,6 +51,7 @@ export async function createSessionState(params: {
   }
   const mcp = await createMCPSessionTools({
     cwd: params.cwd,
+    tempDir: sessionTempDir(params.sessionId),
     mcpServers: normalizeMcpServers(params.mcpServers),
     sessionId: params.sessionId,
     getConnection: params.getConnection,

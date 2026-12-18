@@ -1,7 +1,7 @@
 import { readFile } from "fs/promises";
 import { appendFileSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "fs";
 import { join } from "path";
-import { FELLO_DIR } from "../backend/storage/constant";
+import { FELLO_DIR, TEMP_DIR } from "../backend/storage/constant";
 import type { ModelMessage } from "ai";
 import type { PermissionKind } from "./permission";
 
@@ -33,6 +33,11 @@ function apiAgentSessionDir(agentId: string, sessionId: string): string {
     "sessions",
     toSafePathSegment(sessionId),
   );
+}
+
+/** Where a session keeps its temporary files; the temp cleaner ages them out. */
+export function sessionTempDir(sessionId: string): string {
+  return join(TEMP_DIR, toSafePathSegment(sessionId));
 }
 
 function sessionJsonPath(agentId: string, sessionId: string): string {

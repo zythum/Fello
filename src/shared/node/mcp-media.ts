@@ -1,4 +1,4 @@
-import { writeFile } from "fs/promises";
+import { mkdir, writeFile } from "fs/promises";
 import { basename, join } from "path";
 import * as mimeTypes from "mime-types";
 
@@ -69,10 +69,10 @@ async function writeNewFile(
 }
 
 /**
- * Saves every image, audio and binary resource of an MCP tool result as a file in `cwd`
+ * Saves every image, audio and binary resource of an MCP tool result as a file in `directory`
  * (`mcp-<type>-<toolCallId>-<index>.<ext>`), and replaces it in the result with a text note that
- * gives the path. An existing file is never overwritten. The model moves or deletes the file
- * when it is done with it.
+ * gives the path. An existing file is never overwritten. The directory is a temp one that is
+ * cleaned by age, so the model copies a file it wants to keep.
  *
  * The chat model API takes a tool result as text, so inline base64 is paid for as text: one
  * screenshot is over a million tokens, and it stays in the history and in every later request.
@@ -86,7 +86,8 @@ async function writeNewFile(
 export async function saveMcpMedia(
   output: unknown,
   options: {
-    cwd: string;
+    /** Where the files go. It is created when it does not exist. */
+    directory: string;
     toolCallId: string;
     /** Called for each saved image, so the caller can show it to the model. */
     onImage?: (image: { name: string; path: string }) => void;
@@ -97,6 +98,7 @@ export async function saveMcpMedia(
 
   const callId = options.toolCallId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 40) || "call";
   let changed = false;
+  let directoryReady: Promise<unknown> | null = null;
   // Slot per part, so the images are reported in content order, not in the order the writes end.
   const savedImages: Array<{ name: string; path: string } | undefined> = [];
   const next = await Promise.all(
@@ -104,8 +106,11 @@ export async function saveMcpMedia(
       const payload = binaryPayload((part ?? {}) as McpContentPart);
       if (!payload || payload.base64.length === 0) return part;
       changed = true;
+      // A failure here shows up as "could not be saved" when the write fails.
+      directoryReady ??= mkdir(options.directory, { recursive: true }).catch(() => {});
+      await directoryReady;
       const path = await writeNewFile(
-        options.cwd,
+        options.directory,
         `mcp-${payload.kind}-${callId}-${index}`,
         fileExtension(payload.mimeType),
         Buffer.from(payload.base64, "base64"),
