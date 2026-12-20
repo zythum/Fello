@@ -27,12 +27,13 @@ import { Play, Settings2, Trash2, LoaderCircle, Plus, ClockCheck } from "lucide-
 import { useMessage } from "../providers/message";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "../../store";
+import { useSidebarInlineOpen } from "../../lib/sidebar-layout";
 
 export function Automation() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { confirm, toast } = useMessage();
-  const sidebarOpen = useAppStore((s) => s.sidebarOpen);
+  const sidebarInlineOpen = useSidebarInlineOpen();
   const isMacApp = useAppStore((s) => s.isMacApp);
   const isFullScreen = useAppStore((s) => s.isFullScreen);
   const showMacTrafficLightSpace = isMacApp && !isFullScreen;
@@ -170,7 +171,7 @@ export function Automation() {
         <div
           className={cn(
             "h-12 shrink-0 border-b border-border flex items-center justify-between pr-2 transition-[padding] duration-200",
-            sidebarOpen ? "pl-6" : showMacTrafficLightSpace ? "pl-27" : "pl-12",
+            sidebarInlineOpen ? "pl-6" : showMacTrafficLightSpace ? "pl-27" : "pl-12",
           )}
           style={{ WebkitAppRegion: "drag" as any }}
         >
@@ -200,7 +201,7 @@ export function Automation() {
       <div
         className={cn(
           "h-12 shrink-0 border-b border-border flex items-center justify-between pr-2 transition-[padding] duration-200",
-          sidebarOpen ? "pl-6" : showMacTrafficLightSpace ? "pl-27" : "pl-12",
+          sidebarInlineOpen ? "pl-6" : showMacTrafficLightSpace ? "pl-27" : "pl-12",
         )}
         style={{ WebkitAppRegion: "drag" as any }}
       >

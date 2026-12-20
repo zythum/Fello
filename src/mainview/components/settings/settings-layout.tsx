@@ -21,12 +21,13 @@ import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { useAppStore } from "../../store";
+import { useSidebarInlineOpen } from "../../lib/sidebar-layout";
 
 export function SettingsLayout() {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const sidebarOpen = useAppStore((s) => s.sidebarOpen);
+  const sidebarInlineOpen = useSidebarInlineOpen();
   const isMacApp = useAppStore((s) => s.isMacApp);
   const isFullScreen = useAppStore((s) => s.isFullScreen);
   const showMacTrafficLightSpace = isMacApp && !isFullScreen;
@@ -144,16 +145,16 @@ export function SettingsLayout() {
       <div
         className={cn(
           "h-12 shrink-0 border-b border-border flex items-center pr-2 transition-[padding] duration-200",
-          sidebarOpen ? "pl-6" : showMacTrafficLightSpace ? "pl-27" : "pl-12",
+          sidebarInlineOpen ? "pl-6" : showMacTrafficLightSpace ? "pl-27" : "pl-12",
         )}
         style={{ WebkitAppRegion: "drag" }}
       >
         <h1 className="text-sm font-medium">{t("settings.title", "Settings")}</h1>
       </div>
       <div className="flex flex-1 overflow-hidden">
-        <aside className="w-48 max-[800px]:w-36 shrink-0 border-r border-border bg-muted/10 transition-all flex flex-col">
+        <aside className="w-48 max-md:w-36 shrink-0 border-r border-border bg-muted/10 transition-all flex flex-col">
           <ScrollArea className="flex-1 overflow-hidden">
-            <nav className="flex flex-col gap-1 p-4 max-[800px]:px-2 transition-all">
+            <nav className="flex flex-col gap-1 p-4 max-md:px-2 transition-all">
               {tabs.map((tab) => (
                 <NavLink
                   key={tab.id}

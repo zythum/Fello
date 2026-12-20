@@ -627,7 +627,7 @@ function AppContent() {
           break;
         case "available":
           // 用户主动检查发现更新时展开侧边栏：卡片在侧边栏里，收起状态下等于没有提示。
-          if (event.manual) useAppStore.getState().setSidebarOpen(true);
+          if (event.manual) useAppStore.getState().openSidebar();
           // 「同一版本已下载」的情况由主进程改写为 downloaded 事件，这里直接采用即可。
           setUpdaterEvent(event);
           toast.dismiss(UPDATE_TOAST_ID);
@@ -638,7 +638,7 @@ function AppContent() {
           break;
         case "downloaded":
           // 手动检查发现「同一版本已下载」时也展开侧边栏，否则收起的侧边栏看不到待重启状态。
-          if (event.manual) useAppStore.getState().setSidebarOpen(true);
+          if (event.manual) useAppStore.getState().openSidebar();
           setUpdaterEvent(event);
           toast.dismiss(UPDATE_TOAST_ID);
           break;

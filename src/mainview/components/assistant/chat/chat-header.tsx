@@ -5,6 +5,7 @@ import type { AssistantStatus, SessionInfo } from "../../../../shared/schema";
 import { request } from "../../../backend";
 import { electron } from "../../../electron";
 import { useAppStore } from "../../../store";
+import { useSidebarInlineOpen } from "../../../lib/sidebar-layout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,7 +49,7 @@ export function AssistantChatHeader({
 }) {
   const { t } = useTranslation();
   const { toast, confirm } = useMessage();
-  const sidebarOpen = useAppStore((state) => state.sidebarOpen);
+  const sidebarInlineOpen = useSidebarInlineOpen();
   const isMacApp = useAppStore((state) => state.isMacApp);
   const isFullScreen = useAppStore((state) => state.isFullScreen);
   const assistantConfig = useAppStore((state) =>
@@ -198,7 +199,7 @@ export function AssistantChatHeader({
     <header
       className={cn(
         "relative flex h-12 items-center border-b border-border gap-2 pr-2.5 bg-background shrink-0 transition-[padding] duration-200",
-        sidebarOpen ? "pl-2.5" : showMacTrafficLightSpace ? "pl-27" : "pl-10",
+        sidebarInlineOpen ? "pl-2.5" : showMacTrafficLightSpace ? "pl-27" : "pl-10",
       )}
       style={{ WebkitAppRegion: "drag" }}
     >

@@ -21,6 +21,7 @@ import type {
 } from "./lib/chat-message";
 import type { UpdaterEvent } from "../electron/updater";
 import { ALL_FEATURES } from "../shared/constants";
+import { isNarrowViewport } from "./lib/viewport";
 
 enableArrayMethods();
 enableMapSet();
@@ -156,6 +157,8 @@ export interface AppState {
   // 4. Global UI & Configuration State
   // ==========================================================================
   sidebarOpen: boolean;
+  /** 窄屏下侧边栏抽屉是否展开；与桌面端 sidebarOpen 分开口径，避免跨断点缩放时互相污染。 */
+  sidebarDrawerOpen: boolean;
   /** 右侧 session 面板（文件/终端）是否展开；与 sidebarOpen 一样是全局 UI 状态。 */
   panelOpen: boolean;
   configuredAgents: SettingsInfo["agents"];
@@ -242,6 +245,9 @@ export interface AppState {
   // Global mutators
   // ==========================================================================
   setSidebarOpen: (v: boolean) => void;
+  setSidebarDrawerOpen: (v: boolean) => void;
+  /** 按当前视口展示侧边栏：桌面展开/收起侧栏，窄屏打开抽屉。 */
+  openSidebar: () => void;
   setPanelOpen: (v: boolean) => void;
   setConfiguredAgents: (agents: SettingsInfo["agents"]) => void;
   setConfiguredMcpServers: (mcpServers: SettingsInfo["mcpServers"]) => void;
@@ -320,6 +326,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   // 4. Global UI & Configuration State
   // ==========================================================================
   sidebarOpen: true,
+  sidebarDrawerOpen: false,
   panelOpen: true,
   configuredAgents: [],
   configuredMcpServers: [],
@@ -496,6 +503,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   // Global mutators
   // ==========================================================================
   setSidebarOpen: (v) => set({ sidebarOpen: v }),
+  setSidebarDrawerOpen: (v) => set({ sidebarDrawerOpen: v }),
+  openSidebar: () => {
+    if (isNarrowViewport()) {
+      set({ sidebarDrawerOpen: true });
+    } else {
+      set({ sidebarOpen: true });
+    }
+  },
   setPanelOpen: (v) => set({ panelOpen: v }),
   setConfiguredAgents: (agents) => set({ configuredAgents: agents }),
   setConfiguredMcpServers: (mcpServers) => set({ configuredMcpServers: mcpServers }),

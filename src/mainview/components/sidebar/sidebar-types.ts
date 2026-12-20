@@ -13,6 +13,8 @@ export type SidebarHoverState = {
   setContextMenuId: (id: string | null) => void;
   /** 当前鼠标悬停的条目，用于右键菜单关闭后恢复 hover 卡片，避免闪现 */
   hoveredTriggerIdRef: RefObject<string | null>;
+  /** 是否允许显示 hover 卡片；窄屏抽屉下关闭（浮层会超出抽屉且触屏无 hover 语义） */
+  hoverCardEnabled: boolean;
 };
 
 /**

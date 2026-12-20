@@ -1,11 +1,13 @@
 import { Suspense, useEffect } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { Routes, Route } from "react-router-dom";
 import { Sidebar } from "./components/sidebar/sidebar";
 import { useAppStore } from "./store";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { useIsNarrowViewport } from "./lib/viewport";
 import { lazyNamed, preloadWhenIdle } from "./lib/lazy-named";
 
 // 首屏必需的「壳 + 落地页」保持同步导入；其余页面（设置/技能/自动化/会话等）
@@ -131,10 +133,14 @@ function AssistantWrapper() {
 export function AppRouter() {
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const setSidebarOpen = useAppStore((s) => s.setSidebarOpen);
+  const sidebarDrawerOpen = useAppStore((s) => s.sidebarDrawerOpen);
+  const setSidebarDrawerOpen = useAppStore((s) => s.setSidebarDrawerOpen);
   const isMacApp = useAppStore((s) => s.isMacApp);
   const isFullScreen = useAppStore((s) => s.isFullScreen);
   const showMacTrafficLightSpace = isMacApp && !isFullScreen;
   const assistantEnabled = useAppStore((s) => s.assistant.enabled);
+  const isNarrowViewport = useIsNarrowViewport();
+  const location = useLocation();
 
   // 会话页和助理页最常用：首屏画完、浏览器空闲后提前下载它们的 chunk。
   useEffect(
@@ -142,9 +148,37 @@ export function AppRouter() {
     [assistantEnabled],
   );
 
+  // 路由变化后收起窄屏抽屉（路由外部触发的跳转兜底）。
+  useEffect(() => {
+    setSidebarDrawerOpen(false);
+  }, [location.pathname, setSidebarDrawerOpen]);
+
+  // 拉宽到桌面布局后清掉抽屉状态，避免再次拖窄时抽屉突然处于展开态。
+  useEffect(() => {
+    if (!isNarrowViewport) setSidebarDrawerOpen(false);
+  }, [isNarrowViewport, setSidebarDrawerOpen]);
+
+  const sidebarVisible = isNarrowViewport ? sidebarDrawerOpen : sidebarOpen;
+
   return (
     <div className="flex h-full bg-background text-foreground">
-      <Sidebar />
+      {isNarrowViewport ? (
+        // 窄屏（<768px）：侧栏改为左侧抽屉，不再占据布局宽度。
+        // keepMounted 让 Sidebar 内的全局事件监听与会话状态在抽屉关闭时保持存活。
+        <Sheet open={sidebarDrawerOpen} onOpenChange={setSidebarDrawerOpen}>
+          <SheetContent
+            side="left"
+            showCloseButton={false}
+            keepMounted
+            overlayClassName="bg-black/30"
+            className="w-60 gap-0 bg-sidebar p-0 data-[side=left]:w-60"
+          >
+            <Sidebar inDrawer />
+          </SheetContent>
+        </Sheet>
+      ) : (
+        <Sidebar />
+      )}
       <Suspense fallback={<div className="flex-1 bg-background" />}>
         <Routes>
           <Route path="/" element={<Welcome />} />
@@ -179,8 +213,8 @@ export function AppRouter() {
       <div
         className={cn(
           "flex h-12 w-12 absolute z-10 top-0 items-center justify-center transition-all duration-200",
-          sidebarOpen
-            ? "left-49 -ml-px max-[800px]:-ml-20"
+          !isNarrowViewport && sidebarOpen
+            ? "left-49 -ml-px"
             : showMacTrafficLightSpace
               ? "left-17"
               : "left-0",
@@ -192,11 +226,17 @@ export function AppRouter() {
           size="icon"
           className={cn(
             "size-6 hover:bg-sidebar-accent hover:text-sidebar-foreground/70",
-            sidebarOpen ? "text-sidebar-foreground/60" : "text-sidebar-foreground/70",
+            sidebarVisible ? "text-sidebar-foreground/60" : "text-sidebar-foreground/70",
           )}
-          onClick={() => setSidebarOpen(!sidebarOpen)}
+          onClick={() => {
+            if (isNarrowViewport) {
+              setSidebarDrawerOpen(!sidebarDrawerOpen);
+            } else {
+              setSidebarOpen(!sidebarOpen);
+            }
+          }}
         >
-          {sidebarOpen ? (
+          {sidebarVisible ? (
             <PanelLeftClose className="size-4" />
           ) : (
             <PanelLeftOpen className="size-4" />

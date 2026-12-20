@@ -107,7 +107,14 @@ export function ProjectTree({
 }: ProjectTreeProps) {
   const { t, i18n } = useTranslation();
   const { prompt, confirm, toast } = useMessage();
-  const { hoverId, setHoverId, contextMenuId, setContextMenuId, hoveredTriggerIdRef } = hover;
+  const {
+    hoverId,
+    setHoverId,
+    contextMenuId,
+    setContextMenuId,
+    hoveredTriggerIdRef,
+    hoverCardEnabled,
+  } = hover;
   const { itemRefs, listRef, addProjectButtonRef, onItemKeyDown, onAddProjectKeyDown } = navigation;
 
   const [projectDropActive, setProjectDropActive] = useState(false);
@@ -469,7 +476,7 @@ export function ProjectTree({
             return (
               <div key={project.id} className="group">
                 <HoverCard
-                  open={hoverId === currentHoverId}
+                  open={hoverCardEnabled && hoverId === currentHoverId}
                   onOpenChange={(open) => {
                     // hover 立即触发展开并跟随切换；右键菜单打开时不响应 hover；移出时关闭
                     // 关闭仅当鼠标已离开条目时生效，避免右键菜单关闭后恢复的卡片被残留事件误关（闪现）
@@ -681,7 +688,7 @@ export function ProjectTree({
                       return (
                         <HoverCard
                           key={session.id}
-                          open={hoverId === currentHoverId}
+                          open={hoverCardEnabled && hoverId === currentHoverId}
                           onOpenChange={(open) => {
                             // hover 立即触发展开并跟随切换；右键菜单打开时不响应 hover；移出时关闭
                             // 关闭仅当鼠标已离开条目时生效，避免右键菜单关闭后恢复的卡片被残留事件误关（闪现）

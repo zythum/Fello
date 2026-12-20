@@ -30,7 +30,7 @@ import { sidebarNavigationItemKey, type SidebarNavigationItem } from "./sidebar-
 import type { SidebarHoverState, SidebarNavigationBinding } from "./sidebar-types";
 import { getErrorMessage } from "./sidebar-utils";
 
-export function Sidebar() {
+export function Sidebar({ inDrawer = false }: { inDrawer?: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
@@ -63,6 +63,8 @@ export function Sidebar() {
 
   const handleNavigate = (path: string) => {
     setOptimisticPath(path);
+    // 抽屉模式下点击任意导航项后收起抽屉（点击当前路径不会触发路由变化，需显式关闭）。
+    if (inDrawer) useAppStore.getState().setSidebarDrawerOpen(false);
     setTimeout(() => {
       navigate(path);
     }, 0);
@@ -84,6 +86,8 @@ export function Sidebar() {
   const setSessions = useAppStore((s) => s.setSessions);
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const setSidebarOpen = useAppStore((s) => s.setSidebarOpen);
+  const sidebarDrawerOpen = useAppStore((s) => s.sidebarDrawerOpen);
+  const setSidebarDrawerOpen = useAppStore((s) => s.setSidebarDrawerOpen);
   const configuredAgents = useAppStore((s) => s.configuredAgents);
   const webUIStatus = useAppStore((s) => s.webUIStatus);
   const ilinkStatus = useAppStore((s) => s.ilinkStatus);
@@ -413,16 +417,23 @@ export function Sidebar() {
       }
     };
 
-    if (!sidebarOpen) {
+    if (inDrawer) {
+      if (!sidebarDrawerOpen) {
+        setSidebarDrawerOpen(true);
+      }
+    } else if (!sidebarOpen) {
       setSidebarOpen(true);
     }
     window.requestAnimationFrame(focusVisibleItem);
   }, [
     activeSessionId,
     focusNavigationItem,
+    inDrawer,
     navigationItems,
     sessions,
+    setSidebarDrawerOpen,
     setSidebarOpen,
+    sidebarDrawerOpen,
     sidebarOpen,
   ]);
 
@@ -553,6 +564,7 @@ export function Sidebar() {
     contextMenuId,
     setContextMenuId,
     hoveredTriggerIdRef,
+    hoverCardEnabled: !inDrawer,
   };
 
   const navigationBinding: SidebarNavigationBinding = {
@@ -566,18 +578,20 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        // 窗口窄于 800px 时收窄到 w-40，把宽度让给会话内容；
-        // 收起的负 margin 必须与宽度同步，router.tsx 里开关按钮的也要跟着改。
-        "relative flex h-full min-h-0 w-60 max-[800px]:w-40 flex-col border-r border-border bg-sidebar text-sidebar-foreground pointer-events-auto transition-[margin,width] duration-200",
-        {
-          "-ml-60 max-[800px]:-ml-40": !sidebarOpen,
-        },
+        // 桌面端：固定 w-60，收起的负 margin 必须与宽度同步，router.tsx 里开关按钮的也要跟着改。
+        // 抽屉模式：宽度由 SheetContent 决定，铺满抽屉即可。
+        "relative flex h-full min-h-0 w-60 flex-col border-r border-border bg-sidebar text-sidebar-foreground pointer-events-auto transition-[margin,width] duration-200",
+        inDrawer ? "w-full border-r-0" : { "-ml-60": !sidebarOpen },
       )}
     >
       {isWebUI && (
-        // 仅 WebUI：Web Push 订阅开关，固定在侧边栏右上角，收起按钮的左侧。
+        // 仅 WebUI：Web Push 订阅开关，固定在侧边栏右上角。
+        // 内联侧栏时放在收起按钮左侧；抽屉模式没有收起按钮，贴右边缘即可。
         <div
-          className="absolute top-0 right-5.5 z-10 flex h-12 w-12 items-center justify-center"
+          className={cn(
+            "absolute top-0 z-10 flex h-12 w-12 items-center justify-center",
+            inDrawer ? "-right-1" : "right-5.5",
+          )}
           style={{ WebkitAppRegion: "no-drag" }}
         >
           <WebPushButton />

@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, ArrowRight, X } from "lucide-react";
 import { useAppStore } from "../../store";
+import { useSidebarInlineOpen } from "../../lib/sidebar-layout";
 import type { DetailHistoryNav } from "../../lib/detail-history";
 import { cn } from "@/lib/utils";
 
@@ -89,7 +90,7 @@ interface DetailHeaderProps {
 export function DetailHeader({ children, actions, level = "primary" }: DetailHeaderProps) {
   const { compact, onClose, history } = useContext(DetailFrameContext);
   const { t } = useTranslation();
-  const sidebarOpen = useAppStore((s) => s.sidebarOpen);
+  const sidebarInlineOpen = useSidebarInlineOpen();
   const isMacApp = useAppStore((s) => s.isMacApp);
   const isFullScreen = useAppStore((s) => s.isFullScreen);
   const showMacTrafficLightSpace = compact && isMacApp && !isFullScreen;
@@ -100,7 +101,7 @@ export function DetailHeader({ children, actions, level = "primary" }: DetailHea
       className={cn(
         "shrink-0 border-b border-border flex items-center justify-between gap-2 px-2 bg-background transition-[padding]",
         secondary ? "h-10" : "h-12",
-        !compact ? "" : sidebarOpen ? "pl-2.5" : showMacTrafficLightSpace ? "pl-27" : "pl-10",
+        !compact ? "" : sidebarInlineOpen ? "pl-2.5" : showMacTrafficLightSpace ? "pl-27" : "pl-10",
       )}
       style={secondary ? undefined : { WebkitAppRegion: "drag" }}
     >

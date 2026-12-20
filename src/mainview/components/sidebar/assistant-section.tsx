@@ -49,7 +49,14 @@ export function AssistantSection({
   const { t } = useTranslation();
   const { prompt, confirm, toast } = useMessage();
   const setAssistants = useAppStore((s) => s.setAssistants);
-  const { hoverId, setHoverId, contextMenuId, setContextMenuId, hoveredTriggerIdRef } = hover;
+  const {
+    hoverId,
+    setHoverId,
+    contextMenuId,
+    setContextMenuId,
+    hoveredTriggerIdRef,
+    hoverCardEnabled,
+  } = hover;
   const { itemRefs, onItemKeyDown } = navigation;
 
   /**
@@ -162,7 +169,7 @@ export function AssistantSection({
             return (
               <HoverCard
                 key={assistant.id}
-                open={hoverId === currentHoverId}
+                open={hoverCardEnabled && hoverId === currentHoverId}
                 onOpenChange={(open) => {
                   if (open) {
                     if (contextMenuId === null) setHoverId(currentHoverId);

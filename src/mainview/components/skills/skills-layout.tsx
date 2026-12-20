@@ -4,12 +4,13 @@ import { Library, PackageSearch } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "../../store";
+import { useSidebarInlineOpen } from "../../lib/sidebar-layout";
 
 export function SkillsLayout() {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
-  const sidebarOpen = useAppStore((s) => s.sidebarOpen);
+  const sidebarInlineOpen = useSidebarInlineOpen();
   const isMacApp = useAppStore((s) => s.isMacApp);
   const isFullScreen = useAppStore((s) => s.isFullScreen);
   const showMacTrafficLightSpace = isMacApp && !isFullScreen;
@@ -53,7 +54,7 @@ export function SkillsLayout() {
       <div
         className={cn(
           "h-12 shrink-0 border-b border-border flex items-center pr-2 transition-[padding] duration-200",
-          sidebarOpen ? "pl-6" : showMacTrafficLightSpace ? "pl-27" : "pl-12",
+          sidebarInlineOpen ? "pl-6" : showMacTrafficLightSpace ? "pl-27" : "pl-12",
         )}
         style={{ WebkitAppRegion: "drag" }}
       >

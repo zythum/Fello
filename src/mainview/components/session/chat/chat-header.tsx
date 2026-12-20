@@ -2,6 +2,7 @@ import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { useAppStore } from "../../../store";
+import { useSidebarInlineOpen } from "../../../lib/sidebar-layout";
 import { Settings2, Loader2, PanelRightOpen, Download, FolderOpen } from "lucide-react";
 import { cn, extractErrorMessage } from "@/lib/utils";
 import { request, isWebUI } from "../../../backend";
@@ -32,7 +33,7 @@ function ChatHeaderImpl({ session }: ChatHeaderProps) {
   const { toast } = useMessage();
   const navigate = useNavigate();
   const projects = useAppStore((s) => s.projects);
-  const sidebarOpen = useAppStore((s) => s.sidebarOpen);
+  const sidebarInlineOpen = useSidebarInlineOpen();
   const panelOpen = useAppStore((s) => s.panelOpen);
   const setPanelOpen = useAppStore((s) => s.setPanelOpen);
   const isMacApp = useAppStore((s) => s.isMacApp);
@@ -174,7 +175,7 @@ function ChatHeaderImpl({ session }: ChatHeaderProps) {
     <div
       className={cn(
         "relative flex h-12 items-center border-b border-border gap-2 pr-2.5 bg-background shrink-0 transition-[padding] duration-200",
-        sidebarOpen ? "pl-2.5" : showMacTrafficLightSpace ? "pl-27" : "pl-10",
+        sidebarInlineOpen ? "pl-2.5" : showMacTrafficLightSpace ? "pl-27" : "pl-10",
       )}
       style={{ WebkitAppRegion: "drag" }}
     >
