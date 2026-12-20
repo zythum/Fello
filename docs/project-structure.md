@@ -202,6 +202,8 @@ fello/
 │       │   ├── shiki-preload.ts          # Shiki 代码高亮预加载（@pierre/diffs 内置）
 │       │   ├── chat-message.ts           # 多态消息类型定义与 ContentBlock 鉴别器
 │       │   ├── file-url.ts              # 文件 URL 解析（Electron/WebUI 环境适配）
+│       │   ├── viewport.ts               # 窄屏断点（<768px）判断与订阅 Hook
+│       │   ├── sidebar-layout.ts         # 侧栏是否内联占位（窄屏抽屉不占位）
 │       │   ├── regexp.ts                 # 正则表达式工具
 │       │   ├── terminal-manager.ts       # 终端输出管理器
 │       │   └── utils.ts                  # cn()、formatSessionTime 等工具函数
@@ -305,7 +307,7 @@ fello/
 │       │   │       └── terminal/
 │       │   │           └── terminal-detail.tsx # 终端详情展示 (xterm.js 全尺寸)
 │       │   ├── sidebar/              # 左侧边栏及附属组件
-│       │   │   ├── sidebar.tsx       # 侧边栏壳：数据、展开状态、键盘导航、弹层编排
+│       │   │   ├── sidebar.tsx       # 侧边栏壳：数据、展开状态、键盘导航、弹层编排（窄屏由 Sheet 抽屉包裹）
 │       │   │   ├── project-tree.tsx  # 项目与会话树（右键菜单、hover 卡片、拖入添加项目）
 │       │   │   ├── assistant-section.tsx # 个人助理分区（重命名/启停/删除/微信活跃）
 │       │   │   ├── assistant-hover-details.tsx # 个人助理 hover 卡片详情

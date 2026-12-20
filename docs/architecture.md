@@ -181,10 +181,12 @@
 - `lib/session-selectors.ts`：Zustand 细粒度选择器 Hooks（`useSessionMessages`/`useSessionActiveToolCalls`/`useSessionIsLoading` 等），使用 `useShallow` 避免不必要的重渲染
 - `lib/mention-suggestions.ts`：react-mentions 建议数据源的公共 Hooks（`useFileSuggestions` / `useAtSuggestions`），统一 `#` 文件搜索与 `@` 技能 / MCP 的防抖、缓存与竞态保护
 - `lib/file-url.ts`：`resolveFileUrl(pathname)` 工具函数，根据 Electron/WebUI 环境将路径名解析为完整文件 URL
+- `lib/viewport.ts`：窄屏断点判断（`max-width: 767.98px`，与 Tailwind `md` 对齐），提供同步判断 `isNarrowViewport()` 与订阅 Hook `useIsNarrowViewport()`
+- `lib/sidebar-layout.ts`：`useSidebarInlineOpen()`，仅在桌面端且 `sidebarOpen` 时返回 true；窄屏抽屉不占布局宽度，各页面头部按此决定红绿灯 / 开关按钮避让
 - `backend.ts`：IPC 客户端封装，支持在 Electron 环境下使用 `bridge.invoke`，在 WebUI 环境下通过 WebSocket 连接到主进程
 - `electron.ts`：纯客户端专属原生系统交互 API 封装（如 `showOpenDialog`、`revealInFinder` 等），在 WebUI 模式下会自动降级或屏蔽
 - 组件层：
-  - `sidebar.tsx`：项目分组会话列表、会话切换、项目/会话重命名与删除
+  - `sidebar.tsx`：项目分组会话列表、会话切换、项目/会话重命名与删除；宽度窄于 768px 时由 `router.tsx` 改用左侧 Sheet 抽屉渲染（独立 `sidebarDrawerOpen` 状态，导航或路由变化后自动收起，抽屉模式下禁用 hoverCard）
   - `session/session.tsx`：主工作区布局，使用 `ResizablePanelGroup` 三栏结构（左：Chat + 可选详情，右：标签面板），并自动监听宽度切换紧凑模式
   - `session/chat/chat.tsx`：聊天区容器（含 ChatHeader + AskUserDialog）
   - `chat/chat-ask-user-dialog.tsx`：Ask User 对话框，支持选项选择与自定义输入、排队动画（会话与个人助理共用）
