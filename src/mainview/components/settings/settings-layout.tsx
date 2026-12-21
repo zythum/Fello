@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Outlet, NavLink, useLocation, useNavigate, Navigate } from "react-router-dom";
 import {
@@ -16,27 +16,44 @@ import {
   Gamepad2,
   Blocks,
   ShieldCogCorner,
+  ChevronDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
 import { useAppStore } from "../../store";
 import { useSidebarInlineOpen } from "../../lib/sidebar-layout";
+import { useIsNarrowViewport } from "../../lib/viewport";
+
+interface SettingsTab {
+  id: string;
+  href: string;
+  icon: ReactNode;
+  label: string;
+}
 
 export function SettingsLayout() {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const sidebarInlineOpen = useSidebarInlineOpen();
+  const isNarrowViewport = useIsNarrowViewport();
   const isMacApp = useAppStore((s) => s.isMacApp);
   const isFullScreen = useAppStore((s) => s.isFullScreen);
   const showMacTrafficLightSpace = isMacApp && !isFullScreen;
+  // 抽屉只在「当前路径 + 窄屏」这一组合下有效：路由切换或拉宽到桌面布局后，
+  // key 变化会让抽屉自动变为关闭，无需 effect 里 setState。
+  const navDrawerKey = `${location.pathname}:${isNarrowViewport ? "narrow" : "wide"}`;
+  const [navDrawerFor, setNavDrawerFor] = useState<string | null>(null);
+  const navDrawerOpen = navDrawerFor === navDrawerKey;
 
   if (location.pathname === "/settings" || location.pathname === "/settings/") {
     return <Navigate to="/settings/general" replace />;
   }
 
-  const tabs = [
+  const tabs: SettingsTab[] = [
     {
       id: "general",
       href: "/settings/general",
@@ -117,6 +134,18 @@ export function SettingsLayout() {
     },
   ];
 
+  const advancedTab: SettingsTab = {
+    id: "advanced",
+    href: "/settings/advanced",
+    icon: <ShieldCogCorner className="size-4" />,
+    label: t("settings.advanced.title", "Advanced"),
+  };
+
+  const activeTab =
+    [...tabs, advancedTab].find(
+      (tab) => location.pathname === tab.href || location.pathname.startsWith(`${tab.href}/`),
+    ) ?? tabs[0];
+
   // Cmd/Ctrl/Shift/Alt-click and middle-click on an anchor open a new window.
   // Suppress that and navigate in place, like a plain click.
   const handleTabClick = (e: MouseEvent<HTMLAnchorElement>, href: string) => {
@@ -140,6 +169,40 @@ export function SettingsLayout() {
         : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
     );
 
+  // 桌面端左侧栏与窄屏抽屉共用同一份导航列表，避免两处漂移。
+  const renderNav = (onNavigate?: () => void) => (
+    <nav className="flex flex-col gap-1 p-4 transition-all">
+      {tabs.map((tab) => (
+        <NavLink
+          key={tab.id}
+          to={tab.href}
+          className={tabLinkClass}
+          onClick={(e) => {
+            handleTabClick(e, tab.href);
+            onNavigate?.();
+          }}
+          onAuxClick={handleTabAuxClick}
+        >
+          {tab.icon}
+          {tab.label}
+        </NavLink>
+      ))}
+      <Separator className="my-0.5" />
+      <NavLink
+        to={advancedTab.href}
+        className={tabLinkClass}
+        onClick={(e) => {
+          handleTabClick(e, advancedTab.href);
+          onNavigate?.();
+        }}
+        onAuxClick={handleTabAuxClick}
+      >
+        {advancedTab.icon}
+        {advancedTab.label}
+      </NavLink>
+    </nav>
+  );
+
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-background relative">
       <div
@@ -149,37 +212,49 @@ export function SettingsLayout() {
         )}
         style={{ WebkitAppRegion: "drag" }}
       >
-        <h1 className="text-sm font-medium">{t("settings.title", "Settings")}</h1>
+        {isNarrowViewport ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 min-w-0 shrink gap-1.5 px-2 text-xs font-medium"
+            style={{ WebkitAppRegion: "no-drag" }}
+            onClick={() => setNavDrawerFor(navDrawerKey)}
+          >
+            {activeTab.icon}
+            <span className="truncate">{activeTab.label}</span>
+            <ChevronDown className="size-3.5 text-muted-foreground" />
+          </Button>
+        ) : (
+          <h1 className="text-sm font-medium">{t("settings.title", "Settings")}</h1>
+        )}
       </div>
       <div className="flex flex-1 overflow-hidden">
-        <aside className="w-48 max-md:w-36 shrink-0 border-r border-border bg-muted/10 transition-all flex flex-col">
-          <ScrollArea className="flex-1 overflow-hidden">
-            <nav className="flex flex-col gap-1 p-4 max-md:px-2 transition-all">
-              {tabs.map((tab) => (
-                <NavLink
-                  key={tab.id}
-                  to={tab.href}
-                  className={tabLinkClass}
-                  onClick={(e) => handleTabClick(e, tab.href)}
-                  onAuxClick={handleTabAuxClick}
-                >
-                  {tab.icon}
-                  {tab.label}
-                </NavLink>
-              ))}
-              <Separator className="my-0.5" />
-              <NavLink
-                to="/settings/advanced"
-                className={tabLinkClass}
-                onClick={(e) => handleTabClick(e, "/settings/advanced")}
-                onAuxClick={handleTabAuxClick}
-              >
-                <ShieldCogCorner className="size-4" />
-                {t("settings.advanced.title", "Advanced")}
-              </NavLink>
-            </nav>
-          </ScrollArea>
-        </aside>
+        {isNarrowViewport ? (
+          // 窄屏（<768px）：二级导航改为左侧抽屉，把整屏宽度让给设置内容。
+          <Sheet
+            open={navDrawerOpen}
+            onOpenChange={(open) => setNavDrawerFor(open ? navDrawerKey : null)}
+          >
+            <SheetContent
+              side="left"
+              overlayClassName="bg-black/30"
+              className="w-60 gap-0 bg-background p-0 data-[side=left]:w-60"
+            >
+              <SheetHeader className="h-12 shrink-0 flex-row items-center border-b border-border px-4 py-0">
+                <SheetTitle className="text-sm font-medium">
+                  {t("settings.title", "Settings")}
+                </SheetTitle>
+              </SheetHeader>
+              <ScrollArea className="flex-1 overflow-hidden">
+                {renderNav(() => setNavDrawerFor(null))}
+              </ScrollArea>
+            </SheetContent>
+          </Sheet>
+        ) : (
+          <aside className="w-48 shrink-0 border-r border-border bg-muted/10 transition-all flex flex-col">
+            <ScrollArea className="flex-1 overflow-hidden">{renderNav()}</ScrollArea>
+          </aside>
+        )}
         <main className="flex-1 flex flex-col bg-background">
           <Outlet />
         </main>
