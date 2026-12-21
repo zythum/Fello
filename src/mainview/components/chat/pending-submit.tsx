@@ -33,9 +33,7 @@ export function PendingSubmitBar({
 
   return (
     <div className="ml-0.5 -mb-1 flex flex-col">
-      <div className="pb-1.5 mb-1 text-[10px] text-muted-foreground/60 border-b border-border/60">
-        {hint}
-      </div>
+      <div className="pb-1.5 text-[10px] text-muted-foreground/60">{hint}</div>
       <div className="flex flex-col divide-y divide-border/60 border-b border-border/60">
         {items.map((item) => {
           const preview = item.text.replace(/\s+/g, " ").trim();
