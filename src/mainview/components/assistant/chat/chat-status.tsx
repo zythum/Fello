@@ -62,7 +62,8 @@ export function AssistantChatStatus({
       );
     } catch (error) {
       toast.error(
-        extractErrorMessage(error) || t("assistant.restartFailed", "Failed to restart assistant."),
+        extractErrorMessage(error) ||
+          t("assistant.restartFailed", "Failed to restart the conversation."),
       );
       throw error;
     }
@@ -82,7 +83,7 @@ export function AssistantChatStatus({
         "If the MCP configuration is causing this, adjust it below; other settings are in the header, then restart.",
       )}
       error={status?.error ?? null}
-      reloadLabel={t("assistant.restart", "Restart Assistant")}
+      reloadLabel={t("assistant.restart", "Restart Conversation")}
       reloadingLabel={t("assistant.restarting", "Restarting…")}
       onReload={handleReload}
     >

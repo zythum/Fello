@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Eye, MessageCircle, Pencil, Power, Trash2, UserRoundPlus } from "lucide-react";
+import { Eye, MessageCircle, Pencil, Power, RefreshCw, Trash2, UserRoundPlus } from "lucide-react";
 import type { AssistantConfig } from "../../../shared/schema";
 import { request } from "../../backend";
 import { useAppStore } from "../../store";
@@ -101,6 +101,20 @@ export function AssistantSection({
     } catch (err) {
       toast.error(
         getErrorMessage(err, t("sidebar.updateAssistantFailed", "Failed to update the assistant.")),
+      );
+    }
+  };
+
+  /** 重启个人助理：沿用已保存配置，重读配置并重启 bridge。 */
+  const handleRestartAssistant = async (assistant: AssistantConfig) => {
+    try {
+      await request.restartAssistant({ assistantId: assistant.id });
+    } catch (err) {
+      toast.error(
+        getErrorMessage(
+          err,
+          t("sidebar.restartAssistantFailed", "Failed to restart the conversation."),
+        ),
       );
     }
   };
@@ -252,12 +266,21 @@ export function AssistantSection({
                     </ContextMenuTrigger>
                     <ContextMenuContent className="w-48">
                       {!disabled && (
-                        <ContextMenuItem
-                          onClick={() => onSelectAssistant(assistant)}
-                          className="font-medium text-foreground"
-                        >
-                          <Eye className="size-3" />
-                          {t("sidebar.openAssistant", "Open Assistant")}
+                        <>
+                          <ContextMenuItem
+                            onClick={() => onSelectAssistant(assistant)}
+                            className="font-medium text-foreground"
+                          >
+                            <Eye className="size-3" />
+                            {t("sidebar.openAssistant", "View Conversation")}
+                          </ContextMenuItem>
+                          <ContextMenuSeparator />
+                        </>
+                      )}
+                      {!disabled && (
+                        <ContextMenuItem onClick={() => void handleRestartAssistant(assistant)}>
+                          <RefreshCw className="size-3" />
+                          {t("sidebar.restartAssistant", "Restart Conversation")}
                         </ContextMenuItem>
                       )}
                       <ContextMenuItem onClick={() => void handleRenameAssistant(assistant)}>
@@ -269,8 +292,8 @@ export function AssistantSection({
                       >
                         <Power className="size-3" />
                         {disabled
-                          ? t("sidebar.enableAssistant", "Enable Assistant")
-                          : t("sidebar.disableAssistant", "Disable Assistant")}
+                          ? t("sidebar.enableAssistant", "Enable")
+                          : t("sidebar.disableAssistant", "Disable")}
                       </ContextMenuItem>
                       {!disabled && ilinkConnected && activeIlinkSessionId !== assistant.id && (
                         <ContextMenuItem onClick={() => void onSetActiveIlinkSession(assistant.id)}>

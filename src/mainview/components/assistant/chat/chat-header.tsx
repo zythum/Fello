@@ -102,7 +102,8 @@ export function AssistantChatHeader({
       setConfigOpen(false);
     } catch (error) {
       toast.error(
-        extractErrorMessage(error) || t("assistant.restartFailed", "Failed to restart assistant."),
+        extractErrorMessage(error) ||
+          t("assistant.restartFailed", "Failed to restart the conversation."),
       );
     } finally {
       setIsRestarting(false);
@@ -396,7 +397,7 @@ export function AssistantChatHeader({
                     <span>
                       {isRestarting
                         ? t("assistant.restarting", "Restarting…")
-                        : t("assistant.restart", "Restart Assistant")}
+                        : t("assistant.restart", "Restart Conversation")}
                     </span>
                   </Button>
                 </div>
