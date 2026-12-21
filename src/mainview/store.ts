@@ -165,6 +165,8 @@ export interface AppState {
   sidebarDrawerOpen: boolean;
   /** 右侧 session 面板（文件/终端）是否展开；与 sidebarOpen 一样是全局 UI 状态。 */
   panelOpen: boolean;
+  /** 窄屏下右侧面板抽屉是否展开；与桌面端 panelOpen 分开口径，避免跨断点缩放时互相污染。 */
+  panelDrawerOpen: boolean;
   /**
    * 刚刚通过切换 panelOpen 触发了面板展开/收起，仅在这段过渡窗口内给面板的
    * flex-grow 加过渡；拖拽分隔条与窗口缩放不置位，避免动画滞后。
@@ -258,6 +260,9 @@ export interface AppState {
   /** 按当前视口展示侧边栏：桌面展开/收起侧栏，窄屏打开抽屉。 */
   openSidebar: () => void;
   setPanelOpen: (v: boolean) => void;
+  setPanelDrawerOpen: (v: boolean) => void;
+  /** 按当前视口打开右侧面板：桌面展开面板，窄屏打开抽屉。 */
+  openPanel: () => void;
   setConfiguredAgents: (agents: SettingsInfo["agents"]) => void;
   setConfiguredMcpServers: (mcpServers: SettingsInfo["mcpServers"]) => void;
   setFeatures: (features: SettingsInfo["features"]) => void;
@@ -337,6 +342,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   sidebarOpen: true,
   sidebarDrawerOpen: false,
   panelOpen: true,
+  panelDrawerOpen: false,
   panelTransitioning: false,
   configuredAgents: [],
   configuredMcpServers: [],
@@ -530,6 +536,14 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ panelTransitioning: false });
       panelTransitionTimer = null;
     }, PANEL_TRANSITION_MS + 30);
+  },
+  setPanelDrawerOpen: (v) => set({ panelDrawerOpen: v }),
+  openPanel: () => {
+    if (isNarrowViewport()) {
+      set({ panelDrawerOpen: true });
+    } else {
+      get().setPanelOpen(true);
+    }
   },
   setConfiguredAgents: (agents) => set({ configuredAgents: agents }),
   setConfiguredMcpServers: (mcpServers) => set({ configuredMcpServers: mcpServers }),

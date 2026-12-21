@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Folders, PanelRightClose, SquareTerminal } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { useFocusTarget, useFocusTargetRegistry } from "../../../lib/keyboard";
 import { usePanelContentWidth } from "../../../lib/use-panel-content-width";
 import { FilePanel } from "../../files/panel/file-panel";
@@ -19,6 +20,8 @@ interface PanelProps {
   onTabChange: (tab: PanelTab) => void;
   /** 收起 / 展开的统一入口；聚焦命令也会用它把收起的面板叫回来。 */
   onOpenChange: (open: boolean) => void;
+  /** 窄屏抽屉内渲染：宽度由 Sheet 决定，不再冻结 ResizablePanel 的展开宽度。 */
+  inDrawer?: boolean;
   projectId: string | null;
   previewFileId: string | null;
   activeTerminalId: string | null;
@@ -32,6 +35,7 @@ export function Panel({
   tab,
   onTabChange,
   onOpenChange,
+  inDrawer = false,
   projectId,
   previewFileId,
   activeTerminalId,
@@ -40,8 +44,14 @@ export function Panel({
 }: PanelProps) {
   const { t } = useTranslation();
   const { focus } = useFocusTargetRegistry();
-  // 280 与 session.tsx 里 ResizablePanel 的 defaultSize 一致
-  const { ref: contentRef, style: contentStyle } = usePanelContentWidth(open, transitioning, 280);
+  // 260 与 session.tsx 里 ResizablePanel 的 defaultSize 一致
+  // 抽屉里没有 ResizablePanel 的 flex-grow 可反算，宽度由 Sheet 决定，跳过冻结
+  const { ref: contentRef, style: contentStyle } = usePanelContentWidth(
+    inDrawer || open,
+    !inDrawer && transitioning,
+    260,
+  );
+  const panelStyle = inDrawer ? undefined : contentStyle;
   const focusFileTree = useCallback(() => {
     const focusFileTreeContent = () => focus("file-tree-content");
     const needsLayout = !open || tab !== "files";
@@ -80,12 +90,14 @@ export function Panel({
       // 收起 / 展开动画期间由 contentStyle 冻结为收起瞬间的实际宽度
       <div
         ref={contentRef}
-        style={contentStyle}
+        style={panelStyle}
         className="flex h-full w-full flex-col overflow-hidden bg-background"
       >
-        <div className="shrink-0 border-b border-border pl-2 pr-1 h-12 flex items-center justify-end">
-          <CollapseButton onClick={() => onOpenChange(false)} />
-        </div>
+        {!inDrawer && (
+          <div className="shrink-0 border-b border-border pl-2 pr-1 h-12 flex items-center justify-end">
+            <CollapseButton onClick={() => onOpenChange(false)} />
+          </div>
+        )}
         <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
           <span>{t("panel.noProjectSelected", "No project selected")}</span>
         </div>
@@ -97,7 +109,7 @@ export function Panel({
     // 收起 / 展开动画期间由 contentStyle 冻结为收起瞬间的实际宽度
     <div
       ref={contentRef}
-      style={contentStyle}
+      style={panelStyle}
       className="flex h-full w-full overflow-hidden flex-col min-h-0 bg-background"
     >
       <Tabs
@@ -105,7 +117,13 @@ export function Panel({
         onValueChange={(v) => onTabChange(v as PanelTab)}
         className="flex h-full flex-col min-h-0 gap-0"
       >
-        <div className="shrink-0 border-b border-border pl-2 pr-1 h-12 flex items-center gap-1">
+        <div
+          className={cn(
+            "shrink-0 border-b border-border h-12 flex items-center gap-1",
+            // 抽屉里没有收起按钮，左右内边距取对称值，避免 tabs 偏左
+            inDrawer ? "px-2" : "pl-2 pr-1",
+          )}
+        >
           <TabsList className="flex-1 gap-0" variant="default">
             <TabsTrigger value="files" className="flex-1 text-xs gap-1.5">
               <Folders className="size-3.5" />
@@ -116,7 +134,8 @@ export function Panel({
               {t("panel.terminal", "Terminal")}
             </TabsTrigger>
           </TabsList>
-          <CollapseButton onClick={() => onOpenChange(false)} />
+          {/* 抽屉模式收起按钮由 chat header 的开关接管（与 sidebar 抽屉一致），这里不再重复提供 */}
+          {!inDrawer && <CollapseButton onClick={() => onOpenChange(false)} />}
         </div>
 
         <TabsContent value="files" keepMounted className="flex-1 min-h-0 w-full overflow-hidden">

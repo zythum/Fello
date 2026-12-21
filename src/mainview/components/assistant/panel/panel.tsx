@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { CalendarDays, Folders, PanelRightClose, SquareChevronRight } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { FilePanel } from "../../files/panel/file-panel";
 import type { AssistantDiary, AssistantWorkerInfo } from "../../../../shared/schema";
 import { useFocusTarget, useFocusTargetRegistry } from "../../../lib/keyboard";
@@ -21,6 +22,8 @@ interface PanelProps {
   onTabChange: (tab: PanelTab) => void;
   /** 收起按钮的入口，和 Session 的面板一致。 */
   onOpenChange: (open: boolean) => void;
+  /** 窄屏抽屉内渲染：宽度由 Sheet 决定，不再冻结 ResizablePanel 的展开宽度。 */
+  inDrawer?: boolean;
   assistantId: string;
   /** Virtual project id of this assistant's workspace. */
   projectId: string;
@@ -40,6 +43,7 @@ export function Panel({
   tab,
   onTabChange,
   onOpenChange,
+  inDrawer = false,
   assistantId,
   projectId,
   workspace,
@@ -50,8 +54,14 @@ export function Panel({
 }: PanelProps) {
   const { t } = useTranslation();
   const { focus } = useFocusTargetRegistry();
-  // 280 与 assistant.tsx 里 ResizablePanel 的 defaultSize 一致
-  const { ref: contentRef, style: contentStyle } = usePanelContentWidth(open, transitioning, 280);
+  // 260 与 assistant.tsx 里 ResizablePanel 的 defaultSize 一致
+  // 抽屉里没有 ResizablePanel 的 flex-grow 可反算，宽度由 Sheet 决定，跳过冻结
+  const { ref: contentRef, style: contentStyle } = usePanelContentWidth(
+    inDrawer || open,
+    !inDrawer && transitioning,
+    260,
+  );
+  const panelStyle = inDrawer ? undefined : contentStyle;
   const focusFileTree = useCallback(() => {
     if (tab !== "files") onTabChange("files");
     onOpenChange(true);
@@ -64,7 +74,7 @@ export function Panel({
     // 收起 / 展开动画期间由 contentStyle 冻结为收起瞬间的实际宽度
     <div
       ref={contentRef}
-      style={contentStyle}
+      style={panelStyle}
       className="flex h-full w-full overflow-hidden flex-col min-h-0 bg-background"
     >
       <Tabs
@@ -72,7 +82,13 @@ export function Panel({
         onValueChange={(v) => onTabChange(v as PanelTab)}
         className="flex h-full flex-col min-h-0 gap-0"
       >
-        <div className="shrink-0 border-b border-border pl-2 pr-1 h-12 flex items-center gap-1">
+        <div
+          className={cn(
+            "shrink-0 border-b border-border h-12 flex items-center gap-1",
+            // 抽屉里没有收起按钮，左右内边距取对称值，避免 tabs 偏左
+            inDrawer ? "px-2" : "pl-2 pr-1",
+          )}
+        >
           <TabsList className="flex-1 gap-0" variant="default">
             <TabsTrigger value="calendar" className="flex-1 min-w-0 text-xs gap-1.5">
               <CalendarDays className="size-3.5 shrink-0" />
@@ -87,16 +103,19 @@ export function Panel({
               <span className="min-w-0 truncate">{t("assistant.workers.title", "Workers")}</span>
             </TabsTrigger>
           </TabsList>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => onOpenChange(false)}
-            title={t("panel.collapse", "Collapse panel")}
-            aria-label={t("panel.collapse", "Collapse panel")}
-            className="mr-0.5 text-sidebar-foreground/60 hover:text-sidebar-foreground/70"
-          >
-            <PanelRightClose className="size-4" />
-          </Button>
+          {/* 抽屉模式收起按钮由 chat header 的开关接管（与 sidebar 抽屉一致），这里不再重复提供 */}
+          {!inDrawer && (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => onOpenChange(false)}
+              title={t("panel.collapse", "Collapse panel")}
+              aria-label={t("panel.collapse", "Collapse panel")}
+              className="mr-0.5 text-sidebar-foreground/60 hover:text-sidebar-foreground/70"
+            >
+              <PanelRightClose className="size-4" />
+            </Button>
+          )}
         </div>
 
         <TabsContent value="calendar" keepMounted className="flex-1 min-h-0 w-full overflow-hidden">

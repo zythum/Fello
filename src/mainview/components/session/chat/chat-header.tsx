@@ -3,7 +3,15 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { useAppStore } from "../../../store";
 import { useSidebarInlineOpen } from "../../../lib/sidebar-layout";
-import { Settings2, Loader2, PanelRightOpen, Download, FolderOpen } from "lucide-react";
+import { useIsNarrowViewport } from "../../../lib/viewport";
+import {
+  Settings2,
+  Loader2,
+  PanelRightClose,
+  PanelRightOpen,
+  Download,
+  FolderOpen,
+} from "lucide-react";
 import { cn, extractErrorMessage } from "@/lib/utils";
 import { request, isWebUI } from "../../../backend";
 import { electron } from "../../../electron";
@@ -35,7 +43,15 @@ function ChatHeaderImpl({ session }: ChatHeaderProps) {
   const projects = useAppStore((s) => s.projects);
   const sidebarInlineOpen = useSidebarInlineOpen();
   const panelOpen = useAppStore((s) => s.panelOpen);
-  const setPanelOpen = useAppStore((s) => s.setPanelOpen);
+  const panelDrawerOpen = useAppStore((s) => s.panelDrawerOpen);
+  const setPanelDrawerOpen = useAppStore((s) => s.setPanelDrawerOpen);
+  const openPanel = useAppStore((s) => s.openPanel);
+  const isNarrowViewport = useIsNarrowViewport();
+  // 窄屏下面板改为抽屉：抽屉内的收起按钮已隐藏，开关统一走这里（与 sidebar 一致）
+  const panelVisible = isNarrowViewport ? panelDrawerOpen : panelOpen;
+  const panelToggleLabel = panelVisible
+    ? t("panel.collapse", "Collapse panel")
+    : t("panel.expand", "Expand panel");
   const isMacApp = useAppStore((s) => s.isMacApp);
   const isFullScreen = useAppStore((s) => s.isFullScreen);
   const showMacTrafficLightSpace = isMacApp && !isFullScreen;
@@ -311,16 +327,26 @@ function ChatHeaderImpl({ session }: ChatHeaderProps) {
             </PopoverPrimitive.Positioner>
           </PopoverPrimitive.Portal>
         </PopoverPrimitive.Root>
-        {!panelOpen && (
+        {(isNarrowViewport || !panelOpen) && (
           <Button
             variant="ghost"
             size="icon-sm"
-            onClick={() => setPanelOpen(true)}
-            title={t("panel.expand", "Expand panel")}
-            aria-label={t("panel.expand", "Expand panel")}
+            onClick={() => {
+              if (isNarrowViewport) {
+                setPanelDrawerOpen(!panelDrawerOpen);
+              } else {
+                openPanel();
+              }
+            }}
+            title={panelToggleLabel}
+            aria-label={panelToggleLabel}
             className="text-sidebar-foreground/45 hover:text-sidebar-foreground/70"
           >
-            <PanelRightOpen className="size-4" />
+            {panelVisible ? (
+              <PanelRightClose className="size-4" />
+            ) : (
+              <PanelRightOpen className="size-4" />
+            )}
           </Button>
         )}
       </div>

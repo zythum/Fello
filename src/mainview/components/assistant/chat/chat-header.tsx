@@ -1,11 +1,19 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Loader2, PanelRightOpen, RefreshCw, Settings2, Square } from "lucide-react";
+import {
+  Loader2,
+  PanelRightClose,
+  PanelRightOpen,
+  RefreshCw,
+  Settings2,
+  Square,
+} from "lucide-react";
 import type { AssistantStatus, SessionInfo } from "../../../../shared/schema";
 import { request } from "../../../backend";
 import { electron } from "../../../electron";
 import { useAppStore } from "../../../store";
 import { useSidebarInlineOpen } from "../../../lib/sidebar-layout";
+import { useIsNarrowViewport } from "../../../lib/viewport";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,7 +45,7 @@ export function AssistantChatHeader({
   session,
   panelOpen,
   onOpenMemory,
-  onOpenPanel,
+  onTogglePanel,
 }: {
   assistantId: string;
   assistantName: string;
@@ -45,11 +53,16 @@ export function AssistantChatHeader({
   session: SessionInfo;
   panelOpen: boolean;
   onOpenMemory: () => void;
-  onOpenPanel: () => void;
+  onTogglePanel: () => void;
 }) {
   const { t } = useTranslation();
   const { toast, confirm } = useMessage();
   const sidebarInlineOpen = useSidebarInlineOpen();
+  const isNarrowViewport = useIsNarrowViewport();
+  // 窄屏下面板改为抽屉：抽屉内的收起按钮已隐藏，开关统一走这里（与 sidebar 一致）
+  const panelToggleLabel = panelOpen
+    ? t("panel.collapse", "Collapse panel")
+    : t("panel.expand", "Expand panel");
   const isMacApp = useAppStore((state) => state.isMacApp);
   const isFullScreen = useAppStore((state) => state.isFullScreen);
   const assistantConfig = useAppStore((state) =>
@@ -405,16 +418,20 @@ export function AssistantChatHeader({
             </PopoverPrimitive.Positioner>
           </PopoverPrimitive.Portal>
         </PopoverPrimitive.Root>
-        {!panelOpen && (
+        {(isNarrowViewport || !panelOpen) && (
           <Button
             variant="ghost"
             size="icon-sm"
-            onClick={onOpenPanel}
-            title={t("panel.expand", "Expand panel")}
-            aria-label={t("panel.expand", "Expand panel")}
+            onClick={onTogglePanel}
+            title={panelToggleLabel}
+            aria-label={panelToggleLabel}
             className="text-sidebar-foreground/45 hover:text-sidebar-foreground/70"
           >
-            <PanelRightOpen className="size-4" />
+            {panelOpen ? (
+              <PanelRightClose className="size-4" />
+            ) : (
+              <PanelRightOpen className="size-4" />
+            )}
           </Button>
         )}
       </div>

@@ -64,7 +64,7 @@ export function AssistantChat({
   onStatusChange,
   onOpenMemory,
   panelOpen,
-  onOpenPanel,
+  onTogglePanel,
 }: {
   assistantId: string;
   assistantName: string;
@@ -72,7 +72,7 @@ export function AssistantChat({
   onStatusChange: (updater: (current: AssistantStatus | null) => AssistantStatus | null) => void;
   onOpenMemory: () => void;
   panelOpen: boolean;
-  onOpenPanel: () => void;
+  onTogglePanel: () => void;
 }) {
   const { t } = useTranslation();
   const session = useMemo(
@@ -105,7 +105,7 @@ export function AssistantChat({
         session={session}
         panelOpen={panelOpen}
         onOpenMemory={onOpenMemory}
-        onOpenPanel={onOpenPanel}
+        onTogglePanel={onTogglePanel}
       />
 
       {/* Dream 失败提示浮在 header 下方，不占聊天区布局；关闭会清掉后端的 dreamError。 */}

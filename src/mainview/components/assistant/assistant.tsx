@@ -10,6 +10,8 @@ import { useDetailHistory, type IsSameEntry } from "../../lib/detail-history";
 import { DetailFrame } from "../common/detail-frame";
 import { FileDetail } from "../files/detail/file-detail";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { useIsNarrowViewport } from "../../lib/viewport";
 import { cn } from "@/lib/utils";
 import { useTtsAutoRead } from "../../lib/tts/use-tts-auto-read";
 import { AssistantChat } from "./chat/chat";
@@ -54,8 +56,23 @@ export function Assistant({ assistantId }: { assistantId: string }) {
   const [compact, setCompact] = useState(false);
   const panelOpen = useAppStore((state) => state.panelOpen);
   const setPanelOpen = useAppStore((state) => state.setPanelOpen);
+  const panelDrawerOpen = useAppStore((state) => state.panelDrawerOpen);
+  const setPanelDrawerOpen = useAppStore((state) => state.setPanelDrawerOpen);
+  const openPanel = useAppStore((state) => state.openPanel);
   const panelTransitioning = useAppStore((state) => state.panelTransitioning);
+  const isNarrowViewport = useIsNarrowViewport();
   const [status, setStatus] = useState<AssistantStatus | null>(null);
+
+  // 离开窄屏时复位抽屉态，避免跨断点缩放后残留（与 router.tsx 对侧栏抽屉的处理一致）。
+  useEffect(() => {
+    if (!isNarrowViewport) setPanelDrawerOpen(false);
+  }, [isNarrowViewport, setPanelDrawerOpen]);
+
+  // 切换助理时收起面板抽屉，避免全局抽屉状态带到另一个助理。
+  useEffect(() => {
+    setPanelDrawerOpen(false);
+  }, [assistantId, setPanelDrawerOpen]);
+
   // Keep the source object stable so the memoized FileDetail does not re-render
   // on every assistant stream/status update.
   const fileSource = useMemo(() => ({ source: "project" as const, projectId }), [projectId]);
@@ -131,18 +148,50 @@ export function Assistant({ assistantId }: { assistantId: string }) {
 
   const hasDetail = detailEntry !== null;
 
-  const openFile = useCallback((file: string) => pushDetail({ kind: "file", file }), [pushDetail]);
+  // 窄屏下面板是抽屉，选中条目后收起抽屉让详情列可见
+  const openFile = useCallback(
+    (file: string) => {
+      if (isNarrowViewport) setPanelDrawerOpen(false);
+      pushDetail({ kind: "file", file });
+    },
+    [isNarrowViewport, pushDetail, setPanelDrawerOpen],
+  );
 
   const openDiary = useCallback(
-    (diary: AssistantDiary, timeZone: string) => pushDetail({ kind: "diary", diary, timeZone }),
-    [pushDetail],
+    (diary: AssistantDiary, timeZone: string) => {
+      if (isNarrowViewport) setPanelDrawerOpen(false);
+      pushDetail({ kind: "diary", diary, timeZone });
+    },
+    [isNarrowViewport, pushDetail, setPanelDrawerOpen],
   );
 
   const openMemory = useCallback(() => pushDetail({ kind: "memory" }), [pushDetail]);
 
   const openWorker = useCallback(
-    (worker: AssistantWorkerInfo) => pushDetail({ kind: "worker", worker }),
-    [pushDetail],
+    (worker: AssistantWorkerInfo) => {
+      if (isNarrowViewport) setPanelDrawerOpen(false);
+      pushDetail({ kind: "worker", worker });
+    },
+    [isNarrowViewport, pushDetail, setPanelDrawerOpen],
+  );
+
+  // 桌面端嵌在 ResizablePanel 里；窄屏放进右侧 Sheet 抽屉，宽度与开关状态都由抽屉接管。
+  const panelElement = (
+    <Panel
+      open={isNarrowViewport ? panelDrawerOpen : panelOpen}
+      transitioning={isNarrowViewport ? false : panelTransitioning}
+      tab={panelTab}
+      onTabChange={setPanelTab}
+      onOpenChange={isNarrowViewport ? setPanelDrawerOpen : setPanelOpen}
+      inDrawer={isNarrowViewport}
+      assistantId={assistantId}
+      projectId={projectId}
+      workspace={status?.workspace ?? ""}
+      previewFileId={detailFile}
+      onPreviewFile={openFile}
+      onOpenDiary={openDiary}
+      onOpenWorker={openWorker}
+    />
   );
 
   return (
@@ -155,13 +204,14 @@ export function Assistant({ assistantId }: { assistantId: string }) {
         className={cn(
           "flex h-full min-h-0 flex-1",
           // 与 Session 一致：库用 flex 布局、通过 Panel 的 flex-grow 分配宽度；仅在点收起 / 展开时过渡，
-          // 拖拽与窗口缩放保持即时
-          panelTransitioning &&
-            "[&>[data-panel]]:transition-[flex-grow] [&>[data-panel]]:duration-200 [&>[data-panel]]:ease-out",
+          // 拖拽与窗口缩放保持即时（窄屏没有内联面板，不需要过渡）
+          !isNarrowViewport &&
+            panelTransitioning &&
+            "*:data-panel:transition-[flex-grow] *:data-panel:duration-200 *:data-panel:ease-out",
         )}
       >
         {/* 与 Session 一致：外层永远两个 panel，detail 只影响左侧内层 group，右侧 panel 宽度稳定。 */}
-        <ResizablePanel id="left" defaultSize={600} minSize={600}>
+        <ResizablePanel id="left" defaultSize={600} minSize={300}>
           <ResizablePanelGroup className="flex h-full min-h-0">
             <ResizablePanel
               id="chat"
@@ -176,8 +226,14 @@ export function Assistant({ assistantId }: { assistantId: string }) {
                 status={status}
                 onStatusChange={setStatus}
                 onOpenMemory={openMemory}
-                panelOpen={panelOpen}
-                onOpenPanel={() => setPanelOpen(true)}
+                panelOpen={isNarrowViewport ? panelDrawerOpen : panelOpen}
+                onTogglePanel={() => {
+                  if (isNarrowViewport) {
+                    setPanelDrawerOpen(!panelDrawerOpen);
+                  } else {
+                    openPanel();
+                  }
+                }}
               />
             </ResizablePanel>
 
@@ -213,41 +269,48 @@ export function Assistant({ assistantId }: { assistantId: string }) {
           </ResizablePanelGroup>
         </ResizablePanel>
 
-        {/* Collapsed: no handle, and the panel cannot be dragged open. Same pattern as Session. */}
-        <ResizableHandle
-          disabled={!panelOpen}
-          className={cn(
-            "bg-border/70 data-[separator=hover]:bg-ring/50 data-[separator=focus]:bg-ring/50 data-[separator=active]:bg-ring/80 duration-250",
-            !panelOpen && "opacity-0",
-          )}
-        />
+        {/* 窄屏（<768px）时右侧面板改为 Sheet 抽屉，不占布局宽度；桌面端保持内联分栏。 */}
+        {!isNarrowViewport && (
+          <>
+            {/* Collapsed: no handle, and the panel cannot be dragged open. Same pattern as Session. */}
+            <ResizableHandle
+              disabled={!panelOpen}
+              className={cn(
+                "bg-border/70 data-[separator=hover]:bg-ring/50 data-[separator=focus]:bg-ring/50 data-[separator=active]:bg-ring/80 duration-250",
+                !panelOpen && "opacity-0",
+              )}
+            />
 
-        <ResizablePanel
-          id="panel"
-          groupResizeBehavior="preserve-pixel-size"
-          defaultSize={280}
-          minSize={250}
-          maxSize={panelOpen ? 320 : 0}
-          inert={!panelOpen}
-          // 收起动画 / 收起态时隐藏滚动，避免冻结宽度的面板内容在变窄的容器里出现横向滚动条
-          style={panelOpen && !panelTransitioning ? undefined : { overflow: "hidden" }}
-        >
-          <Panel
-            open={panelOpen}
-            transitioning={panelTransitioning}
-            tab={panelTab}
-            onTabChange={setPanelTab}
-            onOpenChange={setPanelOpen}
-            assistantId={assistantId}
-            projectId={projectId}
-            workspace={status?.workspace ?? ""}
-            previewFileId={detailFile}
-            onPreviewFile={openFile}
-            onOpenDiary={openDiary}
-            onOpenWorker={openWorker}
-          />
-        </ResizablePanel>
+            <ResizablePanel
+              id="panel"
+              groupResizeBehavior="preserve-pixel-size"
+              defaultSize={260}
+              minSize={260}
+              maxSize={panelOpen ? 320 : 0}
+              inert={!panelOpen}
+              // 收起动画 / 收起态时隐藏滚动，避免冻结宽度的面板内容在变窄的容器里出现横向滚动条
+              style={panelOpen && !panelTransitioning ? undefined : { overflow: "hidden" }}
+            >
+              {panelElement}
+            </ResizablePanel>
+          </>
+        )}
       </ResizablePanelGroup>
+
+      {isNarrowViewport && (
+        // keepMounted 让面板内的状态在抽屉关闭时保持存活，focus target 也始终注册。
+        <Sheet open={panelDrawerOpen} onOpenChange={setPanelDrawerOpen}>
+          <SheetContent
+            side="right"
+            showCloseButton={false}
+            keepMounted
+            overlayClassName="bg-black/30"
+            className="w-80 gap-0 bg-background p-0 data-[side=right]:w-80 data-[side=right]:max-w-[85vw]"
+          >
+            {panelElement}
+          </SheetContent>
+        </Sheet>
+      )}
     </main>
   );
 }
