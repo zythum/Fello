@@ -6,12 +6,17 @@ import { Button } from "@/components/ui/button";
 import { FilePanel } from "../../files/panel/file-panel";
 import type { AssistantDiary, AssistantWorkerInfo } from "../../../../shared/schema";
 import { useFocusTarget, useFocusTargetRegistry } from "../../../lib/keyboard";
+import { usePanelContentWidth } from "../../../lib/use-panel-content-width";
 import { CalendarPanel } from "./calendar-panel/calendar-panel";
 import { WorkerPanel } from "./worker-panel/worker-panel";
 
 export type PanelTab = "files" | "calendar" | "workers";
 
 interface PanelProps {
+  /** 面板是否展开。收起时宽度归零但仍挂载。 */
+  open: boolean;
+  /** 收起 / 展开过渡动画进行中，期间冻结内容宽度避免重新排版。 */
+  transitioning: boolean;
   tab: PanelTab;
   onTabChange: (tab: PanelTab) => void;
   /** 收起按钮的入口，和 Session 的面板一致。 */
@@ -30,6 +35,8 @@ interface PanelProps {
 }
 
 export function Panel({
+  open,
+  transitioning,
   tab,
   onTabChange,
   onOpenChange,
@@ -43,6 +50,8 @@ export function Panel({
 }: PanelProps) {
   const { t } = useTranslation();
   const { focus } = useFocusTargetRegistry();
+  // 280 与 assistant.tsx 里 ResizablePanel 的 defaultSize 一致
+  const { ref: contentRef, style: contentStyle } = usePanelContentWidth(open, transitioning, 280);
   const focusFileTree = useCallback(() => {
     if (tab !== "files") onTabChange("files");
     onOpenChange(true);
@@ -52,7 +61,12 @@ export function Panel({
   useFocusTarget("file-tree", focusFileTree);
 
   return (
-    <div className="flex h-full w-full overflow-hidden flex-col min-h-0 bg-background">
+    // 收起 / 展开动画期间由 contentStyle 冻结为收起瞬间的实际宽度
+    <div
+      ref={contentRef}
+      style={contentStyle}
+      className="flex h-full w-full overflow-hidden flex-col min-h-0 bg-background"
+    >
       <Tabs
         value={tab}
         onValueChange={(v) => onTabChange(v as PanelTab)}

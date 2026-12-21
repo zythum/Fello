@@ -46,6 +46,7 @@ function SessionImpl({ session }: { session: SessionInfo }) {
   const [panelTab, setPanelTab] = useState<PanelTab>("files");
   const panelOpen = useAppStore((s) => s.panelOpen);
   const setPanelOpen = useAppStore((s) => s.setPanelOpen);
+  const panelTransitioning = useAppStore((s) => s.panelTransitioning);
   const [mainEl, setMainEl] = useState<HTMLElement | null>(null);
   const [compact, setCompact] = useState<boolean>(false);
 
@@ -154,7 +155,15 @@ function SessionImpl({ session }: { session: SessionInfo }) {
       {/* 会话 UI 始终挂载：文件 / 终端 / header 不依赖 bridge，只有 chat 列由连接状态决定。 */}
       <div key={sessionId} className="relative flex h-full flex-col flex-1 min-h-0">
         {/* Outer: always 2 panels → Panel width stable */}
-        <ResizablePanelGroup className="flex h-full min-h-0">
+        <ResizablePanelGroup
+          className={cn(
+            "flex h-full min-h-0",
+            // 库用 flex 布局、通过 Panel 的 flex-grow 分配宽度；仅在点收起 / 展开时过渡，
+            // 拖拽与窗口缩放保持即时
+            panelTransitioning &&
+              "[&>[data-panel]]:transition-[flex-grow] [&>[data-panel]]:duration-200 [&>[data-panel]]:ease-out",
+          )}
+        >
           {/* Left: chat + optional detail (inner resizable group) */}
           <ResizablePanel id="left" defaultSize={600} minSize={600}>
             <ResizablePanelGroup className="flex h-full min-h-0">
@@ -211,9 +220,12 @@ function SessionImpl({ session }: { session: SessionInfo }) {
             minSize={250}
             maxSize={panelOpen ? 320 : 0}
             inert={!panelOpen}
+            // 收起动画 / 收起态时隐藏滚动，避免冻结宽度的面板内容在变窄的容器里出现横向滚动条
+            style={panelOpen && !panelTransitioning ? undefined : { overflow: "hidden" }}
           >
             <Panel
               open={panelOpen}
+              transitioning={panelTransitioning}
               tab={panelTab}
               onOpenChange={setPanelOpen}
               onTabChange={(tab) => setPanelTab(tab)}

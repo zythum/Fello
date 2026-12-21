@@ -4,6 +4,7 @@ import { Folders, PanelRightClose, SquareTerminal } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { useFocusTarget, useFocusTargetRegistry } from "../../../lib/keyboard";
+import { usePanelContentWidth } from "../../../lib/use-panel-content-width";
 import { FilePanel } from "../../files/panel/file-panel";
 import { TerminalPanel } from "./terminal-panel/terminal-panel";
 
@@ -12,6 +13,8 @@ export type PanelTab = "files" | "terminal";
 interface PanelProps {
   /** 面板是否展开。收起时宽度归零但仍挂载；聚焦命令会先把它展开再聚焦。 */
   open: boolean;
+  /** 收起 / 展开过渡动画进行中，期间冻结内容宽度避免重新排版。 */
+  transitioning: boolean;
   tab: PanelTab;
   onTabChange: (tab: PanelTab) => void;
   /** 收起 / 展开的统一入口；聚焦命令也会用它把收起的面板叫回来。 */
@@ -25,6 +28,7 @@ interface PanelProps {
 
 export function Panel({
   open,
+  transitioning,
   tab,
   onTabChange,
   onOpenChange,
@@ -36,6 +40,8 @@ export function Panel({
 }: PanelProps) {
   const { t } = useTranslation();
   const { focus } = useFocusTargetRegistry();
+  // 280 与 session.tsx 里 ResizablePanel 的 defaultSize 一致
+  const { ref: contentRef, style: contentStyle } = usePanelContentWidth(open, transitioning, 280);
   const focusFileTree = useCallback(() => {
     const focusFileTreeContent = () => focus("file-tree-content");
     const needsLayout = !open || tab !== "files";
@@ -71,7 +77,12 @@ export function Panel({
 
   if (!projectId) {
     return (
-      <div className="flex h-full w-full flex-col overflow-hidden bg-background">
+      // 收起 / 展开动画期间由 contentStyle 冻结为收起瞬间的实际宽度
+      <div
+        ref={contentRef}
+        style={contentStyle}
+        className="flex h-full w-full flex-col overflow-hidden bg-background"
+      >
         <div className="shrink-0 border-b border-border pl-2 pr-1 h-12 flex items-center justify-end">
           <CollapseButton onClick={() => onOpenChange(false)} />
         </div>
@@ -83,7 +94,12 @@ export function Panel({
   }
 
   return (
-    <div className="flex h-full w-full overflow-hidden flex-col min-h-0 bg-background">
+    // 收起 / 展开动画期间由 contentStyle 冻结为收起瞬间的实际宽度
+    <div
+      ref={contentRef}
+      style={contentStyle}
+      className="flex h-full w-full overflow-hidden flex-col min-h-0 bg-background"
+    >
       <Tabs
         value={tab}
         onValueChange={(v) => onTabChange(v as PanelTab)}

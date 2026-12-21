@@ -54,6 +54,7 @@ export function Assistant({ assistantId }: { assistantId: string }) {
   const [compact, setCompact] = useState(false);
   const panelOpen = useAppStore((state) => state.panelOpen);
   const setPanelOpen = useAppStore((state) => state.setPanelOpen);
+  const panelTransitioning = useAppStore((state) => state.panelTransitioning);
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   // Keep the source object stable so the memoized FileDetail does not re-render
   // on every assistant stream/status update.
@@ -150,7 +151,15 @@ export function Assistant({ assistantId }: { assistantId: string }) {
       className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background"
     >
       {/* 与 Session 一致：UI 始终挂载，连接状态只影响 chat 列。 */}
-      <ResizablePanelGroup className="flex h-full min-h-0 flex-1">
+      <ResizablePanelGroup
+        className={cn(
+          "flex h-full min-h-0 flex-1",
+          // 与 Session 一致：库用 flex 布局、通过 Panel 的 flex-grow 分配宽度；仅在点收起 / 展开时过渡，
+          // 拖拽与窗口缩放保持即时
+          panelTransitioning &&
+            "[&>[data-panel]]:transition-[flex-grow] [&>[data-panel]]:duration-200 [&>[data-panel]]:ease-out",
+        )}
+      >
         {/* 与 Session 一致：外层永远两个 panel，detail 只影响左侧内层 group，右侧 panel 宽度稳定。 */}
         <ResizablePanel id="left" defaultSize={600} minSize={600}>
           <ResizablePanelGroup className="flex h-full min-h-0">
@@ -220,8 +229,12 @@ export function Assistant({ assistantId }: { assistantId: string }) {
           minSize={250}
           maxSize={panelOpen ? 320 : 0}
           inert={!panelOpen}
+          // 收起动画 / 收起态时隐藏滚动，避免冻结宽度的面板内容在变窄的容器里出现横向滚动条
+          style={panelOpen && !panelTransitioning ? undefined : { overflow: "hidden" }}
         >
           <Panel
+            open={panelOpen}
+            transitioning={panelTransitioning}
             tab={panelTab}
             onTabChange={setPanelTab}
             onOpenChange={setPanelOpen}

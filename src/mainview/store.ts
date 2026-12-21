@@ -27,6 +27,10 @@ enableArrayMethods();
 enableMapSet();
 enablePatches();
 
+/** 面板展开/收起过渡时长（ms），与 session.tsx / assistant.tsx 面板的 duration-200 保持一致 */
+const PANEL_TRANSITION_MS = 200;
+let panelTransitionTimer: ReturnType<typeof setTimeout> | null = null;
+
 export interface TerminalItem {
   id: string;
   running: boolean;
@@ -161,6 +165,11 @@ export interface AppState {
   sidebarDrawerOpen: boolean;
   /** 右侧 session 面板（文件/终端）是否展开；与 sidebarOpen 一样是全局 UI 状态。 */
   panelOpen: boolean;
+  /**
+   * 刚刚通过切换 panelOpen 触发了面板展开/收起，仅在这段过渡窗口内给面板的
+   * flex-grow 加过渡；拖拽分隔条与窗口缩放不置位，避免动画滞后。
+   */
+  panelTransitioning: boolean;
   configuredAgents: SettingsInfo["agents"];
   configuredMcpServers: SettingsInfo["mcpServers"];
   features: SettingsInfo["features"];
@@ -328,6 +337,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   sidebarOpen: true,
   sidebarDrawerOpen: false,
   panelOpen: true,
+  panelTransitioning: false,
   configuredAgents: [],
   configuredMcpServers: [],
   features: [...ALL_FEATURES],
@@ -511,7 +521,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ sidebarOpen: true });
     }
   },
-  setPanelOpen: (v) => set({ panelOpen: v }),
+  setPanelOpen: (v) => {
+    if (get().panelOpen === v) return;
+    set({ panelOpen: v, panelTransitioning: true });
+    if (panelTransitionTimer) clearTimeout(panelTransitionTimer);
+    panelTransitionTimer = setTimeout(() => {
+      // 等过渡结束后撤掉 transition 属性，后续拖拽 / 窗口缩放保持即时跟手
+      set({ panelTransitioning: false });
+      panelTransitionTimer = null;
+    }, PANEL_TRANSITION_MS + 30);
+  },
   setConfiguredAgents: (agents) => set({ configuredAgents: agents }),
   setConfiguredMcpServers: (mcpServers) => set({ configuredMcpServers: mcpServers }),
   setFeatures: (features) => set({ features }),
