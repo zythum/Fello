@@ -7,6 +7,7 @@ import type { SseMcpServerInfo } from "../../../../shared/schema";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
   DialogContent,
@@ -43,6 +44,7 @@ const schema = z.object({
     .regex(/^[a-zA-Z0-9_-]+$/, "settings.mcp.validation.idFormat"),
   url: z.string().trim().min(1, "settings.mcp.validation.enterUrl"),
   headersRaw: z.string().refine(isValidStringMap, "settings.mcp.validation.jsonObject"),
+  oauth: z.boolean(),
 });
 
 type FormValues = z.input<typeof schema>;
@@ -65,7 +67,7 @@ export function SettingsMcpSseDialog({
   const form = useForm<FormValues>({
     resolver: standardSchemaResolver(schema),
     mode: "onTouched",
-    defaultValues: { id: "", url: "", headersRaw: "" },
+    defaultValues: { id: "", url: "", headersRaw: "", oauth: false },
   });
 
   useEffect(() => {
@@ -77,6 +79,7 @@ export function SettingsMcpSseDialog({
         initialMcp && Object.keys(initialMcp.headers || {}).length > 0
           ? JSON.stringify(initialMcp.headers)
           : "",
+      oauth: initialMcp?.auth === "oauth",
     });
   }, [initialMcp, open, form]);
 
@@ -87,6 +90,7 @@ export function SettingsMcpSseDialog({
       id: data.id.trim(),
       url: data.url.trim(),
       headers: parseStringMap(data.headersRaw),
+      auth: data.oauth ? "oauth" : "none",
     });
   };
 
@@ -202,6 +206,28 @@ export function SettingsMcpSseDialog({
                       ]}
                     />
                   )}
+                </Field>
+              )}
+            />
+            <Controller
+              name="oauth"
+              control={form.control}
+              render={({ field }) => (
+                <Field>
+                  <div className="flex items-center justify-between gap-3 rounded-md border px-2.5 py-2">
+                    <div className="min-w-0">
+                      <span className="block text-[11px] text-foreground/80">
+                        {t("settings.mcp.oauthAuth", "OAuth Authorization")}
+                      </span>
+                      <p className="text-[10px] text-muted-foreground leading-snug">
+                        {t(
+                          "settings.mcp.oauthAuthHint",
+                          "Uses MCP OAuth 2.1 to obtain and refresh tokens. Credentials are stored separately and not written to settings. Only API agents and the personal assistant use it; external CLI agents do not.",
+                        )}
+                      </p>
+                    </div>
+                    <Switch checked={field.value} onCheckedChange={field.onChange} />
+                  </div>
                 </Field>
               )}
             />

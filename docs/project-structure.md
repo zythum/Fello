@@ -19,7 +19,7 @@ fello/
 │   │   ├── session-state.ts              # 会话状态创建（ACP tools + MCP tools + 权限记忆）
 │   │   ├── storage.ts                    # API Agent 会话持久化（session.json + history.jsonl）
 │   │   ├── acp-client-tools.ts           # ACP 客户端工具集工厂
-│   │   ├── mcp-tools.ts                  # MCP 会话工具集工厂
+│   │   ├── mcp-tools.ts                  # MCP 会话工具集工厂（OAuth 能力由 backend 注入的 McpOAuthAdapter 提供）
 │   │   ├── agent-client-proxy.ts         # ACP Client 能力代理
 │   │   ├── subagent-tool.ts              # 子代理工具与执行协调
 │   │   ├── image-tools.ts                # ImageRead / ImageAnalysis（共用逻辑在 shared/node/image-vision.ts）
@@ -38,7 +38,7 @@ fello/
 │   │   ├── note-tool.ts             # note_add / note_list / note_delete 工具
 │   │   ├── ask-user-tool.ts         # ask_user 工具
 │   │   ├── search-tool.ts           # grep / glob / file_outline 工具
-│   │   ├── mcp-tools.ts             # 按助理配置懒连接 MCP
+│   │   ├── mcp-tools.ts             # 按助理配置懒连接 MCP（OAuth 同样经注入的 McpOAuthAdapter）
 │   │   ├── image-tool.ts            # image_read / image_analysis 工具
 │   │   ├── tool-updates.ts          # 工具调用状态回传
 │   │   ├── output-limits.ts         # 工具输出的 300KB 预算与按行/按字节截断
@@ -56,6 +56,7 @@ fello/
 │   │   ├── inference.ts              # 无头一次性推理原语（供 automation 使用）
 │   │   ├── serve-file.ts             # 安全文件服务（路径穿越防护、MIME 检测、Range 分片）
 │   │   ├── proxy.ts                  # HTTP/HTTPS 代理配置（undici + proxy-agent）
+│   │   ├── mcp-oauth/                # 远程 MCP Server 的 OAuth 授权（flow / provider / credentials / fetch / retry / adapter，详见 docs/mcp-oauth.md）
 │   │   ├── session/                  # 会话生命周期模块
 │   │   │   ├── index.ts              # 会话管理（new/load/sendPrompt/cancel/delete）
 │   │   │   ├── mcp-config.ts         # MCP Server 配置构建（按 features 注入内置 MCP）
@@ -161,7 +162,7 @@ fello/
 │   │   ├── assistant.ts              # 助理 workspace 的虚拟 project id
 │   │   ├── filesystem.ts             # FilesystemModule 接口、选项与结果类型，EditFile 扩展请求（_fello/fs/edit_text_file）
 │   │   ├── acp-error.ts              # normalizeAcpError：还原 SDK 包装后的错误文本
-│   │   ├── node/                     # 依赖 Node 模块的共享代码（渲染端不得导入）：path-utils.ts（resolveUserPath、toPosixPath、isInsidePath、samePath、realpathOrSelf、resolveSafePath）、image-vision.ts（读图共用逻辑）、mcp-media.ts（MCP 媒体存盘）、mcp-image-inbox.ts（MCP 图片的待注入收件箱）、temp-dir.ts（temp 目录的创建与刷新、清理上限与提示词文案）、tool-title.ts / shell-title.ts（工具调用标题，含 `purpose` 的清洗）
+│   │   ├── node/                     # 依赖 Node 模块的共享代码（渲染端不得导入）：path-utils.ts（resolveUserPath、toPosixPath、isInsidePath、samePath、realpathOrSelf、resolveSafePath）、image-vision.ts（读图共用逻辑）、mcp-media.ts（MCP 媒体存盘）、mcp-image-inbox.ts（MCP 图片的待注入收件箱）、mcp-oauth-adapter.ts（agents / assistant 使用的 MCP OAuth 接口，由 backend 注入实现）、temp-dir.ts（temp 目录的创建与刷新、清理上限与提示词文案）、tool-title.ts / shell-title.ts（工具调用标题，含 `purpose` 的清洗）
 │   │   ├── reminder.ts               # 提醒触发时间与 cron 工具
 │   │   ├── model-id.ts               # modelIdTemplate 的 {field} 占位符替换
 │   │   ├── session-title.ts          # 会话标题规范化 + resolveSessionTitle（用户标题优先）
@@ -334,10 +335,10 @@ fello/
 │       │   │   │   ├── settings-assistant.tsx           # 全局开关 + worker 类型列表
 │       │   │   │   └── settings-assistant-worker-dialog.tsx # worker 类型配置弹窗
 │       │   │   ├── mcp/
-│       │   │   │   ├── settings-mcp.tsx             # MCP Servers 配置页面
+│       │   │   │   ├── settings-mcp.tsx             # MCP Servers 配置页面（含 OAuth 授权状态徽标与授权 / 清除入口）
 │       │   │   │   ├── settings-mcp-stdio-dialog.tsx    # Stdio MCP 配置弹窗
-│       │   │   │   ├── settings-mcp-http-dialog.tsx     # HTTP MCP 配置弹窗
-│       │   │   │   └── settings-mcp-sse-dialog.tsx      # SSE MCP 配置弹窗
+│       │   │   │   ├── settings-mcp-http-dialog.tsx     # HTTP MCP 配置弹窗（含 OAuth 开关）
+│       │   │   │   └── settings-mcp-sse-dialog.tsx      # SSE MCP 配置弹窗（含 OAuth 开关）
 │       │   │   ├── webui/
 │       │   │   │   └── settings-webui.tsx           # WebUI 配置页面
 │       │   │   ├── ilink/
@@ -437,6 +438,7 @@ fello/
 - 实现 ACP Agent 接口（`ApiAgent`）
 - 管理会话状态（ModelMessage 历史、工具集、权限记忆）
 - 提供 API Agent 的持久化层（session.json + history.jsonl）
+- 不直接依赖 `src/backend` 的逻辑（只允许引用 `backend/storage/constant` 的路径常量）；需要 backend 能力时由 backend 注入，例如 MCP OAuth 的 `McpOAuthAdapter`
 
 ### `src/assistant`
 
@@ -459,6 +461,7 @@ fello/
   - `search/` — ripgrep 搜索 + file-outline，并提供进程内的 grep / glob / fileOutline
   - `filesystem.ts` — FilesystemModule：文件读写编辑移动删除的统一实现与写保护
   - `speech/` — 语音（识别 + 合成）：`asr-manager.ts` 实时识别会话、`tts-manager.ts` 无状态合成转发，两个方向分别用 `asr-config.ts` / `tts-config.ts` 做 Provider 配置映射（共用 `util.ts` 的凭证与报错工具）；音频文件转写在 `transcribe.ts`，音频解码走系统 `ffmpeg`（`ffmpeg.ts`）
+  - `mcp-oauth/` — 远程 MCP Server 的 OAuth 授权（见 [`docs/mcp-oauth.md`](./mcp-oauth.md)）
   - `inference.ts` — 无头推理原语（供 automation 使用）
   - `automation/` — 定时任务调度与执行
   - `serve-file.ts` — 安全文件服务（路径穿越防护、Range 分片流式返回）
@@ -494,6 +497,7 @@ fello/
 ```
 ~/.fello/
 ├── settings.json                    # 全局设置
+├── mcp-oauth/                       # MCP OAuth 凭证（<mcp_id>.json，权限 0o600）
 ├── sockets/                         # Unix-like 系统的 MCP IPC socket 文件
 ├── temp/                            # 临时文件目录（<session_id>/、assistant-<id>/ 等，由 temp 清理器清理）
 ├── assistants/                      # 个人助理数据
@@ -538,7 +542,7 @@ fello/
 `settings.json` 的持久化字段：
 
 - `agents`: 以 Agent ID 为键的配置对象，支持 Stdio 与 OpenAI-compatible API 两种类型；对象内保存 `order`，读取为 IPC `SettingsInfo` 时转换为数组
-- `mcpServers`: 以 MCP Server ID 为键的配置对象，支持 Stdio、HTTP 和 SSE 三种类型；对象内保存 `order`
+- `mcpServers`: 以 MCP Server ID 为键的配置对象，支持 Stdio、HTTP 和 SSE 三种类型；对象内保存 `order`；HTTP / SSE 另有 `auth`（`"none" | "oauth"`，默认 `none`），凭证不在这里，见 `mcp-oauth/`
 - `theme`: UI 主题配置（`theme_mode`: `"light" | "dark" | "system"`）
 - `i18n`: 应用语言配置（`language`: string）
 - `fileWatcher`: 文件监听配置（`enabled`: boolean）

@@ -46,6 +46,13 @@ import { createTtsManager } from "./speech/tts-manager";
 import { createAssistantManager } from "./assistant";
 import { assistantPaths } from "../assistant/config";
 import { taskProjectId } from "../shared/task-project";
+import {
+  clearMcpOAuth as clearMcpOAuthCredentials,
+  listMcpOAuthStatuses,
+  setMcpOAuthEventSink,
+  startMcpOAuth,
+  verifyMcpOAuthServer as runMcpOAuthVerification,
+} from "./mcp-oauth";
 
 // ── Init ─────────────────────────────────────────────────────────────
 
@@ -75,6 +82,8 @@ export function initBackend(
     const sentNative = emitter(channel, payload);
     return sentWebUI || sentNative;
   };
+
+  setMcpOAuthEventSink((channel, payload) => sendEvent(channel, payload));
 
   // 公网隧道（devtunnel / ngrok）：把 WebUI 端口暴露到公网，状态通过事件同步给设置页。
   const tunnel = createTunnelModule({
@@ -305,6 +314,38 @@ export function initBackend(
       }
       storageOps.updateSettings(settings);
       const currentSettings = storageOps.getSettings();
+      if (settings.mcpServers) {
+        const prevById = new Map(previousSettings.mcpServers.map((server) => [server.id, server]));
+        const nextById = new Map(currentSettings.mcpServers.map((server) => [server.id, server]));
+        // 凭证清理与 transport 无关：WebUI 删除 / 改 URL / 关闭 OAuth 同样不能留下旧 token。
+        for (const [id, prev] of prevById) {
+          const next = nextById.get(id);
+          const prevOAuth = prev.type !== "stdio" && prev.auth === "oauth" ? prev : null;
+          const keepsOAuth =
+            !!prevOAuth &&
+            !!next &&
+            next.type !== "stdio" &&
+            next.auth === "oauth" &&
+            next.url === prevOAuth.url;
+          if (!next || (prevOAuth && !keepsOAuth)) clearMcpOAuthCredentials(id);
+        }
+        for (const server of currentSettings.mcpServers) {
+          if (server.type === "stdio" || server.disabled || server.auth !== "oauth") continue;
+          const prev = prevById.get(server.id);
+          const prevSame = prev && prev.type === server.type ? prev : null;
+          const changed =
+            !prevSame ||
+            prevSame.url !== server.url ||
+            prevSame.auth !== server.auth ||
+            prevSame.disabled !== server.disabled ||
+            JSON.stringify(prevSame.headers) !== JSON.stringify(server.headers);
+          if (changed) {
+            void runMcpOAuthVerification(server.id).catch((error) => {
+              console.warn(`[MCP OAuth] Failed to verify "${server.id}":`, error);
+            });
+          }
+        }
+      }
       await assistant.applySettingsChange(previousSettings, currentSettings);
       if (!currentSettings.assistant.enabled) {
         const active = ilink.state.getActiveSessionId();
@@ -314,6 +355,16 @@ export function initBackend(
       }
       if (settings.i18n?.language) setLanguage(settings.i18n.language);
       await watcher.syncWatchers();
+    },
+
+    async getMcpOAuthStatuses() {
+      return listMcpOAuthStatuses();
+    },
+    async startMcpOAuth({ serverId }) {
+      return startMcpOAuth(serverId);
+    },
+    async clearMcpOAuth({ serverId }) {
+      clearMcpOAuthCredentials(serverId);
     },
 
     // Data root: read is open to every transport; the write handler below

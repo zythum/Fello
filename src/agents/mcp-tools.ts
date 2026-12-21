@@ -11,6 +11,7 @@ import { createMcpImageInbox, type McpImageInbox } from "../shared/node/mcp-imag
 import { formatPurposeTitle } from "../shared/node/tool-title";
 import { SEARCH_SERVER_NAME } from "../shared/zod/mcp-search-schema";
 import { readProxyEnv } from "../shared/proxy-env";
+import type { McpOAuthAdapter } from "../shared/node/mcp-oauth-adapter";
 
 export type MCPSessionTools = {
   clients: MCPClient[];
@@ -27,6 +28,8 @@ export type CreateMCPSessionToolsParams = {
   tempDir: string;
   getConnection: () => AgentClientProxy | null;
   permissionMemory?: ToolPermissionMemory;
+  /** MCP OAuth 能力，由 backend 注入；不传则所有 server 按普通方式连接。 */
+  oauth?: McpOAuthAdapter;
 };
 
 function sanitizeName(input: string): string {
@@ -43,6 +46,10 @@ function toHeaderRecord(headers: Array<{ name: string; value: string }>): Record
     acc[header.name] = header.value;
     return acc;
   }, {});
+}
+
+function getServerUrl(server: McpServer): string | undefined {
+  return "url" in server ? server.url : undefined;
 }
 
 function toEnvRecord(env: Array<{ name: string; value: string }>): Record<string, string> {
@@ -77,7 +84,11 @@ function inferToolKind(name: string): ToolKind {
   return "other";
 }
 
-async function createClient(server: McpServer, cwd: string): Promise<MCPClient> {
+async function createClient(
+  server: McpServer,
+  cwd: string,
+  oauth: McpOAuthAdapter | undefined,
+): Promise<MCPClient> {
   if ("type" in server) {
     if (server.type === "http" || server.type === "sse") {
       return createMCPClient({
@@ -85,6 +96,7 @@ async function createClient(server: McpServer, cwd: string): Promise<MCPClient> 
           type: server.type,
           url: server.url,
           headers: toHeaderRecord(server.headers),
+          ...oauth?.transportOptions({ name: server.name, url: server.url }),
         },
         clientName: "fello-api-agent",
         version: "0.1.0",
@@ -131,11 +143,20 @@ export async function createMCPSessionTools(
   }
 
   const clients: MCPClient[] = [];
+  const connected: Array<{ client: MCPClient; server: McpServer }> = [];
+  // 需要 OAuth 授权而被跳过的 server：不阻塞会话，但注册占位工具告知模型原因。
+  const skippedForOAuth: Array<{ server: McpServer; index: number }> = [];
   try {
-    for (const server of params.mcpServers) {
+    for (const [index, server] of params.mcpServers.entries()) {
       try {
-        clients.push(await createClient(server, params.cwd));
+        const client = await createClient(server, params.cwd, params.oauth);
+        clients.push(client);
+        connected.push({ client, server });
       } catch (error) {
+        if (params.oauth?.skipOnFailure({ name: server.name, url: getServerUrl(server) }, error)) {
+          skippedForOAuth.push({ server, index });
+          continue;
+        }
         const reason = error instanceof Error ? error.message : String(error);
         throw new Error(`Failed to connect MCP server "${server.name}": ${reason}`);
       }
@@ -143,11 +164,27 @@ export async function createMCPSessionTools(
 
     const allTools: ToolSet = {};
 
-    for (let i = 0; i < clients.length; i++) {
-      const client = clients[i];
-      const server = params.mcpServers[i];
+    for (let i = 0; i < connected.length; i++) {
+      const { client, server } = connected[i];
       const prefix = sanitizeName(server.name || `server_${i + 1}`) || `server_${i + 1}`;
-      const [serverTools, definitions] = await Promise.all([client.tools(), client.listTools()]);
+      const loaded = await Promise.all([client.tools(), client.listTools()]).then(
+        ([serverTools, definitions]) => ({ serverTools, definitions }),
+        (error) => {
+          if (
+            params.oauth?.skipOnFailure({ name: server.name, url: getServerUrl(server) }, error)
+          ) {
+            return null;
+          }
+          throw error;
+        },
+      );
+      if (!loaded) {
+        skippedForOAuth.push({ server, index: params.mcpServers.indexOf(server) });
+        await client.close().catch(() => {});
+        continue;
+      }
+      params.oauth?.reportConnected({ name: server.name, url: getServerUrl(server) });
+      const { serverTools, definitions } = loaded;
       const definitionsByName = new Map(definitions.tools.map((item) => [item.name, item]));
 
       for (const [toolName, toolDef] of Object.entries(serverTools)) {
@@ -223,7 +260,14 @@ export async function createMCPSessionTools(
             );
 
             try {
-              const output: any = await toolDef.execute(input, options);
+              const run = () => toolDef.execute(input, options);
+              const output: any = params.oauth
+                ? await params.oauth.executeWithOAuth(
+                    { name: server.name, url: getServerUrl(server) },
+                    run,
+                    { abortSignal: options.abortSignal },
+                  )
+                : await run();
 
               const contents: any[] = [];
               if (
@@ -320,6 +364,14 @@ export async function createMCPSessionTools(
           },
         };
       }
+    }
+
+    for (const { server, index } of skippedForOAuth) {
+      if (!params.oauth) break;
+      const prefix = sanitizeName(server.name || `server_${index + 1}`) || `server_${index + 1}`;
+      allTools[`mcp_${prefix}__authorization_required`] = params.oauth.createRequiredTool(
+        server.name,
+      );
     }
 
     return {

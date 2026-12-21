@@ -65,6 +65,7 @@ import {
   trimUnfinishedTurnTail,
 } from "../shared/node/agent-utils";
 import { ensureTempDir, tempDirPrompt } from "../shared/node/temp-dir";
+import type { McpOAuthAdapter } from "../shared/node/mcp-oauth-adapter";
 import type { ApiLanguageModel } from "./api-language-model";
 import { createSubagentTool } from "./subagent-tool";
 import { createImageTools } from "./image-tools";
@@ -197,6 +198,7 @@ ${summary}
 export abstract class ApiAgent {
   private sessions = new Map<string, SessionState>();
   private connection: AgentClientProxy | null = null;
+  private mcpOAuth: McpOAuthAdapter | undefined;
   private agentId: string;
   private baseUrl: string;
   private apiKey: string;
@@ -239,6 +241,11 @@ export abstract class ApiAgent {
 
   setConnection(ctx: AgentContext): void {
     this.connection = new AgentClientProxy(ctx);
+  }
+
+  /** 由 backend 注入 MCP OAuth 能力；不注入则 OAuth server 按普通 http/sse 连接。 */
+  setMcpOAuth(adapter: McpOAuthAdapter): void {
+    this.mcpOAuth = adapter;
   }
 
   async initialize(_request: InitializeRequest): Promise<InitializeResponse> {
@@ -497,6 +504,7 @@ export abstract class ApiAgent {
       modelId,
       thoughtLevel: DEFAULT_THOUGHT_LEVEL,
       getConnection: () => this.connection,
+      oauth: this.mcpOAuth,
       onAllowedToolKindsChanged: async () => {
         if (!sessionRef) return;
         await this.persistSessionState(sessionRef);
@@ -546,6 +554,7 @@ export abstract class ApiAgent {
         null,
       thoughtLevel: persistedState?.thoughtLevel ?? DEFAULT_THOUGHT_LEVEL,
       getConnection: () => this.connection,
+      oauth: this.mcpOAuth,
       history: persistedHistory,
       allowedToolKinds: persistedState?.allowedToolKinds,
       onAllowedToolKindsChanged: async () => {

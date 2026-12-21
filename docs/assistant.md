@@ -27,7 +27,7 @@
 | `src/shared/node/path-utils.ts` | 全部路径工具：`resolveUserPath`（`~` 展开，相对路径按给定目录解析）、`resolveSafePath`（防路径穿越）、`isInsidePath`、`samePath` / `realpathOrSelf`、`toPosixPath`。`shared/node/` 放依赖 Node 的共享代码，渲染端不得导入；助理和后端从这里共用，不必互相引用 |
 | `src/assistant/worker/` | 暴露给助理的 `worker_*` 工具与类型 |
 | `src/assistant/diary-query.ts` | 日记检索子代理与 `diary_query` 工具 |
-| `src/assistant/mcp-tools.ts` | 按助理配置懒连接 MCP Server；工具结果在交给模型前先把 image / audio / blob 存成 temp 目录下的文件 |
+| `src/assistant/mcp-tools.ts` | 按助理配置懒连接 MCP Server；工具结果在交给模型前先把 image / audio / blob 存成 temp 目录下的文件。开启 OAuth 的 server 通过注入的 `McpOAuthAdapter` 授权：需要授权的 server 被跳过并注册占位工具，授权完成后下一轮对话自动重连（见 [mcp-oauth.md](./mcp-oauth.md)） |
 | `src/shared/node/mcp-media.ts` | `saveMcpMedia`：按 MCP content 类型识别 base64 并存盘，助理与 API agent 的 MCP 包装共用 |
 | `src/shared/node/temp-dir.ts` | `ensureTempDir` 与系统提示词里的临时目录说明 |
 | `src/assistant/image-tool.ts` | `image_read` / `image_analysis` 工具 |

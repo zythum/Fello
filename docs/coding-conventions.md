@@ -71,7 +71,8 @@
 - 文件系统、终端、系统对话框、原生菜单必须在主进程执行
 - 渲染进程禁止直接访问 Node 能力，依赖 preload 暴露的受限 API
 - 退出流程需要清理 Agent 进程（含子进程组）、iLink 连接与 PTY，避免僵尸进程
-- iLink 微信凭证文件须设置 0o600 权限
+- iLink 微信凭证文件须设置 0o600 权限；MCP OAuth 凭证（`mcp-oauth/<id>.json`）同样 0o600，且不得写入 `settings.json` 或经 IPC 下发给渲染层
+- 依赖方向：`src/backend` 可以引用 `src/agents` / `src/assistant`，反过来不行（路径常量除外）。agents / assistant 需要 backend 能力时，在 `src/shared/node/` 定义接口，由 backend 在组装处注入（参考 `McpOAuthAdapter`）
 
 ## UI 与样式约定
 

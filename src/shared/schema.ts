@@ -443,6 +443,12 @@ export interface HttpMcpServerInfo extends BaseMcpServerInfo {
   url: string;
   /** 请求 MCP Server 时附加的请求头 */
   headers: Record<string, string>;
+  /**
+   * 认证方式（默认 none）。
+   * - none：只使用 headers 里的静态凭证
+   * - oauth：使用 MCP OAuth 2.1 获取/刷新 token；凭证单独存放在数据根 mcp-oauth/ 目录
+   */
+  auth?: "none" | "oauth";
 }
 
 export interface SseMcpServerInfo extends BaseMcpServerInfo {
@@ -452,10 +458,27 @@ export interface SseMcpServerInfo extends BaseMcpServerInfo {
   url: string;
   /** 建立 SSE 连接时附加的请求头 */
   headers: Record<string, string>;
+  /** 认证方式，含义同 HttpMcpServerInfo.auth */
+  auth?: "none" | "oauth";
 }
 
 /** MCP Server 配置联合类型：stdio / http / sse */
 export type McpServerInfo = StdioMcpServerInfo | HttpMcpServerInfo | SseMcpServerInfo;
+
+/** MCP OAuth 授权状态 */
+export type McpOAuthStatus = "authorized" | "unauthorized" | "authorizing" | "error";
+
+/** 某个 MCP Server 的 OAuth 授权状态（只含状态，不含任何凭证） */
+export interface McpOAuthStatusInfo {
+  serverId: string;
+  status: McpOAuthStatus;
+  /** 本地是否已有该 server 的 OAuth 凭证（token / refresh_token） */
+  hasCredentials: boolean;
+  /** status 为 error 时的错误信息 */
+  error?: string;
+  /** 状态更新时间（毫秒级时间戳） */
+  updatedAt: number;
+}
 
 /** 会话级别的 feature 枚举 */
 export type Feature =
@@ -1094,6 +1117,13 @@ export type FelloIPCRequests = {
   getSettings: { params: void; response: SettingsInfo };
   /** 更新全局设置 */
   updateSettings: { params: Partial<SettingsInfo>; response: void };
+
+  /** 读取所有 OAuth MCP Server 的授权状态（不含凭证） */
+  getMcpOAuthStatuses: { params: void; response: Record<string, McpOAuthStatusInfo> };
+  /** 开始某个 MCP Server 的 OAuth 授权流程（会通过事件请求渲染层打开浏览器） */
+  startMcpOAuth: { params: { serverId: string }; response: McpOAuthStatusInfo };
+  /** 清除某个 MCP Server 已保存的 OAuth 凭证 */
+  clearMcpOAuth: { params: { serverId: string }; response: void };
 
   /**
    * 读取数据根状态（只读）。
@@ -1738,6 +1768,10 @@ export type FelloIPCEvents = {
   "open-assistant-requested": { assistantId: string };
   /** 点击自动化任务结束的系统通知后，请求前端打开对应任务详情页。 */
   "open-automation-task-requested": { scheduleId: string; taskId: string };
+  /** MCP OAuth 流程要求渲染层用系统浏览器打开授权页面 */
+  "mcp-oauth-open-url": { serverId: string; url: string };
+  /** 某个 MCP Server 的 OAuth 授权状态发生变化 */
+  "mcp-oauth-status-changed": McpOAuthStatusInfo;
   /** 个人助理提醒到点时发出，由主进程决定是否显示系统通知。 */
   "assistant-reminder-due": {
     assistantId: string;

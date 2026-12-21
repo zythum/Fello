@@ -2,12 +2,13 @@ import { useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   HttpMcpServerInfo,
+  McpOAuthStatusInfo,
   McpServerInfo,
   SseMcpServerInfo,
   StdioMcpServerInfo,
 } from "../../../../shared/schema";
 import { useAppStore } from "../../../store";
-import { request } from "../../../backend";
+import { request, subscribe } from "../../../backend";
 import { openGuide } from "@/lib/open-guide";
 import { electron } from "@/electron";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,16 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
-import { Plus, Pencil, Trash2, BookmarkPlus, BookOpen, ExternalLink } from "lucide-react";
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  BookmarkPlus,
+  BookOpen,
+  ExternalLink,
+  KeyRound,
+  LogOut,
+} from "lucide-react";
 import { extractErrorMessage } from "@/lib/utils";
 import { useMessage } from "../../providers/message";
 import {
@@ -91,6 +101,10 @@ function isHttpMcp(mcp: McpServerInfo): mcp is HttpMcpServerInfo {
 
 function isSseMcp(mcp: McpServerInfo): mcp is SseMcpServerInfo {
   return mcp.type === "sse";
+}
+
+function isMcpOAuthServer(mcp: McpServerInfo): mcp is HttpMcpServerInfo | SseMcpServerInfo {
+  return (mcp.type === "http" || mcp.type === "sse") && mcp.auth === "oauth";
 }
 
 interface RecommendedMcpBase {
@@ -161,10 +175,31 @@ export function SettingsMcp() {
   const [stdioDialogItem, setStdioDialogItem] = useState<StdioMcpServerInfo | null>(null);
   const [httpDialogItem, setHttpDialogItem] = useState<HttpMcpServerInfo | null>(null);
   const [sseDialogItem, setSseDialogItem] = useState<SseMcpServerInfo | null>(null);
+  const [oauthStatuses, setOauthStatuses] = useState<Record<string, McpOAuthStatusInfo>>({});
 
   useEffect(() => {
     // eslint-disable-next-line react/set-state-in-effect
     setMcpServers(configuredMcpServers);
+  }, [configuredMcpServers]);
+
+  useEffect(() => {
+    let active = true;
+    void request
+      .getMcpOAuthStatuses()
+      .then((statuses) => {
+        if (active) setOauthStatuses(statuses);
+      })
+      .catch((error) => {
+        console.warn("[mcp-oauth] Failed to load statuses:", error);
+      });
+    const handleStatusChanged = (info: McpOAuthStatusInfo) => {
+      setOauthStatuses((previous) => ({ ...previous, [info.serverId]: info }));
+    };
+    subscribe.on("mcp-oauth-status-changed", handleStatusChanged);
+    return () => {
+      active = false;
+      subscribe.off("mcp-oauth-status-changed", handleStatusChanged);
+    };
   }, [configuredMcpServers]);
 
   const handleSave = async (updatedMcpServers: McpServerInfo[]) => {
@@ -206,6 +241,7 @@ export function SettingsMcp() {
 
     setMcpServers(updated);
     closeDialogs();
+    // 开启 OAuth 的 server 由后端在保存后自动尝试连接，需要登录时会发起授权并弹出浏览器。
     await handleSave(updated);
   };
 
@@ -233,6 +269,7 @@ export function SettingsMcp() {
       type: "http",
       url: "",
       headers: {},
+      auth: "none",
       disabled: false,
     });
     setHttpDialogOpen(true);
@@ -247,6 +284,7 @@ export function SettingsMcp() {
       type: "sse",
       url: "",
       headers: {},
+      auth: "none",
       disabled: false,
     });
     setSseDialogOpen(true);
@@ -263,6 +301,7 @@ export function SettingsMcp() {
         type: "http",
         url: mcp.url,
         headers: {},
+        auth: "none",
         disabled: false,
       });
       setHttpDialogOpen(true);
@@ -323,6 +362,7 @@ export function SettingsMcp() {
     if (!result) return;
     const updated = mcpServers.filter((a) => a.id !== id);
     setMcpServers(updated);
+    // OAuth 凭证由后端 updateSettings 在 server 被移除时一并清理。
     await handleSave(updated);
   };
 
@@ -330,6 +370,52 @@ export function SettingsMcp() {
     const updated = mcpServers.map((a) => (a.id === id ? { ...a, disabled } : a));
     setMcpServers(updated);
     await handleSave(updated);
+  };
+
+  const handleStartOAuth = async (mcp: McpServerInfo) => {
+    try {
+      const info = await request.startMcpOAuth({ serverId: mcp.id });
+      setOauthStatuses((previous) => ({ ...previous, [mcp.id]: info }));
+    } catch (error) {
+      toast.error(
+        extractErrorMessage(error) ||
+          t("settings.mcp.oauthStartFailed", "Failed to start OAuth authorization."),
+      );
+    }
+  };
+
+  const handleClearOAuth = async (mcp: McpServerInfo) => {
+    try {
+      await request.clearMcpOAuth({ serverId: mcp.id });
+      setOauthStatuses((previous) => ({
+        ...previous,
+        [mcp.id]: {
+          serverId: mcp.id,
+          status: "unauthorized",
+          hasCredentials: false,
+          updatedAt: Date.now(),
+        },
+      }));
+      toast.success(t("settings.mcp.oauthCleared", "Authorization credentials cleared."));
+    } catch (error) {
+      toast.error(
+        extractErrorMessage(error) ||
+          t("settings.mcp.updateFailed", "Failed to update configuration."),
+      );
+    }
+  };
+
+  const getOAuthStatusLabel = (info: McpOAuthStatusInfo | undefined): string => {
+    if (info?.status === "authorizing") {
+      return t("settings.mcp.oauthStatusAuthorizing", "Authorizing...");
+    }
+    if (info?.status === "error") {
+      return t("settings.mcp.oauthStatusError", "Authorization failed");
+    }
+    if (info?.hasCredentials) {
+      return t("settings.mcp.oauthStatusAuthorized", "Credentials authorized");
+    }
+    return t("settings.mcp.oauthStatusUnauthorized", "Not authorized");
   };
 
   const sensors = useSensors(
@@ -482,6 +568,32 @@ export function SettingsMcp() {
                             {getServerSummary(mcp)}
                           </span>
                           <div className="flex items-center gap-1 shrink-0 ml-1">
+                            {isMcpOAuthServer(mcp) && (
+                              <button
+                                type="button"
+                                title={
+                                  oauthStatuses[mcp.id]?.error ??
+                                  (oauthStatuses[mcp.id]?.hasCredentials
+                                    ? getOAuthStatusLabel(oauthStatuses[mcp.id])
+                                    : t("settings.mcp.oauthAuthorize", "Authorize"))
+                                }
+                                disabled={
+                                  oauthStatuses[mcp.id]?.status === "authorizing" ||
+                                  (!!oauthStatuses[mcp.id]?.hasCredentials &&
+                                    oauthStatuses[mcp.id]?.status !== "error")
+                                }
+                                onClick={() => void handleStartOAuth(mcp)}
+                                className={`mr-1 text-[9px] shrink-0 px-1 py-0.5 rounded bg-muted font-medium cursor-pointer disabled:cursor-default ${
+                                  oauthStatuses[mcp.id]?.status === "error"
+                                    ? "text-destructive"
+                                    : oauthStatuses[mcp.id]?.hasCredentials
+                                      ? "text-emerald-600 dark:text-emerald-400"
+                                      : "text-muted-foreground/70"
+                                }`}
+                              >
+                                {getOAuthStatusLabel(oauthStatuses[mcp.id])}
+                              </button>
+                            )}
                             <Switch
                               size="sm"
                               checked={!mcp.disabled}
@@ -490,11 +602,24 @@ export function SettingsMcp() {
                           </div>
                         </div>
                       </ContextMenuTrigger>
-                      <ContextMenuContent className="w-32">
+                      <ContextMenuContent className="w-40">
                         <ContextMenuItem onClick={() => openEditDialog(mcp)}>
                           <Pencil className="size-3" />
                           {t("settings.mcp.edit", "Edit")}
                         </ContextMenuItem>
+                        {isMcpOAuthServer(mcp) && (
+                          <>
+                            <ContextMenuSeparator />
+                            <ContextMenuItem onClick={() => void handleStartOAuth(mcp)}>
+                              <KeyRound className="size-3" />
+                              {t("settings.mcp.oauthAuthorize", "Authorize")}
+                            </ContextMenuItem>
+                            <ContextMenuItem onClick={() => void handleClearOAuth(mcp)}>
+                              <LogOut className="size-3" />
+                              {t("settings.mcp.oauthClear", "Clear Authorization")}
+                            </ContextMenuItem>
+                          </>
+                        )}
                         <ContextMenuSeparator />
                         <ContextMenuItem variant="destructive" onClick={() => handleDelete(mcp.id)}>
                           <Trash2 className="size-3" />

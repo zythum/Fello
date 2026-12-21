@@ -1,4 +1,5 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import type { McpOAuthAdapter } from "../shared/node/mcp-oauth-adapter";
 import {
   isStepCount,
   streamText,
@@ -137,6 +138,8 @@ export type AssistantAgentOptions = {
   workspace: string;
   storage: AssistantStorage;
   getMcpServers: () => McpServer[];
+  /** MCP OAuth capability bound by the host; without it OAuth servers connect as plain http/sse. */
+  mcpOAuth?: McpOAuthAdapter;
   /** Bound by the host: workspace-relative project shares only. */
   shareToUser: ShareToUserFn;
   getDream: () => { maxContextTokens: number; preferredTime: string };
@@ -437,6 +440,8 @@ export class AssistantAgent {
 
   /** Lazily connects the user-selected MCP servers; failures fall back to no MCP tools. */
   private async ensureMcpTools(): Promise<ToolSet> {
+    // 之前因需要授权被跳过的 server 现在已授权：丢掉缓存重连，让它的工具生效。
+    if (this.mcp && this.hasNewlyAuthorizedMcpServer(this.mcp)) await this.closeMcp();
     if (this.mcp) return this.mcp.tools;
     if (this.mcpPending) return (await this.mcpPending)?.tools ?? {};
 
@@ -445,9 +450,11 @@ export class AssistantAgent {
       cwd: this.options.workspace,
       tempDir: this.options.storage.paths.tempDir,
       sendUpdate: this.sendToolUpdate,
+      oauth: this.options.mcpOAuth,
     })
       .then((mcp) => {
-        if (mcp.clients.length === 0) return null;
+        // 只剩占位工具（server 都需要授权）时也要缓存，否则每轮对话都会重连一遍。
+        if (mcp.clients.length === 0 && Object.keys(mcp.tools).length === 0) return null;
         this.mcp = mcp;
         return mcp;
       })
@@ -461,6 +468,14 @@ export class AssistantAgent {
     } finally {
       if (this.mcpPending === pending) this.mcpPending = null;
     }
+  }
+
+  private hasNewlyAuthorizedMcpServer(mcp: AssistantMcpTools): boolean {
+    const oauth = this.options.mcpOAuth;
+    if (!oauth) return false;
+    return mcp.skippedForOAuth.some((server) =>
+      oauth.isAuthorized({ name: server.name, url: "url" in server ? server.url : undefined }),
+    );
   }
 
   private async closeMcp(): Promise<void> {

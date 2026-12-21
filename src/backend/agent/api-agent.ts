@@ -4,6 +4,7 @@ import { OpenaiCompatibleAgent } from "../../agents/openai-compatible-agent";
 import { OpenResponsesAgent } from "../../agents/open-responses-agent";
 import type { ApiAgentInfo } from "../../shared/schema";
 import type { AgentProcess } from "./base-agent";
+import { mcpOAuthAdapter } from "../mcp-oauth";
 
 /** 按 provider 选择具体协议实现；未知 provider 由实现类的构造函数报错。 */
 function createApiAgent(options: ApiAgentInfo): ApiAgent {
@@ -17,6 +18,7 @@ export function spawnApiAgent(options: ApiAgentInfo): AgentProcess {
   const outputStream = new TransformStream<Uint8Array, Uint8Array>();
   const stream = ndJsonStream(outputStream.writable, inputStream.readable);
   const impl = createApiAgent(options);
+  impl.setMcpOAuth(mcpOAuthAdapter);
 
   const app = agent({ name: "api-agent" })
     .onRequest(methods.agent.initialize, (ctx) => impl.initialize(ctx.params))

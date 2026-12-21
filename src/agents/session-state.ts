@@ -5,6 +5,7 @@ import { createACPClientTools, type ACPSessionTools } from "./acp-client-tools";
 import { createMCPSessionTools, type MCPSessionTools } from "./mcp-tools";
 import { createPermissionMemory, type AllowedToolKinds, type PermissionKind } from "./permission";
 import { sessionTempDir } from "./storage";
+import type { McpOAuthAdapter } from "../shared/node/mcp-oauth-adapter";
 
 export type SessionState = {
   id: string;
@@ -37,6 +38,7 @@ export async function createSessionState(params: {
   modelId: string | null;
   thoughtLevel?: string;
   getConnection: () => AgentClientProxy | null;
+  oauth?: McpOAuthAdapter;
   history?: ModelMessage[];
   allowedToolKinds?: PermissionKind[];
   onAllowedToolKindsChanged?: (allowedToolKinds: AllowedToolKinds) => Promise<void> | void;
@@ -56,6 +58,7 @@ export async function createSessionState(params: {
     sessionId: params.sessionId,
     getConnection: params.getConnection,
     permissionMemory,
+    oauth: params.oauth,
   });
   const acp = createACPClientTools({
     cwd: params.cwd,

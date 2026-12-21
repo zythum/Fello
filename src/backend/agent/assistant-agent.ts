@@ -2,12 +2,13 @@ import { agent, ndJsonStream, methods, type AgentConnection } from "@agentclient
 import { AssistantAgent, type AssistantAgentOptions } from "../../assistant/assistant-agent";
 import { ASSISTANT_AGENT_ID } from "../../assistant/constants";
 import type { AgentProcess } from "./base-agent";
+import { mcpOAuthAdapter } from "../mcp-oauth";
 
 export function spawnAssistantAgent(options: AssistantAgentOptions): AgentProcess {
   const inputStream = new TransformStream<Uint8Array, Uint8Array>();
   const outputStream = new TransformStream<Uint8Array, Uint8Array>();
   const stream = ndJsonStream(outputStream.writable, inputStream.readable);
-  const impl = new AssistantAgent(options);
+  const impl = new AssistantAgent({ ...options, mcpOAuth: mcpOAuthAdapter });
 
   const app = agent({ name: ASSISTANT_AGENT_ID })
     .onRequest(methods.agent.initialize, (ctx) => impl.initialize(ctx.params))

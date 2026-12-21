@@ -15,3 +15,4 @@
 - [Automation — 自动化任务计划](./automation.md)
 - [Personal Assistant — 个人助理](./assistant.md)
 - [Ask User — Agent 主动提问](./ask-user.md)
+- [MCP OAuth — 远程 MCP Server 授权](./mcp-oauth.md)

@@ -42,6 +42,31 @@ MCP is a standardized protocol that lets AI Agents dynamically discover and call
 | **URL** | `http://localhost:3001/sse` | The HTTP/SSE endpoint of the MCP server |
 | **Headers (JSON)** | `{"Authorization": "Bearer xxx"}` | (Optional) Custom request headers in JSON object format |
 
+### OAuth Authorization
+
+Some remote MCP servers (for example, services that require signing in to an account) use OAuth instead of a fixed token. In that case you don't need to enter an `Authorization` header manually:
+
+1. Turn on the **OAuth Authorization** switch in the HTTP dialog and save
+2. Fello tries to connect right away; if sign-in is needed, it opens the authorization page in your system browser. Finish signing in and come back to Fello
+3. Fello refreshes the credentials automatically afterwards, so you normally don't need to sign in again
+
+The server list shows the authorization status:
+
+| Status | Meaning |
+|------|------|
+| Credentials authorized | Usable credentials are stored locally |
+| Not authorized | Not authorized yet; click the label, or right-click and choose **Authorize** |
+| Authorizing... | Waiting for you to finish in the browser (up to 10 minutes) |
+| Authorization failed | Authorization errored or timed out, or the server rejected the stored credentials; hover for the reason and click the label to authorize again |
+
+Right-click a server and choose **Clear Authorization** to delete the stored credentials. They are also removed when you delete the server, change its URL, or turn the OAuth switch off.
+
+> 💡 **Notes:**
+> - Authorization must be completed on the computer that runs Fello (after you sign in, the browser is redirected to `127.0.0.1:47821` on that machine).
+> - Only **API Agents** and the **Personal Assistant** use this authorization. External CLI Agents (such as Claude Code) do not; configure them separately.
+> - If an OAuth-enabled server is not authorized yet, it is skipped when a session starts, and the Agent sees a hint tool instead of a browser window popping up. After authorizing, **start a new session** to get its tools (the Personal Assistant picks it up on the next turn).
+> - Credentials are stored separately on your machine (the `mcp-oauth/` directory) and are not written to the settings file.
+
 
 
 ---
@@ -136,6 +161,8 @@ Lets the Agent query and control your Xiaomi smart home devices (lights, air con
 | MCP server fails to start | Check that the command path is correct and that dependencies are installed (e.g., the package invoked by npx) |
 | Tool list is empty | Make sure the MCP server is enabled in the session, and check the server logs |
 | HTTP connection timeout | Verify the URL is reachable and that the port isn't blocked by a firewall |
+| An OAuth server shows "Authorization failed" | Hover the label for the reason and click it to authorize again; if the port is reported as in use, make sure another Fello instance isn't running (the callback always uses `127.0.0.1:47821`) |
+| The server's tools are still missing after authorizing | API Agent sessions need to be started anew; you can also ask the Agent to call the `authorization_required` hint tool to see the reason |
 
 ---
 

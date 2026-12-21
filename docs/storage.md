@@ -45,6 +45,7 @@ FELLO_DATA_ROOT=.fello-data
 ```text
 ~/.fello/
 ├── settings.json                  # 全局设置（代理配置、MCP 服务器、主题、语言等）
+├── mcp-oauth/                     # MCP OAuth 凭证；每个 server 一个 <mcp_id>.json（权限 0o600）
 ├── sockets/                       # Unix-like 系统的 MCP IPC socket 文件
 ├── temp/                          # 临时文件目录：每个 API Agent 会话 `<session_id>/`、助理 `assistant-<id>/`，以及各模块的短生命周期文件；由 temp 清理器按时间与大小清理（见下）
 ├── projects/                      # 项目工作区数据（Stdio Agent 会话）
@@ -146,6 +147,7 @@ API Agent 与助理每一轮开始时对自己的目录做一次 `mkdir -p` 并�
 | ↳ HttpMcpServerMeta / SseMcpServerMeta | `object` | `type: "http"` 或 `type: "sse"` |
 | &nbsp;&nbsp;↳ `url` | `string` | MCP Server 的 HTTP(S) 或 SSE 端点 |
 | &nbsp;&nbsp;↳ `headers` | `Record<string, string>` | 请求或连接时附加的请求头 |
+| &nbsp;&nbsp;↳ `auth` | `"none" \| "oauth"` | 认证方式，默认 `none`；`oauth` 时使用 MCP OAuth 2.1 并在 `mcp-oauth/<id>.json` 存凭证 |
 | &nbsp;&nbsp;↳ `disabled` | `boolean` | 是否停用该 MCP Server |
 | &nbsp;&nbsp;↳ `order` | `number` | MCP Server 在设置列表中的顺序 |
 | `theme` | `Object` | 主题设置。 |
@@ -176,6 +178,25 @@ API Agent 与助理每一轮开始时对自己的目录做一次 `mkdir -p` 并�
 | ↳ `extraBody` | `Record<string, unknown>?` | 可选额外请求体参数（如 quality 等厂商特有参数）。 |
 | ↳ `model` | `string` | 模型标识（如 `"gpt-image-2"`）。 |
 | ↳ `active` | `boolean` | 是否激活。 |
+
+### 1.1 MCP OAuth 凭证 (`mcp-oauth/<mcp_id>.json`)
+
+MCP Server 在设置里开启 `auth: "oauth"` 时，OAuth 客户端信息与 token 单独存放在该目录，不写入 `settings.json`，也不经 IPC 下发给渲染层。文件权限为 `0o600`，采用临时文件 + rename 原子替换。
+
+| 字段 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `version` | `number` | 当前为 `1`。 |
+| `serverId` | `string` | MCP Server ID（与 settings 中的 key 一致）。 |
+| `url` | `string` | 保存凭证时对应的 MCP Server URL；URL 变化后旧凭证视为失效。 |
+| `clientInformation` | `object?` | OAuth 客户端注册信息（`client_id` 等，保留 SDK 返回的 `issuer` 绑定字段）。 |
+| `clientInformationSource` | `"dynamic" \| "static"` | 是否通过动态客户端注册（DCR）获得。 |
+| `tokens` | `object?` | `access_token` / `refresh_token` / `expires_in` / `scope` / `issuer` 等，原样保存 SDK 返回值。 |
+| `authorizationServerInformation` | `object?` | 授权服务器 `issuer` / `authorizationServerUrl` / `tokenEndpoint` 绑定信息。 |
+| `updatedAt` | `number` | 最后写入时间（毫秒时间戳）。 |
+
+`codeVerifier`、`state` 等授权流程中间态只保存在 backend 内存，不落盘。回调地址固定为 `http://127.0.0.1:47821/oauth/callback`（DCR 注册的 `redirect_uris` 依赖该端口）。
+
+凭证文件由 backend 在保存设置时按差异清理：server 被删除、不再是 oauth、改为 stdio 或 URL 变化时删除对应文件；设置页「清除授权」也会删除。流程与状态详见 [mcp-oauth.md](./mcp-oauth.md)。
 
 ### 2. 项目元数据 (`projects/<project_id>/project.json`)
 管理用户添加的各个本地代码仓库或工作区。

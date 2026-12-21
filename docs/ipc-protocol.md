@@ -67,7 +67,10 @@ sendPrompt: {
 | 方法 | params | response | 说明 |
 |---|---|---|---|
 | `getSettings` | `void` | `SettingsInfo` | 获取全局设置 |
-| `updateSettings` | `Partial<SettingsInfo>` | `void` | 更新全局设置 |
+| `updateSettings` | `Partial<SettingsInfo>` | `void` | 更新全局设置。保存 `mcpServers` 时后端还会按差异清理 OAuth 凭证，并对新增 / 变更的启用 oauth server 自动发起连接探测（详见 [mcp-oauth.md](./mcp-oauth.md)） |
+| `getMcpOAuthStatuses` | `void` | `Record<string, McpOAuthStatusInfo>` | 读取所有 OAuth MCP Server 的授权状态（只含状态，不含凭证） |
+| `startMcpOAuth` | `{ serverId }` | `McpOAuthStatusInfo` | 发起某个 MCP Server 的 OAuth 授权；授权页通过 `mcp-oauth-open-url` 事件交给渲染层打开 |
+| `clearMcpOAuth` | `{ serverId }` | `void` | 清除某个 MCP Server 已保存的 OAuth 凭证 |
 | `getPlatform` | `void` | `string` | 获取当前操作系统平台 |
 
 ### WebUI
@@ -265,6 +268,8 @@ sendPrompt: {
 | `schedules-changed` | `void` | 调度列表发生变更（新增/删除/更新） |
 | `task-update` | `{ scheduleId, task }` | 自动化任务状态更新 |
 | `automation-task-finished` | `{ scheduleId, scheduleName, taskId, status, summary? }` | 自动化任务结束（成功/失败），主进程据此显示系统通知 |
+| `mcp-oauth-open-url` | `{ serverId, url }` | MCP OAuth 流程要求渲染层用系统浏览器打开授权页；没有任何客户端收到时授权会立即失败 |
+| `mcp-oauth-status-changed` | `McpOAuthStatusInfo` | 某个 MCP Server 的 OAuth 授权状态变化 |
 
 ## 前后端调用链路
 

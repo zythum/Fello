@@ -139,6 +139,8 @@ bridge.on("open-assistant-requested", (payload) => emit("open-assistant-requeste
 bridge.on("open-automation-task-requested", (payload) =>
   emit("open-automation-task-requested", payload),
 );
+bridge.on("mcp-oauth-open-url", (payload) => emit("mcp-oauth-open-url", payload));
+bridge.on("mcp-oauth-status-changed", (payload) => emit("mcp-oauth-status-changed", payload));
 bridge.on("terminal-output", (payload) => emit("terminal-output", payload));
 bridge.on("terminal-exit", (payload) => emit("terminal-exit", payload));
 bridge.on("agent-terminal-output", (payload) => emit("agent-terminal-output", payload));

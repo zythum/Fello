@@ -68,6 +68,7 @@
 | ffmpeg（系统命令，非 npm 依赖） | - | 音频文件解码为 16k/mono/s16le PCM（Toolbox `audio_transcribe` 工具）、合成结果编码为 mp3（Toolbox `text_to_speech` 工具的 `format: "mp3"`，wav 输出不依赖它）；不随应用打包，缺失时提示安装 |
 | proxy-agent | ^8.0.2 | HTTP/HTTPS 代理支持，为 Agent API 请求提供代理 |
 | undici | ^7.29.1 | 现代 HTTP 客户端，配合 proxy-agent 实现代理 |
+| guarded-fetch | ^0.3.0 | 带 SSRF / DNS rebinding 防护的 fetch，用于 MCP OAuth 的跨域授权服务器请求 |
 
 ## 状态管理与数据组织
 

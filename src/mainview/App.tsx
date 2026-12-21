@@ -413,6 +413,13 @@ function AppContent() {
       navigate(`/assistant/${detail.assistantId}`);
     };
 
+    const handleMcpOAuthOpenUrl = (detail: BackendEvents["mcp-oauth-open-url"]) => {
+      if (!detail?.url) return;
+      void electron.openInBrowser(detail.url).catch((error) => {
+        console.error("[mcp-oauth] Failed to open authorization URL:", error);
+      });
+    };
+
     // Clicking a Web Push notification asks the already-open page to navigate (no reload).
     const handleServiceWorkerMessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; route?: unknown } | null;
@@ -592,6 +599,7 @@ function AppContent() {
     subscribe.on("open-session-requested", handleOpenSessionRequested);
     subscribe.on("open-assistant-requested", handleOpenAssistantRequested);
     subscribe.on("open-automation-task-requested", handleOpenAutomationTaskRequested);
+    subscribe.on("mcp-oauth-open-url", handleMcpOAuthOpenUrl);
     subscribe.on("assistants-changed", handleAssistantsChanged);
     subscribe.on("assistant-status-changed", handleAssistantStatusChanged);
     subscribe.on("agent-terminal-output", handleAgentTerminalOutput);
@@ -717,6 +725,7 @@ function AppContent() {
       subscribe.off("open-session-requested", handleOpenSessionRequested);
       subscribe.off("open-assistant-requested", handleOpenAssistantRequested);
       subscribe.off("open-automation-task-requested", handleOpenAutomationTaskRequested);
+      subscribe.off("mcp-oauth-open-url", handleMcpOAuthOpenUrl);
       if (isWebUI && "serviceWorker" in navigator) {
         navigator.serviceWorker.removeEventListener("message", handleServiceWorkerMessage);
       }
