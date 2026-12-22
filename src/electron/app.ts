@@ -11,6 +11,7 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -606,6 +607,10 @@ ipcMain.handle("openInBrowser", async (_event: unknown, url: string) => {
     throw new Error(extractErrorMessage(error));
   }
 });
+
+// 渲染层没有 `clipboard-read` 权限（权限处理器只放行 media / fullscreen），
+// 自绘右键菜单的「粘贴」需要读系统剪贴板，统一走主进程的 electron clipboard。
+ipcMain.handle("readClipboardText", () => clipboard.readText());
 
 /**
  * 打开 macOS 的「输入监控」隐私设置面板。

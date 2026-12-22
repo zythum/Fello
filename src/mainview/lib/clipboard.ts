@@ -8,12 +8,17 @@
 
 let _hasClipboardApi: boolean | null = null;
 
+function hasElectronBridge(): boolean {
+  return typeof window !== "undefined" && typeof window.fello?.invoke === "function";
+}
+
 function hasClipboardApi(): boolean {
   if (_hasClipboardApi !== null) return _hasClipboardApi;
   _hasClipboardApi =
-    typeof navigator !== "undefined" &&
-    typeof navigator.clipboard?.writeText === "function" &&
-    typeof navigator.clipboard?.readText === "function";
+    hasElectronBridge() ||
+    (typeof navigator !== "undefined" &&
+      typeof navigator.clipboard?.writeText === "function" &&
+      typeof navigator.clipboard?.readText === "function");
   return _hasClipboardApi;
 }
 
@@ -58,10 +63,19 @@ export async function copyText(text: string): Promise<boolean> {
 
 /**
  * Read text from clipboard.
- * Only works in secure contexts (HTTPS/localhost).
- * No reliable HTTP fallback — check `isClipboardApiAvailable()` before calling.
+ * Electron 下走主进程 clipboard（渲染层的 `clipboard-read` 权限被拒绝）；
+ * WebUI 用 `navigator.clipboard`（仅安全上下文 HTTPS/localhost）。
+ * 没有可用的读取方式时返回 null — 调用前用 `isClipboardApiAvailable()` 判断。
  */
 export async function readText(): Promise<string | null> {
+  if (hasElectronBridge()) {
+    try {
+      const text = await window.fello!.invoke("readClipboardText");
+      return typeof text === "string" ? text : null;
+    } catch {
+      // 落到浏览器剪贴板 API
+    }
+  }
   if (!hasClipboardApi()) return null;
   try {
     return await navigator.clipboard.readText();

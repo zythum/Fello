@@ -249,6 +249,7 @@
     "cut": "Cut",
     "copy": "Copy",
     "paste": "Paste",
+    "pasteFailed": "Could not read the clipboard.",
     "selectAll": "Select All"
   },
   "commands": {

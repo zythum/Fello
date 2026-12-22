@@ -248,6 +248,7 @@
     "cut": "剪切",
     "copy": "复制",
     "paste": "粘贴",
+    "pasteFailed": "读取剪贴板失败。",
     "selectAll": "全选"
   },
   "commands": {
