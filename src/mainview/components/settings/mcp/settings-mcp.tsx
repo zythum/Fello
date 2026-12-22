@@ -418,6 +418,23 @@ export function SettingsMcp() {
     return t("settings.mcp.oauthStatusUnauthorized", "Not authorized");
   };
 
+  // 授权登录 / 清除授权按状态决定可用性（行内按钮与右键菜单共用同一套规则）：
+  // - 授权中：可再次点击（后端不会重复发起，只会重新弹出授权对话框）；清除授权可用（等于取消进行中的授权）
+  // - 已授权（有凭证且不是失败状态）：不能再发起授权
+  // - 未授权（无凭证）：没有凭证可清
+  // - 授权失败：可重新授权；有残留凭证时也可清除
+  const canStartOAuth = (id: string): boolean => {
+    const info = oauthStatuses[id];
+    if (!info) return true;
+    if (info.status === "authorizing" || info.status === "error") return true;
+    return !info.hasCredentials;
+  };
+
+  const canClearOAuth = (id: string): boolean => {
+    const info = oauthStatuses[id];
+    return info?.status === "authorizing" || !!info?.hasCredentials;
+  };
+
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
@@ -577,11 +594,7 @@ export function SettingsMcp() {
                                     ? getOAuthStatusLabel(oauthStatuses[mcp.id])
                                     : t("settings.mcp.oauthAuthorize", "Authorize"))
                                 }
-                                disabled={
-                                  oauthStatuses[mcp.id]?.status === "authorizing" ||
-                                  (!!oauthStatuses[mcp.id]?.hasCredentials &&
-                                    oauthStatuses[mcp.id]?.status !== "error")
-                                }
+                                disabled={!canStartOAuth(mcp.id)}
                                 onClick={() => void handleStartOAuth(mcp)}
                                 className={`mr-1 text-[9px] shrink-0 px-1 py-0.5 rounded bg-muted font-medium cursor-pointer disabled:cursor-default ${
                                   oauthStatuses[mcp.id]?.status === "error"
@@ -610,11 +623,17 @@ export function SettingsMcp() {
                         {isMcpOAuthServer(mcp) && (
                           <>
                             <ContextMenuSeparator />
-                            <ContextMenuItem onClick={() => void handleStartOAuth(mcp)}>
+                            <ContextMenuItem
+                              disabled={!canStartOAuth(mcp.id)}
+                              onClick={() => void handleStartOAuth(mcp)}
+                            >
                               <KeyRound className="size-3" />
                               {t("settings.mcp.oauthAuthorize", "Authorize")}
                             </ContextMenuItem>
-                            <ContextMenuItem onClick={() => void handleClearOAuth(mcp)}>
+                            <ContextMenuItem
+                              disabled={!canClearOAuth(mcp.id)}
+                              onClick={() => void handleClearOAuth(mcp)}
+                            >
                               <LogOut className="size-3" />
                               {t("settings.mcp.oauthClear", "Clear Authorization")}
                             </ContextMenuItem>
