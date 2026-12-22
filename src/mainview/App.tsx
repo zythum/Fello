@@ -13,6 +13,10 @@ import { ThemeProvider } from "./components/providers/theme";
 
 import { GlobalTextContextMenu } from "./components/global/global-text-context-menu";
 import { ErrorBoundary } from "./components/global/error-boundary";
+import {
+  McpOAuthCallbackDialog,
+  type McpOAuthCallbackTarget,
+} from "./components/global/mcp-oauth-callback-dialog";
 import { AppRouter } from "./router";
 import { FocusTargetProvider, useFocusTargetRegistry } from "./lib/keyboard";
 import { PeripheralRuntime } from "./lib/peripherals/peripheral-runtime";
@@ -25,6 +29,14 @@ import { electron, UpdaterEvent } from "./electron";
 import * as tiks from "@rexa-developer/tiks";
 
 const UPDATE_TOAST_ID = "fello-app-update";
+
+function appendMcpOAuthTarget(
+  previous: McpOAuthCallbackTarget[],
+  target: McpOAuthCallbackTarget,
+): McpOAuthCallbackTarget[] {
+  if (previous.some((item) => item.serverId === target.serverId)) return previous;
+  return [...previous, target];
+}
 
 function AppContent() {
   // 逐项按需订阅，避免用无 selector 的 useAppStore() 全量订阅整个 store：
@@ -81,6 +93,13 @@ function AppContent() {
   }, [toast]);
   const navigate = useNavigate();
   const [isReady, setIsReady] = useState(false);
+  // MCP OAuth 等待用户粘贴回调的队列：一次授权一个对话框，按顺序处理。
+  const [mcpOAuthTargets, setMcpOAuthTargets] = useState<McpOAuthCallbackTarget[]>([]);
+  /** 事件回调里需要知道当前有没有这个 server 的对话框（避免在 setState updater 里做副作用）。 */
+  const mcpOAuthTargetsRef = useRef<McpOAuthCallbackTarget[]>([]);
+  useEffect(() => {
+    mcpOAuthTargetsRef.current = mcpOAuthTargets;
+  }, [mcpOAuthTargets]);
   const pendingSessionNotificationRef = useRef(
     new Map<string, BackendEvents["session-update"]["notification"][]>(),
   );
@@ -202,6 +221,22 @@ function AppContent() {
       setIsReady(true);
       // 首屏已就绪，再补齐 pending 状态。
       void restorePendingState(sessions ?? [], assistants ?? []);
+      // 页面重载 / WebUI 刷新后恢复「粘贴回调」对话框：后端还保留着进行中的授权流程。
+      // 恢复时直接进入粘贴步骤（用户此前已经点过「打开授权页」）。
+      void request
+        .getPendingMcpOAuthFlows()
+        .then((flows) => {
+          if (cancelled || !flows?.length) return;
+          setMcpOAuthTargets((previous) =>
+            flows.reduce(
+              (next, flow) => appendMcpOAuthTarget(next, { ...flow, resumeAtPaste: true }),
+              previous,
+            ),
+          );
+        })
+        .catch((error) => {
+          console.warn("[mcp-oauth] Failed to load pending authorization flows:", error);
+        });
     }
     void loadData();
     return () => {
@@ -414,10 +449,29 @@ function AppContent() {
     };
 
     const handleMcpOAuthOpenUrl = (detail: BackendEvents["mcp-oauth-open-url"]) => {
-      if (!detail?.url) return;
-      void electron.openInBrowser(detail.url).catch((error) => {
-        console.error("[mcp-oauth] Failed to open authorization URL:", error);
-      });
+      if (!detail?.url || !detail.serverId) return;
+      // 不在这里直接打开浏览器：WebUI 下事件回调里的 window.open 不是用户手势，会被弹窗拦截。
+      // 先弹对话框说明哪个 MCP 需要 OAuth 登录，用户点按钮后再打开授权页。
+      setMcpOAuthTargets((previous) =>
+        appendMcpOAuthTarget(previous, { serverId: detail.serverId, url: detail.url }),
+      );
+    };
+
+    // 授权状态不再是「进行中」时关掉这个 server 的对话框：
+    // 桌面端和 WebUI 会同时收到 mcp-oauth-open-url，一侧完成 / 失败 / 超时 / 清除授权后另一侧的
+    // 对话框要跟着消失；对话框「取消」只是本地关闭，不改授权状态，所以不会关掉对方的对话框。
+    const handleMcpOAuthStatusChanged = (detail: BackendEvents["mcp-oauth-status-changed"]) => {
+      if (!detail?.serverId || detail.status === "authorizing") return;
+      const hasDialog = mcpOAuthTargetsRef.current.some(
+        (item) => item.serverId === detail.serverId,
+      );
+      if (!hasDialog) return;
+      if (detail.status === "error" && detail.error) {
+        toast.error(detail.error);
+      }
+      setMcpOAuthTargets((previous) =>
+        previous.filter((item) => item.serverId !== detail.serverId),
+      );
     };
 
     // Clicking a Web Push notification asks the already-open page to navigate (no reload).
@@ -600,6 +654,7 @@ function AppContent() {
     subscribe.on("open-assistant-requested", handleOpenAssistantRequested);
     subscribe.on("open-automation-task-requested", handleOpenAutomationTaskRequested);
     subscribe.on("mcp-oauth-open-url", handleMcpOAuthOpenUrl);
+    subscribe.on("mcp-oauth-status-changed", handleMcpOAuthStatusChanged);
     subscribe.on("assistants-changed", handleAssistantsChanged);
     subscribe.on("assistant-status-changed", handleAssistantStatusChanged);
     subscribe.on("agent-terminal-output", handleAgentTerminalOutput);
@@ -726,6 +781,7 @@ function AppContent() {
       subscribe.off("open-assistant-requested", handleOpenAssistantRequested);
       subscribe.off("open-automation-task-requested", handleOpenAutomationTaskRequested);
       subscribe.off("mcp-oauth-open-url", handleMcpOAuthOpenUrl);
+      subscribe.off("mcp-oauth-status-changed", handleMcpOAuthStatusChanged);
       if (isWebUI && "serviceWorker" in navigator) {
         navigator.serviceWorker.removeEventListener("message", handleServiceWorkerMessage);
       }
@@ -753,10 +809,21 @@ function AppContent() {
     return <div className="h-full w-full bg-background" />;
   }
 
+  const currentMcpOAuthTarget = mcpOAuthTargets[0] ?? null;
+
   return (
     <TooltipProvider>
       <AppRouter />
       <GlobalTextContextMenu />
+      <McpOAuthCallbackDialog
+        key={currentMcpOAuthTarget?.serverId ?? "none"}
+        target={currentMcpOAuthTarget}
+        onClose={() =>
+          setMcpOAuthTargets((previous) =>
+            previous.filter((item) => item.serverId !== currentMcpOAuthTarget?.serverId),
+          )
+        }
+      />
     </TooltipProvider>
   );
 }

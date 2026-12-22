@@ -1418,5 +1418,20 @@
     "denied": "Notifications are blocked for this site. Allow them in the browser's site settings.",
     "subscribed": "Push notifications are on for this browser. Click to turn off.",
     "unsubscribed": "Turn on push notifications for this browser."
+  },
+  "mcpOAuth": {
+    "promptTitle": "{{serverId}} requires OAuth sign-in",
+    "promptDescription": "Fello will open the authorization page in your browser. After signing in, copy the callback URL from the page back into this dialog to complete authorization.",
+    "openAuthorization": "Open authorization page",
+    "title": "Complete MCP Authorization",
+    "description": "Finish signing in in the browser, copy the callback URL from the authorization page, then paste it here.",
+    "placeholder": "https://zythum.github.io/Fello/mcp/oauth/callback.html?code=...&state=...",
+    "hint": "Closing keeps the authorization pending; click Authorize again to reopen.",
+    "reopen": "Reopen authorization page",
+    "cancel": "Cancel",
+    "submit": "Complete",
+    "submitting": "Completing...",
+    "emptyInput": "Paste the callback URL copied from the authorization page.",
+    "failed": "Failed to complete authorization."
   }
 }

@@ -1414,5 +1414,20 @@
     "denied": "此站点的通知已被浏览器屏蔽。请在浏览器的站点设置中允许通知。",
     "subscribed": "此浏览器已开启推送通知。点击关闭。",
     "unsubscribed": "为此浏览器开启推送通知。"
+  },
+  "mcpOAuth": {
+    "promptTitle": "「{{serverId}}」需要 OAuth 登录",
+    "promptDescription": "将在浏览器中打开授权页面。完成登录后，复制授权页上的回调地址，粘贴回这个对话框完成授权。",
+    "openAuthorization": "打开授权页",
+    "title": "完成 MCP 授权",
+    "description": "在浏览器里完成授权后，把授权页上的回调地址复制回来，粘贴到下面完成登录。",
+    "placeholder": "https://zythum.github.io/Fello/mcp/oauth/callback.html?code=...&state=...",
+    "hint": "关闭后授权流程仍然有效；重新点击授权登录可再次打开。",
+    "reopen": "重新打开授权页",
+    "cancel": "取消",
+    "submit": "完成",
+    "submitting": "正在完成…",
+    "emptyInput": "请粘贴从授权页复制的回调地址。",
+    "failed": "完成授权失败。"
   }
 }

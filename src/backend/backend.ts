@@ -49,8 +49,10 @@ import { taskProjectId } from "../shared/task-project";
 import {
   clearMcpOAuth as clearMcpOAuthCredentials,
   listMcpOAuthStatuses,
+  listPendingMcpOAuthFlows,
   setMcpOAuthEventSink,
   startMcpOAuth,
+  submitMcpOAuthCallback,
   verifyMcpOAuthServer as runMcpOAuthVerification,
 } from "./mcp-oauth";
 
@@ -360,8 +362,14 @@ export function initBackend(
     async getMcpOAuthStatuses() {
       return listMcpOAuthStatuses();
     },
+    async getPendingMcpOAuthFlows() {
+      return listPendingMcpOAuthFlows();
+    },
     async startMcpOAuth({ serverId }) {
       return startMcpOAuth(serverId);
+    },
+    async submitMcpOAuthCallback({ serverId, callbackInput }) {
+      return submitMcpOAuthCallback(serverId, callbackInput);
     },
     async clearMcpOAuth({ serverId }) {
       clearMcpOAuthCredentials(serverId);

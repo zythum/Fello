@@ -19,9 +19,13 @@ import {
   type McpOAuthCredentials,
 } from "./credentials";
 
-/** 本地回环回调端口；DCR 注册的 redirect_uri 依赖它，所以保持固定。 */
-export const MCP_OAUTH_CALLBACK_PORT = 47821;
-export const MCP_OAUTH_REDIRECT_URL = `http://127.0.0.1:${MCP_OAUTH_CALLBACK_PORT}/oauth/callback`;
+/**
+ * 托管在 GitHub Pages 上的固定回调页（源码：website/public/mcp/oauth/callback.html）：
+ * 页面只展示回调参数，由用户复制回 Fello 粘贴完成授权。
+ * 不做本机端口监听，WebUI（浏览器不在后端机器上）也能完成授权；DCR 注册的
+ * redirect_uri 依赖这个地址，所以保持固定。
+ */
+export const MCP_OAUTH_REDIRECT_URL = "https://zythum.github.io/Fello/mcp/oauth/callback.html";
 
 export type McpOAuthRedirectHandler = (
   serverId: string,
@@ -41,6 +45,28 @@ function readMatchingRecord(serverId: string, serverUrl: string): McpOAuthCreden
   if (!record) return null;
   if (normalizeMcpServerUrl(record.url) !== normalizeMcpServerUrl(serverUrl)) return null;
   return record;
+}
+
+/**
+ * 已保存的 clientInformation 是否属于当前回调地址。
+ * 回调地址从本机 loopback 换成固定回调页后，旧 DCR 注册的 redirect_uris 不再匹配，
+ * 必须当作未注册让 SDK 重新走 DCR；预注册 client（未记录 redirect_uris）保持原样。
+ */
+function clientInformationForRedirect(
+  record: McpOAuthCredentials | null,
+): OAuthClientInformation | undefined {
+  const info = record?.clientInformation;
+  if (!info) return undefined;
+  // DCR 返回的注册信息会带 redirect_uris，但 SDK 的 OAuthClientInformation 类型没声明它。
+  const redirectUris = (info as OAuthClientInformation & { redirect_uris?: unknown }).redirect_uris;
+  if (
+    Array.isArray(redirectUris) &&
+    redirectUris.length > 0 &&
+    !redirectUris.includes(MCP_OAUTH_REDIRECT_URL)
+  ) {
+    return undefined;
+  }
+  return info;
 }
 
 function ensureRecord(serverId: string, serverUrl: string): McpOAuthCredentials {
@@ -90,7 +116,7 @@ export function createMcpOAuthProvider(
       writeMcpOAuthCredentials(record);
     },
     clientInformation(): OAuthClientInformation | undefined {
-      return readMatchingRecord(serverId, normalizedServerUrl)?.clientInformation;
+      return clientInformationForRedirect(readMatchingRecord(serverId, normalizedServerUrl));
     },
     saveClientInformation(clientInformation: OAuthClientInformation): void {
       const record = ensureRecord(serverId, normalizedServerUrl);

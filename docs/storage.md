@@ -194,7 +194,7 @@ MCP Server 在设置里开启 `auth: "oauth"` 时，OAuth 客户端信息与 tok
 | `authorizationServerInformation` | `object?` | 授权服务器 `issuer` / `authorizationServerUrl` / `tokenEndpoint` 绑定信息。 |
 | `updatedAt` | `number` | 最后写入时间（毫秒时间戳）。 |
 
-`codeVerifier`、`state` 等授权流程中间态只保存在 backend 内存，不落盘。回调地址固定为 `http://127.0.0.1:47821/oauth/callback`（DCR 注册的 `redirect_uris` 依赖该端口）。
+`codeVerifier`、`state` 等授权流程中间态只保存在 backend 内存，不落盘。回调地址固定为 GitHub Pages 上的回调页 `https://zythum.github.io/Fello/mcp/oauth/callback.html`（DCR 注册的 `redirect_uris` 依赖该地址；页面只展示回调参数，用户复制回 Fello 粘贴完成授权）。
 
 凭证文件由 backend 在保存设置时按差异清理：server 被删除、不再是 oauth、改为 stdio 或 URL 变化时删除对应文件；设置页「清除授权」也会删除。流程与状态详见 [mcp-oauth.md](./mcp-oauth.md)。
 

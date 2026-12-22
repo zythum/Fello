@@ -72,7 +72,7 @@
 - **`src/backend/types.ts`**：共享类型定义（`BackendContext`、`SendEventFn`、`EventListener`、`BackendRequestContext`）
 - **`src/backend/session/index.ts`**：会话生命周期管理（new/load/sendPrompt/cancel/delete）、Socket Server 生命周期
 - **`src/backend/session/mcp-config.ts`**：会话 MCP Server 配置构建（接收 `FeatureModules`，按 features 注入内置 MCP：skills/search/memory/image-generation/ask-user/share-to-user + 始终加载 toolbox）
-- **`src/backend/mcp-oauth/`**：远程 MCP Server 的 OAuth 授权（DCR + PKCE、本机回调服务、凭证存储、授权状态与事件）。通过 `McpOAuthAdapter`（`src/shared/node/mcp-oauth-adapter.ts`）注入给 `agents/` 与 `assistant/` 的 MCP 工具层，二者不直接依赖 backend；详见 [mcp-oauth.md](./mcp-oauth.md)
+- **`src/backend/mcp-oauth/`**：远程 MCP Server 的 OAuth 授权（DCR + PKCE、GitHub Pages 回调页 + 粘贴回调、凭证存储、授权状态与事件）。通过 `McpOAuthAdapter`（`src/shared/node/mcp-oauth-adapter.ts`）注入给 `agents/` 与 `assistant/` 的 MCP 工具层，二者不直接依赖 backend；详见 [mcp-oauth.md](./mcp-oauth.md)
 - **`src/backend/session/notifications.ts`**：通知合并、广播、iLink 转发与 tool_call 状态追踪
 - **`src/backend/assistant/index.ts`**：个人助理管理器（`AssistantManager` + 每助理 runtime），负责启动 / 重启 / 删除、状态广播、通知持久化、提醒与 Worker 唤醒队列、iLink 转发
 - **`src/backend/assistant/worker/manager.ts`**：Worker 管理器（ACP 子会话、轮次、权限请求、只读转写、崩溃后 `interrupted` 标记）

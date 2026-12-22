@@ -480,6 +480,12 @@ export interface McpOAuthStatusInfo {
   updatedAt: number;
 }
 
+/** 进行中的 MCP OAuth 授权流程（含授权页地址）：渲染层重载后据此恢复「粘贴回调」对话框 */
+export interface McpOAuthPendingFlowInfo {
+  serverId: string;
+  url: string;
+}
+
 /** 会话级别的 feature 枚举 */
 export type Feature =
   | "skills"
@@ -1120,8 +1126,15 @@ export type FelloIPCRequests = {
 
   /** 读取所有 OAuth MCP Server 的授权状态（不含凭证） */
   getMcpOAuthStatuses: { params: void; response: Record<string, McpOAuthStatusInfo> };
-  /** 开始某个 MCP Server 的 OAuth 授权流程（会通过事件请求渲染层打开浏览器） */
+  /** 读取进行中的 OAuth 授权流程（含授权页地址），渲染层重载后恢复「粘贴回调」对话框 */
+  getPendingMcpOAuthFlows: { params: void; response: McpOAuthPendingFlowInfo[] };
+  /** 开始某个 MCP Server 的 OAuth 授权流程（通过事件让渲染层弹出授权对话框，用户点击后打开浏览器） */
   startMcpOAuth: { params: { serverId: string }; response: McpOAuthStatusInfo };
+  /** 提交用户在 OAuth 回调页复制的回调地址，完成换 token */
+  submitMcpOAuthCallback: {
+    params: { serverId: string; callbackInput: string };
+    response: McpOAuthStatusInfo;
+  };
   /** 清除某个 MCP Server 已保存的 OAuth 凭证 */
   clearMcpOAuth: { params: { serverId: string }; response: void };
 
@@ -1768,7 +1781,7 @@ export type FelloIPCEvents = {
   "open-assistant-requested": { assistantId: string };
   /** 点击自动化任务结束的系统通知后，请求前端打开对应任务详情页。 */
   "open-automation-task-requested": { scheduleId: string; taskId: string };
-  /** MCP OAuth 流程要求渲染层用系统浏览器打开授权页面 */
+  /** MCP OAuth 流程要求渲染层弹出授权对话框（提示该 server 需要登录，用户点击后打开授权页并粘贴回调） */
   "mcp-oauth-open-url": { serverId: string; url: string };
   /** 某个 MCP Server 的 OAuth 授权状态发生变化 */
   "mcp-oauth-status-changed": McpOAuthStatusInfo;

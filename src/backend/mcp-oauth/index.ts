@@ -14,7 +14,6 @@ export {
 export {
   createMcpOAuthProvider,
   type McpOAuthProviderOptions,
-  MCP_OAUTH_CALLBACK_PORT,
   MCP_OAUTH_REDIRECT_URL,
 } from "./provider";
 export { getMcpOAuthFetch, getMcpOAuthRoutedFetch } from "./fetch";
@@ -24,10 +23,12 @@ export {
   getMcpOAuthStatus,
   hasPendingMcpOAuthRedirect,
   listMcpOAuthStatuses,
+  listPendingMcpOAuthFlows,
   notifyMcpOAuthStatus,
   resolveMcpOAuthServer,
   skipMcpServerForOAuth,
   startMcpOAuth,
+  submitMcpOAuthCallback,
   verifyMcpOAuthServer,
   waitForPendingMcpOAuthCompletion,
 } from "./flow";

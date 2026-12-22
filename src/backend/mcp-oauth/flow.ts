@@ -1,13 +1,12 @@
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "http";
 import { auth, createMCPClient, UnauthorizedError, type OAuthClientProvider } from "@ai-sdk/mcp";
 import type {
   HttpMcpServerInfo,
+  McpOAuthPendingFlowInfo,
   McpOAuthStatusInfo,
   McpServerInfo,
   SseMcpServerInfo,
 } from "../../shared/schema";
 import { getSettings } from "../storage/settings";
-import { extractErrorMessage } from "../utils";
 import type { McpAuthChallenge } from "./challenge";
 import {
   clearMcpOAuthTransientState,
@@ -15,18 +14,19 @@ import {
   hasMcpOAuthCredentials,
   normalizeMcpServerUrl,
   readMcpOAuthTokens,
-  stateToServer,
+  storedStates,
 } from "./credentials";
 import { emitMcpOAuthEvent } from "./events";
-import { isMcpOAuthFailure } from "./errors";
-import { clearLatestMcpHttpChallenge, getMcpOAuthFetch, getMcpOAuthRoutedFetch } from "./fetch";
+import { describeMcpOAuthError, formatMcpOAuthError, isMcpOAuthFailure } from "./errors";
 import {
-  createMcpOAuthProvider,
-  MCP_OAUTH_CALLBACK_PORT,
-  setMcpOAuthRedirectHandler,
-} from "./provider";
+  clearLatestMcpHttpChallenge,
+  clearLatestMcpOAuthErrorDetail,
+  getMcpOAuthFetch,
+  getMcpOAuthRoutedFetch,
+} from "./fetch";
+import { createMcpOAuthProvider, setMcpOAuthRedirectHandler } from "./provider";
 
-const MCP_OAUTH_CALLBACK_TIMEOUT_MS = 10 * 60 * 1000;
+const MCP_OAUTH_AUTHORIZATION_TIMEOUT_MS = 10 * 60 * 1000;
 
 interface FlowIntent {
   serverId: string;
@@ -43,15 +43,12 @@ interface AuthorizationWaiter {
 
 const flowIntents = new Map<string, FlowIntent>();
 const pendingServers = new Set<string>();
+/** pending 流程对应的授权页地址：渲染层重载后据此恢复「粘贴回调」对话框。 */
+const pendingAuthorizationUrls = new Map<string, string>();
 const statusErrors = new Map<string, string>();
 const waiters = new Map<string, Set<AuthorizationWaiter>>();
 const activeAuth = new Map<string, Promise<"AUTHORIZED" | "REDIRECT">>();
 const probes = new Map<string, Promise<McpOAuthStatusInfo>>();
-
-let callbackServer: Server | null = null;
-let callbackServerPromise: Promise<void> | null = null;
-let callbackServerClosing: Promise<void> | null = null;
-let callbackServerCloseTimer: NodeJS.Timeout | null = null;
 
 function findMcpServerConfig(serverId: string): HttpMcpServerInfo | SseMcpServerInfo | null {
   const config: McpServerInfo | undefined = getSettings().mcpServers.find(
@@ -134,7 +131,7 @@ export function skipMcpServerForOAuth(
 ): boolean {
   const oauth = resolveMcpOAuthServer(server.name, server.url);
   if (!oauth || !isMcpOAuthFailure(error)) return false;
-  const message = extractErrorMessage(error);
+  const message = formatMcpOAuthError(error);
   // 授权流程进行中不覆盖状态；错误没变化时也不重复通知，避免每轮对话都刷事件。
   if (!pendingServers.has(oauth.serverId) && statusErrors.get(oauth.serverId) !== message) {
     statusErrors.set(oauth.serverId, message);
@@ -159,15 +156,19 @@ export function isMcpServerAuthorized(server: { name?: string; url?: string }): 
   return !!oauth && computeStatus(oauth.serverId).status === "authorized";
 }
 
-/** 授权流程失败（回调报错 / 回调服务起不来 / 没有窗口能打开授权页）时的统一清理。 */
-function failPendingAuthorization(serverId: string, error: unknown): void {
+function clearPendingFlow(serverId: string): void {
   pendingServers.delete(serverId);
   flowIntents.delete(serverId);
+  pendingAuthorizationUrls.delete(serverId);
+}
+
+/** 授权流程失败（授权服务器报错 / 没有窗口能打开授权页）时的统一清理。 */
+function failPendingAuthorization(serverId: string, error: unknown): void {
+  clearPendingFlow(serverId);
   clearMcpOAuthTransientState(serverId);
-  statusErrors.set(serverId, extractErrorMessage(error));
+  statusErrors.set(serverId, formatMcpOAuthError(error));
   notifyMcpOAuthStatus(serverId);
   notifyWaiters(serverId, error);
-  scheduleCallbackServerClose();
 }
 
 function notifyWaiters(serverId: string, error?: unknown): void {
@@ -216,15 +217,13 @@ function waitForCallbackCompletion(serverId: string, signal?: AbortSignal): Prom
       group?.delete(waiter);
       if (group && group.size === 0) {
         waiters.delete(serverId);
-        pendingServers.delete(serverId);
-        flowIntents.delete(serverId);
+        clearPendingFlow(serverId);
         clearMcpOAuthTransientState(serverId);
         statusErrors.set(serverId, "OAuth authorization timed out.");
         notifyMcpOAuthStatus(serverId);
-        scheduleCallbackServerClose();
       }
       reject(new Error("MCP OAuth authorization timed out. Please try again."));
-    }, MCP_OAUTH_CALLBACK_TIMEOUT_MS);
+    }, MCP_OAUTH_AUTHORIZATION_TIMEOUT_MS);
     timer.unref?.();
     const waiter: AuthorizationWaiter = { resolve, reject, timer };
     group.add(waiter);
@@ -250,66 +249,14 @@ export async function waitForPendingMcpOAuthCompletion(
   await waitForCallbackCompletion(serverId, signal);
 }
 
-function isCallbackServerBusy(): boolean {
-  return pendingServers.size > 0 || activeAuth.size > 0 || waiters.size > 0;
-}
-
-function closeCallbackServer(): void {
-  const server = callbackServer;
-  if (!server) return;
-  callbackServer = null;
-  const closing = new Promise<void>((resolve) => {
-    server.close(() => resolve());
-    // 回调页面可能保持 keep-alive 连接；等响应刷完后关掉空闲连接，server.close 才能完成。
-    const timer = setTimeout(() => server.closeIdleConnections?.(), 50);
-    timer.unref?.();
-  });
-  let tracked: Promise<void>;
-  tracked = closing.finally(() => {
-    if (callbackServerClosing === tracked) callbackServerClosing = null;
-  });
-  callbackServerClosing = tracked;
-}
-
-function scheduleCallbackServerClose(): void {
-  if (callbackServerCloseTimer) return;
-  if (!callbackServer || isCallbackServerBusy()) return;
-  callbackServerCloseTimer = setTimeout(() => {
-    callbackServerCloseTimer = null;
-    if (isCallbackServerBusy()) return;
-    closeCallbackServer();
-  }, 100);
-  callbackServerCloseTimer.unref?.();
-}
-
-function ensureCallbackServer(): Promise<void> {
-  if (callbackServerCloseTimer) {
-    clearTimeout(callbackServerCloseTimer);
-    callbackServerCloseTimer = null;
+/** 当前仍在等待用户完成的授权流程（含授权页地址）：渲染层重载后据此恢复「粘贴回调」对话框。 */
+export function listPendingMcpOAuthFlows(): McpOAuthPendingFlowInfo[] {
+  const flows: McpOAuthPendingFlowInfo[] = [];
+  for (const serverId of pendingServers) {
+    const url = pendingAuthorizationUrls.get(serverId);
+    if (url) flows.push({ serverId, url });
   }
-  const closing = callbackServerClosing;
-  return (async () => {
-    if (closing) await closing.catch(() => {});
-    if (callbackServer) return;
-    if (callbackServerPromise) return callbackServerPromise;
-    callbackServerPromise = new Promise<void>((resolve, reject) => {
-      const server = createServer((req, res) => {
-        void handleCallbackRequest(req, res);
-      });
-      server.once("error", (error) => {
-        callbackServerPromise = null;
-        reject(
-          new Error(`Failed to start MCP OAuth callback server: ${extractErrorMessage(error)}`),
-        );
-      });
-      server.listen(MCP_OAUTH_CALLBACK_PORT, "127.0.0.1", () => {
-        callbackServer = server;
-        callbackServerPromise = null;
-        resolve();
-      });
-    });
-    await callbackServerPromise;
-  })();
+  return flows;
 }
 
 async function beginAuthorization(params: {
@@ -346,21 +293,21 @@ async function beginAuthorization(params: {
   try {
     result = await run;
   } catch (error) {
-    pendingServers.delete(serverId);
-    flowIntents.delete(serverId);
-    statusErrors.set(serverId, extractErrorMessage(error));
+    clearPendingFlow(serverId);
+    const message = await describeMcpOAuthError(serverId, error);
+    statusErrors.set(serverId, message);
     notifyMcpOAuthStatus(serverId);
-    scheduleCallbackServerClose();
-    throw error;
+    // SDK 抛出的空 message 错误（如没有 error_description 的 OAuth 错误）经 IPC 只剩一句
+    // "Error"：这里抛出补全后的文案；有 message 的原样抛出。
+    if (error instanceof Error && error.message.trim() !== "") throw error;
+    throw new Error(message, { cause: error });
   }
 
   if (result === "AUTHORIZED") {
-    pendingServers.delete(serverId);
+    clearPendingFlow(serverId);
     statusErrors.delete(serverId);
-    flowIntents.delete(serverId);
     clearMcpOAuthTransientState(serverId);
     notifyMcpOAuthStatus(serverId);
-    scheduleCallbackServerClose();
     return result;
   }
 
@@ -377,11 +324,19 @@ export async function startMcpOAuth(serverId: string): Promise<McpOAuthStatusInf
     throw new Error(`MCP server "${serverId}" is not configured for OAuth.`);
   }
   // 授权已在进行（含设置保存后的自动探测）时不重复发起：第二次 auth() 会覆盖 state / verifier，
-  // 让先打开的授权页回调时 state 不匹配。
-  if (pendingServers.has(serverId) || probes.has(serverId)) return computeStatus(serverId);
+  // 让先打开的授权页回调时 state 不匹配。改为重发一次 mcp-oauth-open-url，让渲染层重新弹出
+  // 对话框（对话框取消只是本地关闭，授权流程本身仍然有效）。
+  if (pendingServers.has(serverId)) {
+    const pendingUrl = pendingAuthorizationUrls.get(serverId);
+    if (pendingUrl) {
+      emitMcpOAuthEvent("mcp-oauth-open-url", { serverId, url: pendingUrl });
+    }
+    return computeStatus(serverId);
+  }
+  if (probes.has(serverId)) return computeStatus(serverId);
   statusErrors.delete(serverId);
   clearLatestMcpHttpChallenge(serverId);
-  await ensureCallbackServer();
+  clearLatestMcpOAuthErrorDetail(serverId);
   await beginAuthorization({
     serverId,
     serverUrl: config.url,
@@ -397,13 +352,140 @@ export async function startMcpOAuth(serverId: string): Promise<McpOAuthStatusInf
 export function clearMcpOAuth(serverId: string): void {
   deleteMcpOAuthCredentials(serverId);
   clearMcpOAuthTransientState(serverId);
-  pendingServers.delete(serverId);
+  clearPendingFlow(serverId);
   statusErrors.delete(serverId);
-  flowIntents.delete(serverId);
   clearLatestMcpHttpChallenge(serverId);
+  clearLatestMcpOAuthErrorDetail(serverId);
   notifyWaiters(serverId, new Error("MCP OAuth authorization was cancelled."));
   notifyMcpOAuthStatus(serverId);
-  scheduleCallbackServerClose();
+}
+
+interface ParsedMcpOAuthCallback {
+  code?: string;
+  state?: string;
+  issuer?: string;
+  error?: string;
+  errorDescription?: string;
+}
+
+/**
+ * 解析用户在回调页复制的授权结果：完整回调地址（query 或 fragment）、
+ * `?code=...&state=...` 以及 `code=...&state=...` 查询串都接受。
+ */
+function parseMcpOAuthCallbackInput(raw: string): ParsedMcpOAuthCallback {
+  const input = raw.trim();
+  if (!input) throw new Error("OAuth callback input is empty.");
+  let params: URLSearchParams | null = null;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(input)) {
+    try {
+      const url = new URL(input);
+      params = url.searchParams;
+      if (!params.has("code") && !params.has("error") && url.hash.length > 1) {
+        const fragment = new URLSearchParams(url.hash.slice(1));
+        if (fragment.has("code") || fragment.has("error")) params = fragment;
+      }
+    } catch {
+      params = null;
+    }
+  }
+  if (!params) {
+    const query = input.replace(/^[?#]/, "");
+    if (!query.includes("=")) {
+      throw new Error(
+        "OAuth callback input must be the callback URL copied from the authorization page.",
+      );
+    }
+    params = new URLSearchParams(query);
+  }
+  const valueOf = (name: string): string | undefined => {
+    const value = params.get(name);
+    if (value === null) return undefined;
+    const trimmed = value.trim();
+    return trimmed === "" ? undefined : trimmed;
+  };
+  return {
+    code: valueOf("code"),
+    state: valueOf("state"),
+    issuer: valueOf("iss"),
+    error: valueOf("error"),
+    errorDescription: valueOf("error_description"),
+  };
+}
+
+/**
+ * 提交用户在 OAuth 回调页复制的授权结果，完成换 token。
+ * 桌面端与 WebUI 共用：浏览器侧拿不到本机回调，靠用户把回调地址粘回来。
+ */
+export async function submitMcpOAuthCallback(
+  serverId: string,
+  callbackInput: string,
+): Promise<McpOAuthStatusInfo> {
+  const config = findMcpServerConfig(serverId);
+  if (!config) throw new Error(`MCP server not found: ${serverId}`);
+  if (config.auth !== "oauth") {
+    throw new Error(`MCP server "${serverId}" is not configured for OAuth.`);
+  }
+  if (!pendingServers.has(serverId)) {
+    throw new Error("No MCP OAuth authorization is in progress for this server.");
+  }
+  const parsed = parseMcpOAuthCallbackInput(callbackInput);
+  // state 必须属于当前 server：既防贴错对话框，也防 CSRF。
+  const expectedState = storedStates.get(serverId);
+  if (!parsed.state || !expectedState || parsed.state !== expectedState) {
+    throw new Error(
+      "OAuth state parameter mismatch. Please start the authorization again from Fello.",
+    );
+  }
+
+  if (parsed.error) {
+    const message = parsed.errorDescription
+      ? `${parsed.error}: ${parsed.errorDescription}`
+      : parsed.error;
+    clearPendingFlow(serverId);
+    clearMcpOAuthTransientState(serverId);
+    statusErrors.set(serverId, message);
+    notifyMcpOAuthStatus(serverId);
+    notifyWaiters(serverId, new Error(`MCP OAuth authorization failed: ${message}`));
+    throw new Error(`MCP OAuth authorization failed: ${message}`);
+  }
+
+  if (!parsed.code) {
+    throw new Error("OAuth callback is missing the authorization code.");
+  }
+
+  const intent = flowIntents.get(serverId);
+  const serverUrl = intent?.serverUrl ?? config.url;
+  try {
+    const provider: OAuthClientProvider = createMcpOAuthProvider(serverId, serverUrl);
+    // 换 token 前清掉发起授权阶段残留的错误响应捕获，失败文案只会用这次换 token 的结果。
+    clearLatestMcpOAuthErrorDetail(serverId);
+    await auth(provider, {
+      serverUrl,
+      authorizationCode: parsed.code,
+      callbackState: parsed.state,
+      callbackIssuer: parsed.issuer,
+      resourceMetadataUrl: intent?.resourceMetadataUrl
+        ? new URL(intent.resourceMetadataUrl)
+        : undefined,
+      scope: intent?.scope,
+      fetchFn: getMcpOAuthRoutedFetch(serverId, serverUrl),
+    });
+    clearPendingFlow(serverId);
+    statusErrors.delete(serverId);
+    clearMcpOAuthTransientState(serverId);
+    clearLatestMcpHttpChallenge(serverId);
+    notifyMcpOAuthStatus(serverId);
+    notifyWaiters(serverId);
+    return computeStatus(serverId);
+  } catch (callbackError) {
+    const message = await describeMcpOAuthError(serverId, callbackError);
+    clearPendingFlow(serverId);
+    clearMcpOAuthTransientState(serverId);
+    statusErrors.set(serverId, message);
+    notifyMcpOAuthStatus(serverId);
+    notifyWaiters(serverId, callbackError);
+    throw new Error(message, { cause: callbackError });
+  }
 }
 
 async function connectMcpServerOnce(
@@ -434,7 +516,7 @@ async function runMcpServerProbe(
   config: HttpMcpServerInfo | SseMcpServerInfo,
 ): Promise<McpOAuthStatusInfo> {
   const markError = (error: unknown): McpOAuthStatusInfo => {
-    statusErrors.set(serverId, extractErrorMessage(error));
+    statusErrors.set(serverId, formatMcpOAuthError(error));
     notifyMcpOAuthStatus(serverId);
     return computeStatus(serverId);
   };
@@ -487,7 +569,8 @@ export async function verifyMcpOAuthServer(serverId: string): Promise<McpOAuthSt
 /**
  * 工具结果 / HTTP 失败带来认证挑战时调用：
  * - 有 refresh_token 且无需升级 scope → SDK 自动 refresh；
- * - 需要用户授权 → 打开浏览器并等回调完成（最多 10 分钟，见 MCP_OAUTH_CALLBACK_TIMEOUT_MS）。
+ * - 需要用户授权 → 打开浏览器并等用户粘贴回调完成（最多 10 分钟，
+ *   见 MCP_OAUTH_AUTHORIZATION_TIMEOUT_MS）。
  */
 export async function authorizeMcpServerForChallenge(params: {
   serverId: string;
@@ -507,7 +590,6 @@ export async function authorizeMcpServerForChallenge(params: {
     await waitForCallbackCompletion(serverId, signal);
     return;
   }
-  await ensureCallbackServer();
 
   const provider = createMcpOAuthProvider(serverId, serverUrl);
   const storedTokens = readMcpOAuthTokens(serverId, serverUrl);
@@ -523,6 +605,7 @@ export async function authorizeMcpServerForChallenge(params: {
   }
 
   clearLatestMcpHttpChallenge(serverId);
+  clearLatestMcpOAuthErrorDetail(serverId);
   await beginAuthorization({
     serverId,
     serverUrl,
@@ -533,154 +616,25 @@ export async function authorizeMcpServerForChallenge(params: {
   });
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function respondHtml(
-  res: ServerResponse,
-  statusCode: number,
-  title: string,
-  message: string,
-): void {
-  const body = `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${escapeHtml(title)}</title>
-<style>
-  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #0b0b0c; color: #e5e5e5; }
-  main { max-width: 420px; padding: 32px; border: 1px solid #2a2a2d; border-radius: 12px; background: #141416; }
-  h1 { font-size: 18px; margin: 0 0 12px; }
-  p { font-size: 14px; line-height: 1.6; margin: 0; color: #a1a1aa; white-space: pre-wrap; word-break: break-word; }
-</style>
-</head>
-<body>
-<main>
-  <h1>${escapeHtml(title)}</h1>
-  <p>${escapeHtml(message)}</p>
-</main>
-</body>
-</html>`;
-  res.writeHead(statusCode, {
-    "Content-Type": "text/html; charset=utf-8",
-    "Cache-Control": "no-store",
-  });
-  res.once("finish", () => scheduleCallbackServerClose());
-  res.end(body);
-}
-
-async function handleCallbackRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  if (!req.url) {
-    respondHtml(res, 400, "无效请求", "缺少 URL。");
-    return;
-  }
-  const url = new URL(req.url, `http://127.0.0.1:${MCP_OAUTH_CALLBACK_PORT}`);
-  if (url.pathname !== "/oauth/callback") {
-    respondHtml(res, 404, "Not Found", "Not Found");
-    return;
-  }
-
-  const state = url.searchParams.get("state") ?? undefined;
-  const code = url.searchParams.get("code") ?? undefined;
-  const issuer = url.searchParams.get("iss") ?? undefined;
-  const error = url.searchParams.get("error") ?? undefined;
-  const errorDescription = url.searchParams.get("error_description") ?? undefined;
-
-  const serverId = state ? stateToServer.get(state) : undefined;
-  const config = serverId ? findMcpServerConfig(serverId) : null;
-  const intent = serverId ? flowIntents.get(serverId) : undefined;
-  const serverUrl = intent?.serverUrl ?? config?.url;
-
-  if (!serverId || !serverUrl) {
-    respondHtml(res, 400, "授权回调无效", "state 校验失败，请回到 Fello 重新发起授权。");
-    return;
-  }
-
-  if (error) {
-    const message = errorDescription ? `${error}: ${errorDescription}` : error;
-    statusErrors.set(serverId, message);
-    pendingServers.delete(serverId);
-    flowIntents.delete(serverId);
-    clearMcpOAuthTransientState(serverId);
-    notifyMcpOAuthStatus(serverId);
-    notifyWaiters(serverId, new Error(`MCP OAuth authorization failed: ${message}`));
-    respondHtml(res, 400, "授权失败", message);
-    return;
-  }
-
-  if (!code) {
-    respondHtml(res, 400, "授权回调无效", "回调中缺少授权码。");
-    return;
-  }
-
-  try {
-    const provider: OAuthClientProvider = createMcpOAuthProvider(serverId, serverUrl);
-    await auth(provider, {
-      serverUrl,
-      authorizationCode: code,
-      callbackState: state,
-      callbackIssuer: issuer,
-      resourceMetadataUrl: intent?.resourceMetadataUrl
-        ? new URL(intent.resourceMetadataUrl)
-        : undefined,
-      scope: intent?.scope,
-      fetchFn: getMcpOAuthRoutedFetch(serverId, serverUrl),
-    });
-    pendingServers.delete(serverId);
-    statusErrors.delete(serverId);
-    flowIntents.delete(serverId);
-    clearMcpOAuthTransientState(serverId);
-    clearLatestMcpHttpChallenge(serverId);
-    notifyMcpOAuthStatus(serverId);
-    notifyWaiters(serverId);
-    respondHtml(res, 200, "授权成功", "授权已完成，可以关闭此页面并返回 Fello。");
-  } catch (callbackError) {
-    const message = extractErrorMessage(callbackError);
-    statusErrors.set(serverId, message);
-    pendingServers.delete(serverId);
-    flowIntents.delete(serverId);
-    clearMcpOAuthTransientState(serverId);
-    notifyMcpOAuthStatus(serverId);
-    notifyWaiters(serverId, callbackError);
-    respondHtml(res, 400, "授权失败", message);
-  }
-}
-
-// 由 provider 在 redirectToAuthorization 时回调：标记 pending、通知 UI 打开浏览器。
+// 由 provider 在 redirectToAuthorization 时回调：标记 pending，并通知渲染层打开浏览器 + 弹出粘贴对话框。
 setMcpOAuthRedirectHandler((serverId, serverUrl, authorizationUrl) => {
   const alreadyPending = pendingServers.has(serverId);
   const intent = flowIntents.get(serverId) ?? { serverId, serverUrl };
   flowIntents.set(serverId, intent);
   pendingServers.add(serverId);
+  pendingAuthorizationUrls.set(serverId, authorizationUrl.toString());
   statusErrors.delete(serverId);
   notifyMcpOAuthStatus(serverId);
   if (alreadyPending) return;
-  // 传输层 401 触发的授权不会经过 startMcpOAuth，这里也要确保回调服务已就绪，
-  // 监听成功后再让浏览器打开授权页，避免回调打到未监听的端口。
-  void ensureCallbackServer()
-    .then(() => {
-      if (!pendingServers.has(serverId)) return;
-      const delivered = emitMcpOAuthEvent("mcp-oauth-open-url", {
-        serverId,
-        url: authorizationUrl.toString(),
-      });
-      // 没有任何窗口 / 客户端收到事件，授权页不会被打开：立刻失败，别让调用方干等到超时。
-      if (!delivered) {
-        failPendingAuthorization(
-          serverId,
-          new Error("No Fello window is available to open the authorization page."),
-        );
-      }
-    })
-    .catch((error) => {
-      failPendingAuthorization(serverId, error);
-      console.warn("[mcp-oauth] Callback server failed to start:", error);
-    });
+  const delivered = emitMcpOAuthEvent("mcp-oauth-open-url", {
+    serverId,
+    url: authorizationUrl.toString(),
+  });
+  // 没有任何窗口 / 客户端收到事件，授权页不会被打开：立刻失败，别让调用方干等到超时。
+  if (!delivered) {
+    failPendingAuthorization(
+      serverId,
+      new Error("No Fello window is available to open the authorization page."),
+    );
+  }
 });
