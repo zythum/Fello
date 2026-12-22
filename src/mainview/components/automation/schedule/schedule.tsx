@@ -30,6 +30,8 @@ import {
 } from "lucide-react";
 import { useMessage } from "../../providers/message";
 import { cn } from "@/lib/utils";
+import { useAppStore } from "../../../store";
+import { useSidebarInlineOpen } from "../../../lib/sidebar-layout";
 
 /** 列表/全选共用的小复选框（只做展示，点击由外层负责） */
 function SelectionCheckbox({
@@ -62,6 +64,10 @@ export function Schedule() {
   const navigate = useNavigate();
   const location = useLocation();
   const { confirm, toast } = useMessage();
+  const sidebarInlineOpen = useSidebarInlineOpen();
+  const isMacApp = useAppStore((s) => s.isMacApp);
+  const isFullScreen = useAppStore((s) => s.isFullScreen);
+  const showMacTrafficLightSpace = isMacApp && !isFullScreen;
 
   const hasTaskRoute = location.pathname.includes("/task/");
 
@@ -386,7 +392,10 @@ export function Schedule() {
     return (
       <main className="flex min-w-0 flex-1 flex-col relative overflow-hidden">
         <div
-          className="h-12 shrink-0 border-b border-border flex items-center gap-1 px-2"
+          className={cn(
+            "h-12 shrink-0 border-b border-border flex items-center gap-1 pr-2 transition-[padding] duration-200",
+            sidebarInlineOpen ? "pl-6" : showMacTrafficLightSpace ? "pl-27" : "pl-12",
+          )}
           style={{ WebkitAppRegion: "drag" }}
         >
           <div style={{ WebkitAppRegion: "no-drag" }}>
@@ -449,7 +458,10 @@ export function Schedule() {
     <main className="flex min-w-0 flex-1 flex-col relative overflow-hidden">
       {/* Header */}
       <div
-        className="h-12 shrink-0 border-b border-border flex items-center gap-1 px-2"
+        className={cn(
+          "h-12 shrink-0 border-b border-border flex items-center gap-1 pr-2 transition-[padding] duration-200",
+          sidebarInlineOpen ? "pl-6" : showMacTrafficLightSpace ? "pl-27" : "pl-12",
+        )}
         style={{ WebkitAppRegion: "drag" }}
       >
         <div style={{ WebkitAppRegion: "no-drag" }}>
