@@ -32,6 +32,7 @@ import { useMessage } from "../../providers/message";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "../../../store";
 import { useSidebarInlineOpen } from "../../../lib/sidebar-layout";
+import { useIsNarrowViewport } from "../../../lib/viewport";
 
 /** 列表/全选共用的小复选框（只做展示，点击由外层负责） */
 function SelectionCheckbox({
@@ -65,6 +66,7 @@ export function Schedule() {
   const location = useLocation();
   const { confirm, toast } = useMessage();
   const sidebarInlineOpen = useSidebarInlineOpen();
+  const isNarrowViewport = useIsNarrowViewport();
   const isMacApp = useAppStore((s) => s.isMacApp);
   const isFullScreen = useAppStore((s) => s.isFullScreen);
   const showMacTrafficLightSpace = isMacApp && !isFullScreen;
@@ -273,6 +275,10 @@ export function Schedule() {
   };
 
   const sortedTasks = [...tasks].sort((a, b) => b.startedAt - a.startedAt);
+  // 窄屏进入任务详情时，头部标题用「schedule 名 · 任务时间」区分当前所在运行
+  const activeTask = hasTaskRoute
+    ? sortedTasks.find((task) => location.pathname.endsWith(`/task/${task.id}`))
+    : null;
   // readAt 缺失属于旧数据，按已读处理；运行中的任务还没有结果可读，不算未读
   const isUnread = (task: Task): boolean => task.status !== "running" && task.readAt === null;
   const unreadCount = tasks.filter(isUnread).length;
@@ -388,6 +394,34 @@ export function Schedule() {
     });
   };
 
+  const handleBack = () => {
+    // 窄屏（<768px）任务详情独占全屏：返回先回到该 schedule 的任务列表。
+    if (isNarrowViewport && hasTaskRoute && scheduleId) {
+      navigate(`/automation/schedule/${scheduleId}`);
+    } else {
+      navigate("/automation");
+    }
+  };
+
+  // 窄屏下「立即触发」收成纯图标，给名称与徽标让出空间
+  const triggerButton = isNarrowViewport ? (
+    <Button
+      variant="default"
+      size="icon"
+      className="size-7 shrink-0"
+      onClick={handleTrigger}
+      title={t("automation.triggerNow", "Trigger now")}
+      aria-label={t("automation.triggerNow", "Trigger now")}
+    >
+      <Play className="size-3" />
+    </Button>
+  ) : (
+    <Button variant="default" size="sm" className="h-7 text-xs shrink-0" onClick={handleTrigger}>
+      <Play className="size-3 mr-1" />
+      {t("automation.triggerNow", "Trigger now")}
+    </Button>
+  );
+
   if (loading) {
     return (
       <main className="flex min-w-0 flex-1 flex-col relative overflow-hidden">
@@ -402,8 +436,8 @@ export function Schedule() {
             <Button
               variant="ghost"
               size="icon"
-              className="size-7 shrink-0"
-              onClick={() => navigate("/automation")}
+              className="size-7 shrink-0 -ml-1"
+              onClick={handleBack}
             >
               <ArrowLeft className="size-3.5" />
             </Button>
@@ -419,15 +453,7 @@ export function Schedule() {
             >
               <Settings2 className="size-3.5" />
             </Button>
-            <Button
-              variant="default"
-              size="sm"
-              className="h-7 text-xs shrink-0"
-              onClick={handleTrigger}
-            >
-              <Play className="size-3 mr-1" />
-              {t("automation.triggerNow", "Trigger now")}
-            </Button>
+            {triggerButton}
           </div>
         </div>
       </main>
@@ -454,6 +480,200 @@ export function Schedule() {
     );
   }
 
+  const taskListElement = (
+    <div className="flex h-full min-h-0 flex-col">
+      {/* List header：与右侧 FileDetail / FilePanel 的 h-10 header 齐平 */}
+      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border pr-2 pl-3">
+        {selectionMode ? (
+          <div
+            key="selection"
+            className="flex min-w-0 flex-1 items-center gap-1 animate-in fade-in-0 duration-150 motion-reduce:animate-none"
+          >
+            <button
+              type="button"
+              onClick={handleSelectAll}
+              title={t("automation.selectAll", "Select all")}
+              className="flex size-3 shrink-0 items-center justify-center"
+            >
+              <SelectionCheckbox
+                checked={allSelected}
+                indeterminate={!allSelected && selectedCount > 0}
+              />
+            </button>
+            <span className="min-w-0 truncate text-[11px] font-medium text-blue-500/80">
+              {t("automation.selectedCount", "{{count}} selected", {
+                count: selectedCount,
+              })}
+            </span>
+            <div className="ml-auto flex shrink-0 items-center gap-0.5">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-6 text-muted-foreground hover:text-foreground"
+                disabled={!hasUnreadSelected}
+                onClick={() => void applyReadState(selectedTasks, true)}
+                title={t("automation.markRead", "Mark as read")}
+              >
+                <MailCheck className="size-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-6 text-muted-foreground hover:text-destructive"
+                disabled={selectedCount === 0}
+                onClick={() => void handleDeleteTasks(selectedTasks)}
+                title={
+                  hasRunningSelected
+                    ? t(
+                        "automation.deleteRunningHint",
+                        "Some selected tasks are still running; their output will be discarded.",
+                      )
+                    : t("automation.delete", "Delete")
+                }
+              >
+                <Trash2 className="size-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-6 text-muted-foreground hover:text-foreground"
+                onClick={exitSelection}
+                title={t("automation.exitSelection", "Exit selection")}
+              >
+                <X className="size-3.5" />
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div
+            key="normal"
+            className="flex min-w-0 flex-1 items-center gap-1 animate-in fade-in-0 duration-150 motion-reduce:animate-none"
+          >
+            <span className="shrink-0 text-[11px] text-muted-foreground ml-4">
+              {t("automation.totalCount", "{{count}} runs", { count: tasks.length })}
+            </span>
+            {unreadCount > 0 && (
+              <span className="shrink-0 text-[11px] font-medium text-blue-500 ml-1.5">
+                {t("automation.unreadCount", "{{count}} unread", { count: unreadCount })}
+              </span>
+            )}
+            <div className="ml-auto">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-6 text-muted-foreground hover:text-foreground"
+                onClick={() => setSelectionMode(true)}
+                title={t("automation.select", "Select")}
+              >
+                <ListChecks className="size-3.5" />
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <ScrollArea className="flex-1 overflow-hidden" viewportClassName="py-2">
+        {sortedTasks.map((task, index) => {
+          // 多选模式下选中项只靠复选框表示，不再加背景和边框
+          const isActive = !selectionMode && location.pathname.endsWith(`/task/${task.id}`);
+          const selected = selectedIds.has(task.id);
+          // 分割线画在每行底部：高亮行自身、以及它上一行的底边都要隐藏，
+          // 用透明边框保留 1px，行高不变
+          const nextTask = sortedTasks[index + 1];
+          const nextIsActive =
+            !selectionMode && !!nextTask && location.pathname.endsWith(`/task/${nextTask.id}`);
+          const hideDividers = isActive || nextIsActive;
+          const unread = isUnread(task);
+          const primary = getTaskPrimary(task);
+          const secondary = getTaskSecondary(task);
+          return (
+            <ContextMenu key={task.id}>
+              <ContextMenuTrigger
+                render={<div />}
+                className={cn(
+                  "group flex min-h-17 cursor-default items-start border-b p-3 pl-1 mx-2 select-none transition-[background-color,box-shadow,border-color] duration-150 motion-reduce:transition-none",
+                  hideDividers ? "border-transparent" : "border-border",
+                  isActive && "bg-accent/70 rounded-sm ring ring-border",
+                )}
+                title={new Date(task.startedAt).toLocaleString(i18n.language)}
+                onClick={() => handleRowClick(task)}
+              >
+                <div className="flex min-w-0 flex-1 items-start gap-1">
+                  {/* 未读点 / 多选复选框共用同一个点位；切换时做入场动画 */}
+                  <span className="flex h-4 w-3 shrink-0 items-center justify-center">
+                    {selectionMode ? (
+                      <span className="flex animate-in items-center justify-center fade-in-0 zoom-in-50 duration-150 motion-reduce:animate-none">
+                        <SelectionCheckbox checked={selected} />
+                      </span>
+                    ) : (
+                      <span className="flex animate-in items-center justify-center fade-in-0 duration-150 motion-reduce:animate-none">
+                        {task.status === "running" ? (
+                          <span className="size-1.5 animate-pulse rounded-full bg-amber-500" />
+                        ) : unread ? (
+                          <span className="size-1.5 rounded-full bg-blue-500" />
+                        ) : null}
+                      </span>
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    {/* 摘要最多两行，固定两行高度，保证所有卡片等高 */}
+                    <p
+                      className={cn(
+                        "h-9 line-clamp-2 text-xs leading-normal transition-colors duration-150 motion-reduce:transition-none",
+                        unread ? "font-medium text-foreground" : "text-foreground/80",
+                        isActive && "text-accent-foreground",
+                      )}
+                    >
+                      {primary}
+                    </p>
+                    <div className="mt-1 flex items-baseline gap-2">
+                      <span
+                        className={cn(
+                          "min-w-0 flex-1 truncate text-[11px] leading-4",
+                          task.status === "error"
+                            ? "text-destructive/80"
+                            : "text-muted-foreground/60",
+                        )}
+                      >
+                        {secondary}
+                      </span>
+                      <span className="shrink-0 text-[11px] leading-4 tabular-nums text-muted-foreground/60">
+                        {formatTaskWhen(task.startedAt)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </ContextMenuTrigger>
+              <ContextMenuContent>
+                {/* 右键操作只作用于当前任务，不跟随多选 */}
+                {task.status !== "running" &&
+                  (unread ? (
+                    <ContextMenuItem onClick={() => void applyReadState([task], true)}>
+                      <MailCheck className="size-3.5 mr-2" />
+                      {t("automation.markRead", "Mark as read")}
+                    </ContextMenuItem>
+                  ) : (
+                    <ContextMenuItem onClick={() => void applyReadState([task], false)}>
+                      <Mail className="size-3.5 mr-2" />
+                      {t("automation.markUnread", "Mark as unread")}
+                    </ContextMenuItem>
+                  ))}
+                {task.status !== "running" && <ContextMenuSeparator />}
+                <ContextMenuItem
+                  variant="destructive"
+                  onClick={() => void handleDeleteTasks([task])}
+                >
+                  <Trash2 className="size-3.5 mr-2" />
+                  {t("automation.delete", "Delete")}
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
+          );
+        })}
+      </ScrollArea>
+    </div>
+  );
+
   return (
     <main className="flex min-w-0 flex-1 flex-col relative overflow-hidden">
       {/* Header */}
@@ -468,31 +688,43 @@ export function Schedule() {
           <Button
             variant="ghost"
             size="icon"
-            className="size-7 shrink-0"
-            onClick={() => navigate("/automation")}
+            className="size-7 shrink-0 -ml-1"
+            onClick={handleBack}
           >
             <ArrowLeft className="size-3.5" />
           </Button>
         </div>
         <div className="flex items-center gap-2 flex-1 min-w-0">
-          <h1 className="text-sm font-medium truncate">{schedule.name}</h1>
-          <Badge variant="outline" className="px-1 text-[9px] leading-none uppercase shrink-0">
-            {schedule.agentId}
-          </Badge>
-          {schedule.cron.type === "cron" && schedule.remainingRuns !== null && (
-            <Badge
-              variant="outline"
-              className={`px-1 text-[9px] leading-none shrink-0 ${
-                schedule.remainingRuns === 0
-                  ? "border-destructive/40 text-destructive"
-                  : "text-muted-foreground"
-              }`}
-            >
-              {t("automation.remainingRunsCount", "{{count}} runs left", {
-                count: schedule.remainingRuns,
-              })}
+          <h1 className="flex min-w-0 items-baseline gap-1.5">
+            <span className="min-w-0 truncate text-sm font-medium">{schedule.name}</span>
+            {isNarrowViewport && activeTask && (
+              // 只给变化的任务时间做淡入，schedule 名称保持不变、不跟着闪
+              <span className="shrink-0 text-xs text-muted-foreground animate-in fade-in-0 duration-150 motion-reduce:animate-none">
+                · {formatTaskWhen(activeTask.startedAt)}
+              </span>
+            )}
+          </h1>
+          {!isNarrowViewport && (
+            <Badge variant="outline" className="px-1 text-[9px] leading-none uppercase shrink-0">
+              {schedule.agentId}
             </Badge>
           )}
+          {!(isNarrowViewport && activeTask) &&
+            schedule.cron.type === "cron" &&
+            schedule.remainingRuns !== null && (
+              <Badge
+                variant="outline"
+                className={`px-1 text-[9px] leading-none shrink-0 ${
+                  schedule.remainingRuns === 0
+                    ? "border-destructive/40 text-destructive"
+                    : "text-muted-foreground"
+                }`}
+              >
+                {t("automation.remainingRunsCount", "{{count}} runs left", {
+                  count: schedule.remainingRuns,
+                })}
+              </Badge>
+            )}
         </div>
         <div className="text-xs text-muted-foreground hidden sm:block shrink-0 mr-2">
           {schedule.cron.type === "once"
@@ -531,15 +763,7 @@ export function Schedule() {
           >
             <Settings2 className="size-3.5" />
           </Button>
-          <Button
-            variant="default"
-            size="sm"
-            className="h-7 text-xs shrink-0"
-            onClick={handleTrigger}
-          >
-            <Play className="size-3 mr-1" />
-            {t("automation.triggerNow", "Trigger now")}
-          </Button>
+          {triggerButton}
         </div>
       </div>
 
@@ -556,6 +780,15 @@ export function Schedule() {
             )}
           </p>
         </div>
+      ) : isNarrowViewport ? (
+        // 窄屏（<768px）：任务列表与任务详情二选一占满全宽
+        hasTaskRoute ? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <Outlet />
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{taskListElement}</div>
+        )
       ) : (
         <ResizablePanelGroup className="flex-1 min-h-0">
           {/* Left: Task list */}
@@ -566,199 +799,7 @@ export function Schedule() {
             minSize={260}
             maxSize={400}
           >
-            <div className="h-full flex flex-col">
-              {/* List header：与右侧 FileDetail / FilePanel 的 h-10 header 齐平 */}
-              <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border pr-2 pl-3">
-                {selectionMode ? (
-                  <div
-                    key="selection"
-                    className="flex min-w-0 flex-1 items-center gap-1 animate-in fade-in-0 duration-150 motion-reduce:animate-none"
-                  >
-                    <button
-                      type="button"
-                      onClick={handleSelectAll}
-                      title={t("automation.selectAll", "Select all")}
-                      className="flex size-3 shrink-0 items-center justify-center"
-                    >
-                      <SelectionCheckbox
-                        checked={allSelected}
-                        indeterminate={!allSelected && selectedCount > 0}
-                      />
-                    </button>
-                    <span className="min-w-0 truncate text-[11px] font-medium text-blue-500/80">
-                      {t("automation.selectedCount", "{{count}} selected", {
-                        count: selectedCount,
-                      })}
-                    </span>
-                    <div className="ml-auto flex shrink-0 items-center gap-0.5">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-6 text-muted-foreground hover:text-foreground"
-                        disabled={!hasUnreadSelected}
-                        onClick={() => void applyReadState(selectedTasks, true)}
-                        title={t("automation.markRead", "Mark as read")}
-                      >
-                        <MailCheck className="size-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-6 text-muted-foreground hover:text-destructive"
-                        disabled={selectedCount === 0}
-                        onClick={() => void handleDeleteTasks(selectedTasks)}
-                        title={
-                          hasRunningSelected
-                            ? t(
-                                "automation.deleteRunningHint",
-                                "Some selected tasks are still running; their output will be discarded.",
-                              )
-                            : t("automation.delete", "Delete")
-                        }
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-6 text-muted-foreground hover:text-foreground"
-                        onClick={exitSelection}
-                        title={t("automation.exitSelection", "Exit selection")}
-                      >
-                        <X className="size-3.5" />
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div
-                    key="normal"
-                    className="flex min-w-0 flex-1 items-center gap-1 animate-in fade-in-0 duration-150 motion-reduce:animate-none"
-                  >
-                    <span className="shrink-0 text-[11px] text-muted-foreground ml-4">
-                      {t("automation.totalCount", "{{count}} runs", { count: tasks.length })}
-                    </span>
-                    {unreadCount > 0 && (
-                      <span className="shrink-0 text-[11px] font-medium text-blue-500 ml-1.5">
-                        {t("automation.unreadCount", "{{count}} unread", { count: unreadCount })}
-                      </span>
-                    )}
-                    <div className="ml-auto">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-6 text-muted-foreground hover:text-foreground"
-                        onClick={() => setSelectionMode(true)}
-                        title={t("automation.select", "Select")}
-                      >
-                        <ListChecks className="size-3.5" />
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <ScrollArea className="flex-1 overflow-hidden" viewportClassName="py-2">
-                {sortedTasks.map((task, index) => {
-                  // 多选模式下选中项只靠复选框表示，不再加背景和边框
-                  const isActive = !selectionMode && location.pathname.endsWith(`/task/${task.id}`);
-                  const selected = selectedIds.has(task.id);
-                  // 分割线画在每行底部：高亮行自身、以及它上一行的底边都要隐藏，
-                  // 用透明边框保留 1px，行高不变
-                  const nextTask = sortedTasks[index + 1];
-                  const nextIsActive =
-                    !selectionMode &&
-                    !!nextTask &&
-                    location.pathname.endsWith(`/task/${nextTask.id}`);
-                  const hideDividers = isActive || nextIsActive;
-                  const unread = isUnread(task);
-                  const primary = getTaskPrimary(task);
-                  const secondary = getTaskSecondary(task);
-                  return (
-                    <ContextMenu key={task.id}>
-                      <ContextMenuTrigger
-                        render={<div />}
-                        className={cn(
-                          "group flex min-h-17 cursor-default items-start border-b p-3 pl-1 mx-2 select-none transition-[background-color,box-shadow,border-color] duration-150 motion-reduce:transition-none",
-                          hideDividers ? "border-transparent" : "border-border",
-                          isActive && "bg-accent/70 rounded-sm ring ring-border",
-                        )}
-                        title={new Date(task.startedAt).toLocaleString(i18n.language)}
-                        onClick={() => handleRowClick(task)}
-                      >
-                        <div className="flex min-w-0 flex-1 items-start gap-1">
-                          {/* 未读点 / 多选复选框共用同一个点位；切换时做入场动画 */}
-                          <span className="flex h-4 w-3 shrink-0 items-center justify-center">
-                            {selectionMode ? (
-                              <span className="flex animate-in items-center justify-center fade-in-0 zoom-in-50 duration-150 motion-reduce:animate-none">
-                                <SelectionCheckbox checked={selected} />
-                              </span>
-                            ) : (
-                              <span className="flex animate-in items-center justify-center fade-in-0 duration-150 motion-reduce:animate-none">
-                                {task.status === "running" ? (
-                                  <span className="size-1.5 animate-pulse rounded-full bg-amber-500" />
-                                ) : unread ? (
-                                  <span className="size-1.5 rounded-full bg-blue-500" />
-                                ) : null}
-                              </span>
-                            )}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            {/* 摘要最多两行，固定两行高度，保证所有卡片等高 */}
-                            <p
-                              className={cn(
-                                "h-9 line-clamp-2 text-xs leading-normal transition-colors duration-150 motion-reduce:transition-none",
-                                unread ? "font-medium text-foreground" : "text-foreground/80",
-                                isActive && "text-accent-foreground",
-                              )}
-                            >
-                              {primary}
-                            </p>
-                            <div className="mt-1 flex items-baseline gap-2">
-                              <span
-                                className={cn(
-                                  "min-w-0 flex-1 truncate text-[11px] leading-4",
-                                  task.status === "error"
-                                    ? "text-destructive/80"
-                                    : "text-muted-foreground/60",
-                                )}
-                              >
-                                {secondary}
-                              </span>
-                              <span className="shrink-0 text-[11px] leading-4 tabular-nums text-muted-foreground/60">
-                                {formatTaskWhen(task.startedAt)}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </ContextMenuTrigger>
-                      <ContextMenuContent>
-                        {/* 右键操作只作用于当前任务，不跟随多选 */}
-                        {task.status !== "running" &&
-                          (unread ? (
-                            <ContextMenuItem onClick={() => void applyReadState([task], true)}>
-                              <MailCheck className="size-3.5 mr-2" />
-                              {t("automation.markRead", "Mark as read")}
-                            </ContextMenuItem>
-                          ) : (
-                            <ContextMenuItem onClick={() => void applyReadState([task], false)}>
-                              <Mail className="size-3.5 mr-2" />
-                              {t("automation.markUnread", "Mark as unread")}
-                            </ContextMenuItem>
-                          ))}
-                        {task.status !== "running" && <ContextMenuSeparator />}
-                        <ContextMenuItem
-                          variant="destructive"
-                          onClick={() => void handleDeleteTasks([task])}
-                        >
-                          <Trash2 className="size-3.5 mr-2" />
-                          {t("automation.delete", "Delete")}
-                        </ContextMenuItem>
-                      </ContextMenuContent>
-                    </ContextMenu>
-                  );
-                })}
-              </ScrollArea>
-            </div>
+            {taskListElement}
           </ResizablePanel>
 
           {<ResizableHandle className="bg-border/70" />}

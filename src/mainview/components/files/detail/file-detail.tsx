@@ -1,4 +1,4 @@
-import { memo, Suspense, useCallback, useEffect, useState } from "react";
+import { memo, Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw, Code, FolderOpen } from "lucide-react";
 import { FileIcon } from "../../common/file-icon";
@@ -45,6 +45,8 @@ export interface FileDetailProps {
    * - `secondary`：嵌入其他页面内容区的二级标题（h-10，与文件面板 header 齐平，不参与拖拽）
    */
   headerLevel?: "primary" | "secondary";
+  /** Extra controls rendered after the back/forward buttons (e.g. narrow-screen file tree toggle). */
+  headerActions?: ReactNode;
 }
 
 function FileDetailImpl({
@@ -52,6 +54,7 @@ function FileDetailImpl({
   file,
   showAddToChat = true,
   headerLevel = "primary",
+  headerActions,
 }: FileDetailProps) {
   const { t } = useTranslation();
   const editorName = useAppStore((s) => s.editor.name);
@@ -127,6 +130,7 @@ function FileDetailImpl({
             </div>
           )
         }
+        trailingActions={headerActions}
       >
         <FileIcon name={filePath} className="size-4 shrink-0 text-muted-foreground/80" />
         <span className="min-w-0 truncate text-xs leading-tight text-foreground/60">

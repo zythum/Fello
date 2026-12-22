@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { FileText, FileX, LoaderCircle } from "lucide-react";
+import { FileText, FileX, Folders, LoaderCircle } from "lucide-react";
 import { request, subscribe, type BackendEvents } from "../../../backend";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
 import { FileDetail } from "../../files/detail/file-detail";
 import { DetailFrame } from "../../common/detail-frame";
 import { FilePanel } from "../../files/panel/file-panel";
 import { useDetailHistory } from "../../../lib/detail-history";
+import { useIsNarrowViewport } from "../../../lib/viewport";
 
 const CONVERSATION_FILE = ".fello-conversation.json";
 const README_FILE = "readme.md";
@@ -31,7 +34,7 @@ function pickDefaultFile(files: string[]): string | null {
 const isSameFile = (a: string, b: string) => a === b;
 
 /** Empty state shown in the detail column before a file is selected. */
-function EmptyPreview({ hasFiles }: { hasFiles: boolean }) {
+function EmptyPreview({ hasFiles, onOpenFiles }: { hasFiles: boolean; onOpenFiles?: () => void }) {
   const { t } = useTranslation();
   return (
     <div className="flex h-full flex-col">
@@ -41,6 +44,18 @@ function EmptyPreview({ hasFiles }: { hasFiles: boolean }) {
         <span className="text-xs font-medium text-muted-foreground">
           {t("fileDetail.preview", "Preview")}
         </span>
+        {onOpenFiles && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="ml-auto size-6 text-muted-foreground hover:text-foreground"
+            onClick={onOpenFiles}
+            title={t("filePanel.title")}
+            aria-label={t("filePanel.title")}
+          >
+            <Folders className="size-3.5" />
+          </Button>
+        )}
       </div>
       <div className="flex flex-1 flex-col items-center justify-center text-muted-foreground">
         <div className="mb-4 -mt-10 flex size-12 items-center justify-center rounded-full bg-muted">
@@ -66,6 +81,8 @@ function EmptyPreview({ hasFiles }: { hasFiles: boolean }) {
  */
 export function Task() {
   const { scheduleId, taskId } = useParams<{ scheduleId: string; taskId: string }>();
+  const { t } = useTranslation();
+  const isNarrowViewport = useIsNarrowViewport();
   const [project, setProject] = useState<TaskProject | null>(null);
   const [hasFiles, setHasFiles] = useState(false);
   // Back/forward history of previewed files. Reset on every load (task switch or refresh).
@@ -74,6 +91,10 @@ export function Task() {
   const selectedFile = fileHistory.current;
   const [loading, setLoading] = useState(true);
   const [refreshToken, setRefreshToken] = useState(0);
+  // 窄屏文件树改为右侧抽屉：key 变化（切任务 / 拉宽回桌面）时自动关闭。
+  const filePanelDrawerKey = `${taskId ?? ""}:${isNarrowViewport ? "narrow" : "wide"}`;
+  const [filePanelDrawerFor, setFilePanelDrawerFor] = useState<string | null>(null);
+  const filePanelDrawerOpen = filePanelDrawerFor === filePanelDrawerKey;
   const projectId = project?.projectId ?? null;
   // Stable FileSource: FileDetail is memoized and should not re-render just
   // because the task page created a fresh object literal.
@@ -134,6 +155,33 @@ export function Task() {
     return () => subscribe.off("task-update", handler);
   }, [scheduleId, taskId, load]);
 
+  // 窄屏文件树开关按钮：桌面端文件树内联展示，不注入。
+  const filePanelToggle = useMemo(
+    () =>
+      isNarrowViewport ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-6 text-muted-foreground hover:text-foreground"
+          onClick={() => setFilePanelDrawerFor(filePanelDrawerKey)}
+          title={t("filePanel.title")}
+          aria-label={t("filePanel.title")}
+        >
+          <Folders className="size-3.5" />
+        </Button>
+      ) : undefined,
+    [isNarrowViewport, filePanelDrawerKey, t],
+  );
+
+  const handlePreviewFile = useCallback(
+    (file: string) => {
+      pushFile(file);
+      // 窄屏文件树是抽屉，选中文件后收起，让文件详情可见
+      if (isNarrowViewport) setFilePanelDrawerFor(null);
+    },
+    [pushFile, isNarrowViewport],
+  );
+
   if (loading) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -144,6 +192,61 @@ export function Task() {
 
   if (!project || !scheduleId || !taskId) {
     return <EmptyPreview hasFiles={false} />;
+  }
+
+  const filePanelElement = (
+    <FilePanel
+      projectId={project.projectId}
+      cwd={project.cwd}
+      previewFileId={selectedFile}
+      onPreviewFile={handlePreviewFile}
+      refreshToken={refreshToken}
+      persistOpenFolders={false}
+      showAddToChat={false}
+      hiddenPaths={TASK_HIDDEN_PATHS}
+    />
+  );
+
+  if (isNarrowViewport) {
+    // 窄屏（<768px）：文件详情占满全宽，文件树收进右侧 Sheet 抽屉。
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        {selectedFile ? (
+          <DetailFrame compact={false} history={fileHistory}>
+            <FileDetail
+              source={fileSource}
+              file={selectedFile}
+              showAddToChat={false}
+              // 自动化里这是二级标题：与右侧 FilePanel 的 header 齐平，且不参与窗口拖拽
+              headerLevel="secondary"
+              headerActions={filePanelToggle}
+            />
+          </DetailFrame>
+        ) : (
+          <EmptyPreview
+            hasFiles={hasFiles}
+            onOpenFiles={() => setFilePanelDrawerFor(filePanelDrawerKey)}
+          />
+        )}
+        {/* 抽屉顶部空出 Schedule 头部（h-12）的高度，文件树标题行与左侧 FileDetail 标题行对齐 */}
+        <Sheet
+          open={filePanelDrawerOpen}
+          onOpenChange={(open) => setFilePanelDrawerFor(open ? filePanelDrawerKey : null)}
+        >
+          <SheetContent
+            side="right"
+            showCloseButton={false}
+            keepMounted
+            overlayClassName="bg-black/30"
+            className="w-80 gap-0 bg-background p-0 data-[side=right]:w-80 data-[side=right]:max-w-[85vw]"
+          >
+            {/* 与 Schedule 头部（h-12）等高并延续其底边分割线；文件树标题行与左侧 FileDetail 标题行对齐 */}
+            <div className="h-12 shrink-0 border-b border-border" />
+            <div className="flex min-h-0 flex-1 flex-col">{filePanelElement}</div>
+          </SheetContent>
+        </Sheet>
+      </div>
+    );
   }
 
   return (
@@ -171,16 +274,7 @@ export function Task() {
         minSize={250}
         maxSize={400}
       >
-        <FilePanel
-          projectId={project.projectId}
-          cwd={project.cwd}
-          previewFileId={selectedFile}
-          onPreviewFile={pushFile}
-          refreshToken={refreshToken}
-          persistOpenFolders={false}
-          showAddToChat={false}
-          hiddenPaths={TASK_HIDDEN_PATHS}
-        />
+        {filePanelElement}
       </ResizablePanel>
     </ResizablePanelGroup>
   );

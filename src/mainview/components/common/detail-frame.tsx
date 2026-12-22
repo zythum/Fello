@@ -79,6 +79,8 @@ interface DetailHeaderProps {
   children: ReactNode;
   /** Extra controls shown before the back/forward and close buttons. */
   actions?: ReactNode;
+  /** Extra controls shown after the back/forward buttons (before the close button). */
+  trailingActions?: ReactNode;
   /**
    * - `primary`: the title bar of a standalone detail panel (h-12, draggable window region)
    * - `secondary`: a sub-header inside other page content (h-10, not draggable)
@@ -87,7 +89,12 @@ interface DetailHeaderProps {
 }
 
 /** The shared detail header: window chrome spacing, history buttons and the close button. */
-export function DetailHeader({ children, actions, level = "primary" }: DetailHeaderProps) {
+export function DetailHeader({
+  children,
+  actions,
+  trailingActions,
+  level = "primary",
+}: DetailHeaderProps) {
   const { compact, onClose, history } = useContext(DetailFrameContext);
   const { t } = useTranslation();
   const sidebarInlineOpen = useSidebarInlineOpen();
@@ -109,6 +116,7 @@ export function DetailHeader({ children, actions, level = "primary" }: DetailHea
       <div className="flex shrink-0 items-center gap-2">
         {actions}
         {history && (history.canBack || history.canForward) && <HistoryButtons history={history} />}
+        {trailingActions}
         {onClose && (
           <button
             type="button"
