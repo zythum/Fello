@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Fello · MCP OAuth</title>
+    <style>
+      :root {
+        color-scheme: dark light;
+        --bg: #0b0b0c;
+        --card: #141416;
+        --border: #2a2a2d;
+        --text: #e5e5e5;
+        --muted: #a1a1aa;
+        --accent: #e5e5e5;
+        --accent-text: #0b0b0c;
+        --danger: #f87171;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #f4f4f5;
+          --card: #ffffff;
+          --border: #e4e4e7;
+          --text: #18181b;
+          --muted: #71717a;
+          --accent: #18181b;
+          --accent-text: #ffffff;
+          --danger: #dc2626;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Microsoft YaHei", sans-serif;
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: var(--bg);
+        color: var(--text);
+      }
+      main {
+        width: 100%;
+        max-width: 560px;
+        padding: 28px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--card);
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0 0 10px;
+      }
+      p {
+        font-size: 14px;
+        line-height: 1.6;
+        margin: 0 0 14px;
+        color: var(--muted);
+      }
+      .detail {
+        font-size: 13px;
+        line-height: 1.5;
+        margin: 0 0 14px;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        color: var(--danger);
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      textarea {
+        width: 100%;
+        min-height: 96px;
+        resize: vertical;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: transparent;
+        color: var(--text);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        line-height: 1.5;
+        word-break: break-all;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 12px;
+      }
+      button {
+        font: inherit;
+        font-size: 13px;
+        padding: 8px 14px;
+        border-radius: 8px;
+        border: 0;
+        background: var(--accent);
+        color: var(--accent-text);
+        cursor: pointer;
+      }
+      button:active {
+        opacity: 0.8;
+      }
+      #copied {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      ol {
+        font-size: 13px;
+        line-height: 1.7;
+        color: var(--muted);
+        margin: 16px 0 0;
+        padding-left: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1 id="title"></h1>
+      <p id="hint"></p>
+      <pre id="detail" class="detail" hidden></pre>
+      <textarea id="callback-url" readonly spellcheck="false"></textarea>
+      <div class="row">
+        <button id="copy" type="button"></button>
+        <span id="copied" aria-live="polite"></span>
+      </div>
+      <ol id="steps"></ol>
+    </main>
+    <script>
+      (function () {
+        var zh = (navigator.language || "").toLowerCase().indexOf("zh") === 0;
+        var text = zh
+          ? {
+              title: "MCP OAuth 回调",
+              hint: "请复制下面的回调地址，回到 Fello 粘贴并完成授权。",
+              errorTitle: "授权未完成",
+              errorHint:
+                "授权服务器返回了错误。把下面的回调地址复制回 Fello，可以查看具体原因并重新发起授权。",
+              errorLabel: "错误信息",
+              emptyTitle: "缺少授权回调参数",
+              emptyHint: "这个页面是 Fello 的 MCP OAuth 回调页。请回到 Fello 重新发起授权。",
+              copy: "复制",
+              copied: "已复制",
+              copyFailed: "复制失败，请手动全选复制",
+              step1: "复制上面的回调地址。",
+              step2: "回到 Fello，在授权对话框里粘贴并确认。",
+              privacy: "授权码只显示在这个页面上，不会上传，也不会保存。",
+            }
+          : {
+              title: "MCP OAuth callback",
+              hint: "Copy the callback URL below, then paste it into Fello to finish signing in.",
+              errorTitle: "Authorization not completed",
+              errorHint:
+                "The authorization server returned an error. Copy the callback URL below back into Fello to see the details and start again.",
+              errorLabel: "Error",
+              emptyTitle: "Missing callback parameters",
+              emptyHint:
+                "This page is Fello's MCP OAuth callback page. Go back to Fello and start the authorization again.",
+              copy: "Copy",
+              copied: "Copied",
+              copyFailed: "Copy failed. Select the text and copy it manually.",
+              step1: "Copy the callback URL above.",
+              step2: "Go back to Fello, paste it into the authorization dialog and confirm.",
+              privacy:
+                "The authorization code is only shown on this page. It is not uploaded or stored.",
+            };
+
+        var url = new URL(location.href);
+        var params = url.searchParams;
+        var hasCode = !!params.get("code");
+        var error = params.get("error");
+        var errorDescription = params.get("error_description");
+
+        var title = document.getElementById("title");
+        var hint = document.getElementById("hint");
+        var detail = document.getElementById("detail");
+        var textarea = document.getElementById("callback-url");
+        var copyButton = document.getElementById("copy");
+        var copied = document.getElementById("copied");
+        var steps = document.getElementById("steps");
+
+        if (error) {
+          title.textContent = text.errorTitle;
+          hint.textContent = text.errorHint;
+          detail.hidden = false;
+          detail.textContent =
+            text.errorLabel + ": " + (errorDescription ? error + ": " + errorDescription : error);
+        } else if (hasCode) {
+          title.textContent = text.title;
+          hint.textContent = text.hint;
+        } else {
+          title.textContent = text.emptyTitle;
+          hint.textContent = text.emptyHint;
+        }
+
+        textarea.value = location.href;
+        copyButton.textContent = text.copy;
+
+        var list = [text.step1, text.step2, text.privacy];
+        for (var i = 0; i < list.length; i += 1) {
+          var item = document.createElement("li");
+          item.textContent = list[i];
+          steps.appendChild(item);
+        }
+
+        function showCopied(message) {
+          copied.textContent = message;
+          setTimeout(function () {
+            copied.textContent = "";
+          }, 2000);
+        }
+
+        function fallbackCopy() {
+          textarea.focus();
+          textarea.select();
+          textarea.setSelectionRange(0, textarea.value.length);
+          try {
+            if (document.execCommand("copy")) {
+              showCopied(text.copied);
+              return;
+            }
+          } catch (err) {
+            // ignore
+          }
+          showCopied(text.copyFailed);
+        }
+
+        copyButton.addEventListener("click", function () {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(location.href).then(
+              function () {
+                showCopied(text.copied);
+              },
+              fallbackCopy,
+            );
+            return;
+          }
+          fallbackCopy();
+        });
+      })();
+    </script>
+  </body>
+</html>
