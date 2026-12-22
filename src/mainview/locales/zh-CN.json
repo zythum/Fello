@@ -1430,5 +1430,9 @@
     "submitting": "正在完成…",
     "emptyInput": "请粘贴从授权页复制的回调地址。",
     "failed": "完成授权失败。"
+  },
+  "webUI": {
+    "authErrorTitle": "访问链接无效或已过期",
+    "authErrorBody": "此 Fello WebUI 访问链接无效或已过期。请在 Fello 的「设置 → WebUI」中重新扫码，或复制最新的访问地址后打开。"
   }
 }

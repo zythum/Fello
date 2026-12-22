@@ -96,6 +96,9 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
+  touch-action: pan-x pan-y;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
 }
 
 

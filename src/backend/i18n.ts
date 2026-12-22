@@ -41,6 +41,12 @@ function syncLanguage(): void {
   }
 }
 
+/** Get the current language code (synced from settings). */
+export function getLanguage(): SupportedLang {
+  syncLanguage();
+  return currentLanguage;
+}
+
 /** Translate a key with optional interpolation values. */
 export function t(key: string, options?: Record<string, unknown>): string {
   syncLanguage();

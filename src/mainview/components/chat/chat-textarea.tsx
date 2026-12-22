@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -50,6 +51,8 @@ import { useAppStore, type StagedAttachmentInfo } from "../../store";
 import { isWebUI } from "../../backend";
 import { electron } from "../../electron";
 import { useSessionById } from "../../lib/session-selectors";
+import { inputFontSize } from "../../lib/input-font-size";
+import { useIsCoarsePointer } from "../../lib/viewport";
 import {
   useAtSuggestions,
   useFileSuggestions,
@@ -611,6 +614,16 @@ export function ChatTextarea({
   const snippets = useAppStore((s) => s.snippets);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const compact = variant === "compact";
+  const isCoarsePointer = useIsCoarsePointer();
+  // 触屏 / 移动端输入区字号抬到 16px，避免 iOS 聚焦时缩放页面（control 与 textarea 同步）
+  const mentionsInputStyle = useMemo(
+    () =>
+      withMobileInputFontSize(
+        variant === "compact" ? compactMentionsInputStyle : chatMentionsInputStyle,
+        isCoarsePointer,
+      ),
+    [variant, isCoarsePointer],
+  );
   const session = useSessionById(sessionId);
   const effectiveProjectId = session?.projectId ?? projectId;
   const effectiveProjectCwd = session?.cwd ?? projectCwd;
@@ -910,7 +923,7 @@ export function ChatTextarea({
             placeholder={placeholder}
             disabled={disabled}
             aria-label={t("chatInput.messageInput", "Message input")}
-            style={variant === "compact" ? compactMentionsInputStyle : chatMentionsInputStyle}
+            style={mentionsInputStyle}
             className="chat-mentions-input"
             autoCorrect="off"
             autoComplete="off"
@@ -1442,3 +1455,31 @@ const compactMentionsInputStyle: MentionsInputStyle = {
   },
   suggestions: suggestionsStyle,
 };
+
+/**
+ * 移动端（coarse pointer）下把 react-mentions 的 control 与 textarea 字号统一抬到 16px：
+ * 两者字号必须一致，否则高亮层（highlighter）与 textarea 排版会错位；
+ * 同时避免 iOS Safari / WKWebView 聚焦时自动缩放页面。
+ */
+function withMobileInputFontSize(style: MentionsInputStyle, mobile: boolean): MentionsInputStyle {
+  if (!mobile) return style;
+  const controlFontSize = typeof style.control?.fontSize === "number" ? style.control.fontSize : 13;
+  const inputSize =
+    typeof style["&multiLine"]?.input?.fontSize === "number"
+      ? style["&multiLine"].input.fontSize
+      : 13;
+  return {
+    ...style,
+    control: {
+      ...style.control,
+      fontSize: inputFontSize(controlFontSize, mobile),
+    },
+    "&multiLine": {
+      ...style["&multiLine"],
+      input: {
+        ...style["&multiLine"]?.input,
+        fontSize: inputFontSize(inputSize, mobile),
+      },
+    },
+  };
+}

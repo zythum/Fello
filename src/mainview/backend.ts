@@ -1,5 +1,6 @@
 import type { FelloIPCSchema } from "../shared/schema";
 import { generateUUID } from "./lib/utils";
+import { showWebUIAuthErrorPage } from "./lib/webui-auth-error";
 
 // --- Typed event emitter ---
 
@@ -62,6 +63,12 @@ let wsReadyPromise: Promise<void> | null = null;
 let msgId = 0;
 const wsCallbacks = new Map<number, { resolve: (val: any) => void; reject: (err: any) => void }>();
 
+/** WebUI 模式下 URL 是否缺少 token（由 main.tsx 在挂载 App 前拦截，避免页面空转）。 */
+export const webUIMissingToken = (() => {
+  if (!isWebUI) return false;
+  return !new URLSearchParams(window.location.search).get("token");
+})();
+
 if (isWebUI) {
   const urlParams = new URLSearchParams(window.location.search);
   const token = urlParams.get("token");
@@ -95,6 +102,13 @@ if (isWebUI) {
       } catch (err) {
         console.error("Failed to parse WS message", err);
       }
+    };
+
+    ws.onclose = (event) => {
+      if (event.code !== 4001) return;
+      for (const cb of wsCallbacks.values()) cb.reject(new Error("Unauthorized"));
+      wsCallbacks.clear();
+      showWebUIAuthErrorPage();
     };
   } else {
     console.error("WebUI mode: No token found in URL");

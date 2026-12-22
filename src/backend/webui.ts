@@ -8,6 +8,8 @@ import { createReadStream, type Stats } from "fs";
 import { readFile, stat } from "fs/promises";
 import { parseFileRoute, serveRoute } from "./file-routes";
 import type { FelloIPCSchema } from "../shared/schema";
+import { buildWebUIAuthErrorHtml } from "../shared/webui-auth-error-html";
+import { getLanguage, t } from "./i18n";
 import { extractErrorMessage } from "./utils";
 import * as mimeTypes from "mime-types";
 import type { BackendHandlers } from "./types";
@@ -194,6 +196,21 @@ export function createWebUIModule(): WebUIModule {
         res.end("Unauthorized");
       };
 
+      // 浏览器页面请求未通过 token 校验：返回可读的 HTML 错误页（非机器调用）
+      const unauthorizedPage = () => {
+        res.writeHead(401, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        res.end(
+          buildWebUIAuthErrorHtml({
+            lang: getLanguage(),
+            title: t("webUI.authErrorTitle"),
+            body: t("webUI.authErrorBody"),
+          }),
+        );
+      };
+
       // ── Authenticate all requests ─────────────────────────────────
       // Page requests (SPA routes served via index.html) must carry a valid
       // `?token=` in the URL — if valid, a session cookie is set so subsequent
@@ -207,7 +224,7 @@ export function createWebUIModule(): WebUIModule {
       if (isPageRequest) {
         // Page request: must have a valid ?token= in the URL (cookie is NOT accepted)
         if (!tokenFromQuery || tokenFromQuery !== currentToken) {
-          unauthorized();
+          unauthorizedPage();
           return;
         }
         // Valid token → set session cookie for subsequent requests

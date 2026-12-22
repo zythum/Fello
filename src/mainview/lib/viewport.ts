@@ -20,3 +20,24 @@ function subscribe(callback: () => void): () => void {
 export function useIsNarrowViewport(): boolean {
   return useSyncExternalStore(subscribe, isNarrowViewport, () => false);
 }
+
+/**
+ * 触屏 / 移动端（主输入为 coarse pointer）：
+ * iOS Safari / WKWebView 在字体小于 16px 的输入框聚焦时会缩放页面，用它决定是否放大输入区字号。
+ * 不按视口宽度判断，避免 iPhone 横屏（宽度 >768px）漏判。
+ */
+export const COARSE_POINTER_MEDIA_QUERY = "(pointer: coarse)";
+
+export function isCoarsePointer(): boolean {
+  return window.matchMedia(COARSE_POINTER_MEDIA_QUERY).matches;
+}
+
+function subscribeCoarsePointer(callback: () => void): () => void {
+  const mediaQuery = window.matchMedia(COARSE_POINTER_MEDIA_QUERY);
+  mediaQuery.addEventListener("change", callback);
+  return () => mediaQuery.removeEventListener("change", callback);
+}
+
+export function useIsCoarsePointer(): boolean {
+  return useSyncExternalStore(subscribeCoarsePointer, isCoarsePointer, () => false);
+}

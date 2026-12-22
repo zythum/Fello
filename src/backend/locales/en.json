@@ -106,5 +106,9 @@
   },
   "assistant": {
     "defaultName": "Personal Assistant {{n}}"
+  },
+  "webUI": {
+    "authErrorTitle": "Access link is invalid or expired",
+    "authErrorBody": "This Fello WebUI link is invalid or has expired. Scan the QR code again or copy the latest WebUI address from Fello (Settings → WebUI)."
   }
 }
