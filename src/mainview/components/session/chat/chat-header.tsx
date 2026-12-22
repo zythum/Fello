@@ -202,22 +202,18 @@ function ChatHeaderImpl({ session }: ChatHeaderProps) {
         <span className="truncate text-[13px] font-normal text-sidebar-foreground/85">
           {resolveSessionTitle(session) || t("sidebar.newSession", "New Session")}
         </span>
-        {projectName &&
-          (isWebUI ? (
-            <span className="flex min-w-0 shrink items-baseline gap-1 text-[11px] text-sidebar-foreground/45">
-              {projectLabel}
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void handleRevealProjectFolder()}
-              title={projectCwd}
-              style={{ WebkitAppRegion: "no-drag" }}
-              className="flex min-w-0 shrink cursor-default items-baseline gap-1 text-left text-[11px] text-sidebar-foreground/45 transition-colors hover:text-sidebar-foreground/80"
-            >
-              {projectLabel}
-            </button>
-          ))}
+        {/* WebUI 没有本机 Finder，不展示项目跳转按钮 */}
+        {!isWebUI && projectName && (
+          <button
+            type="button"
+            onClick={() => void handleRevealProjectFolder()}
+            title={projectCwd}
+            style={{ WebkitAppRegion: "no-drag" }}
+            className="flex min-w-0 shrink cursor-default items-baseline gap-1 text-left text-[11px] text-sidebar-foreground/45 transition-colors hover:text-sidebar-foreground/80"
+          >
+            {projectLabel}
+          </button>
+        )}
       </div>
       <div className="ml-1 flex items-center shrink-0 gap-1" style={{ WebkitAppRegion: "no-drag" }}>
         <TtsReadoutButton />
