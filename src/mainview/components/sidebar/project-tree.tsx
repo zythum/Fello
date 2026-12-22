@@ -563,7 +563,7 @@ export function ProjectTree({
                             onOpenNewSession(project.id);
                           }}
                           className={`flex size-4 items-center justify-center rounded-sm text-sidebar-foreground/40 hover:bg-sidebar-accent/25 hover:text-sidebar-foreground/70 transition-opacity duration-300 ${
-                            projectSessions.length === 0
+                            projectSessions.length === 0 || expanded
                               ? "opacity-100"
                               : "opacity-0 group-hover:opacity-100"
                           }`}
