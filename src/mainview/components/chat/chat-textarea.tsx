@@ -91,6 +91,12 @@ type ChatTextareaKeyDownEvent = Parameters<NonNullable<MentionsInputProps["onKey
 const TREE_NODES_TYPE = "application/x-fello-tree-nodes";
 const EMPTY_MCP_SERVER_IDS: string[] = [];
 
+/**
+ * 输入框宽度低于此值时，把 Mode / Model / Thought 选择器移到输入框下方，
+ * 避免和输入框底部工具按钮挤在同一行后被压缩成省略号。
+ */
+const SELECTORS_BELOW_WIDTH = 560;
+
 /** 树节点（file-panel 拖拽）的数据形态 */
 interface TreeDropNode {
   id: string;
@@ -462,6 +468,12 @@ function renderResourceSuggestion(
 
 const displayTransform = (_id: string, display: string) => display;
 
+/**
+ * 工具栏插槽：可以直接传节点，也可以传渲染函数按摆放形态切换样式。
+ * 函数参数 `textVariant` 为 true 表示选择器已移到输入框下方，用更小的文字样式展示。
+ */
+export type ChatTextareaSlot = ReactNode | ((textVariant: boolean) => ReactNode);
+
 export interface ChatTextareaProps {
   /** 建议源（`#` 文件 / `@` 应用）所归属的 session */
   sessionId: string;
@@ -519,9 +531,9 @@ export interface ChatTextareaProps {
   /** 输入框边框内、文本区上方的内容（如 chat-input 的待发送列表） */
   topSlot?: ReactNode;
   /** 工具簇之前的内容（如 chat-input 的 Mode 下拉） */
-  leftSlot?: ReactNode;
+  leftSlot?: ChatTextareaSlot;
   /** 语音按钮之前的内容（如 chat-input 的 Model / Thought 下拉） */
-  rightSlot?: ReactNode;
+  rightSlot?: ChatTextareaSlot;
   /** 主操作按钮（发送 / 停止 / 提交） */
   primaryAction: ReactNode;
   /**
@@ -695,6 +707,20 @@ export function ChatTextarea({
   const boxRef = useRef<HTMLDivElement>(null);
   const [isContextMenuOpen, setIsContextMenuOpen] = useState(false);
   const contextMenuOpenRef = useRef(false);
+  // 输入框较窄时选择器下移到输入框外（按容器宽度而非视口宽度判断，侧栏/面板开合也会触发）
+  const [selectorsBelow, setSelectorsBelow] = useState(false);
+  const selectorsBelowBox = !compact && selectorsBelow;
+  const resolveSlot = (slot: ChatTextareaSlot | undefined, textVariant: boolean) =>
+    typeof slot === "function" ? slot(textVariant) : slot;
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const update = () => setSelectorsBelow(box.offsetWidth < SELECTORS_BELOW_WIDTH);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
 
   // 右键菜单在输入区内打开时保持高亮（此时 focus-within 不生效）。
   // 仅通过 mousedown 判断关闭：点在输入区内或菜单 popup 上保持，点别处 / Esc 关闭。
@@ -821,191 +847,201 @@ export function ChatTextarea({
   }
 
   return (
-    <div
-      ref={boxRef}
-      className={cn(
-        "relative rounded-lg border bg-card transition-colors focus-within:border-ring focus-within:ring-ring",
-        isDragOver
-          ? "border-primary ring-0.5 ring-primary bg-primary/5"
-          : isContextMenuOpen
-            ? "border-ring ring-ring"
-            : "border-input",
-        className,
-      )}
-      onDrop={onDrop}
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onPasteCapture={handlePaste}
-      onContextMenu={() => {
-        // 右键点击 highlighter（MentionsInput 覆盖层）时保持输入框焦点，focus-within 样式才能生效
-        const textarea = inputRef.current;
-        if (textarea && document.activeElement !== textarea) textarea.focus();
-      }}
-    >
-      {/*
+    <div className="relative">
+      <div
+        ref={boxRef}
+        className={cn(
+          "relative rounded-lg border bg-card transition-colors focus-within:border-ring focus-within:ring-ring",
+          isDragOver
+            ? "border-primary ring-0.5 ring-primary bg-primary/5"
+            : isContextMenuOpen
+              ? "border-ring ring-ring"
+              : "border-input",
+          className,
+        )}
+        onDrop={onDrop}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onPasteCapture={handlePaste}
+        onContextMenu={() => {
+          // 右键点击 highlighter（MentionsInput 覆盖层）时保持输入框焦点，focus-within 样式才能生效
+          const textarea = inputRef.current;
+          if (textarea && document.activeElement !== textarea) textarea.focus();
+        }}
+      >
+        {/*
         外设语音面板：**占真实 DOM 高度**的兄弟块，而不是浮层。
         面板出现时下方输入区整体让位（display:none，不占高度也不参与交互），
         盒子因此随面板长高，ask-user 的 compact 卡片布局不会被撑乱。
         高度上限按变体给：compact（弹窗内）用固定上限，chat 用视口比例。
       */}
-      {voicePanel ? (
-        <div className={cn("min-w-0", compact ? "max-h-56" : "max-h-[40vh]")}>
-          <ChatTextareaVoicePanelView
-            variant={variant}
-            panel={voicePanel}
-            onCancel={voicePanel.close}
-            onSubmit={handleVoicePanelSend}
-            onToInput={handleVoicePanelToInput}
-          />
-        </div>
-      ) : null}
-      <div className={cn(voicePanel && "hidden")}>
-        {topSlot ? (
-          <div className={cn(compact ? "px-2.5 pt-2" : "px-3 pt-2")}>{topSlot}</div>
+        {voicePanel ? (
+          <div className={cn("min-w-0", compact ? "max-h-56" : "max-h-[40vh]")}>
+            <ChatTextareaVoicePanelView
+              variant={variant}
+              panel={voicePanel}
+              onCancel={voicePanel.close}
+              onSubmit={handleVoicePanelSend}
+              onToInput={handleVoicePanelToInput}
+            />
+          </div>
         ) : null}
-        {attachments !== null && attachments.length > 0 && (
-          <AttachmentTray
-            attachments={attachments}
-            onRemove={
-              onAttachmentChange
-                ? (id) => onAttachmentChange(attachments.filter((att) => att.id !== id))
-                : undefined
-            }
-          />
-        )}
-        <MentionsInput
-          value={textValue}
-          inputRef={inputRef}
-          onChange={(_event, newValue) => onTextValueChange(newValue)}
-          onFocus={onFocus}
-          onBlur={onBlur}
-          onKeyDown={handleKeyDown}
-          placeholder={placeholder}
-          disabled={disabled}
-          aria-label={t("chatInput.messageInput", "Message input")}
-          style={variant === "compact" ? compactMentionsInputStyle : chatMentionsInputStyle}
-          className="chat-mentions-input"
-          autoCorrect="off"
-          autoComplete="off"
-          spellCheck={false}
-          a11ySuggestionsListLabel={t("chatInput.suggestions", "Suggestions")}
-        >
-          {mentions}
-        </MentionsInput>
-        <div
-          className={cn(
-            "flex cursor-text items-center justify-between",
-            // chat 预设：输入区内边距下沿 8px，上移 8px 让工具栏顶边正好贴住文本区底部，
-            // 再多（-mt-3 = 12px）就会压进最后一行文字。
-            compact ? "absolute bottom-1.5 left-1.5 right-1.5" : "gap-2 -mt-2 overflow-hidden",
+        <div className={cn(voicePanel && "hidden")}>
+          {topSlot ? (
+            <div className={cn(compact ? "px-2.5 pt-2" : "px-3 pt-2")}>{topSlot}</div>
+          ) : null}
+          {attachments !== null && attachments.length > 0 && (
+            <AttachmentTray
+              attachments={attachments}
+              onRemove={
+                onAttachmentChange
+                  ? (id) => onAttachmentChange(attachments.filter((att) => att.id !== id))
+                  : undefined
+              }
+            />
           )}
-          onClick={(event) => {
-            // 点击行空白处聚焦输入框；按钮与下拉交给各自的交互
-            if ((event.target as HTMLElement).closest("button, select, [role='combobox']")) return;
-            inputRef.current?.focus();
-          }}
-        >
+          <MentionsInput
+            value={textValue}
+            inputRef={inputRef}
+            onChange={(_event, newValue) => onTextValueChange(newValue)}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            onKeyDown={handleKeyDown}
+            placeholder={placeholder}
+            disabled={disabled}
+            aria-label={t("chatInput.messageInput", "Message input")}
+            style={variant === "compact" ? compactMentionsInputStyle : chatMentionsInputStyle}
+            className="chat-mentions-input"
+            autoCorrect="off"
+            autoComplete="off"
+            spellCheck={false}
+            a11ySuggestionsListLabel={t("chatInput.suggestions", "Suggestions")}
+          >
+            {mentions}
+          </MentionsInput>
           <div
             className={cn(
-              "flex items-center",
-              compact ? "gap-0.5" : "gap-2 p-2 overflow-hidden -mr-4",
+              "flex cursor-text items-center justify-between",
+              // chat 预设：输入区内边距下沿 8px，上移 8px 让工具栏顶边正好贴住文本区底部，
+              // 再多（-mt-3 = 12px）就会压进最后一行文字。
+              compact ? "absolute bottom-1.5 left-1.5 right-1.5" : "gap-2 -mt-2 overflow-hidden",
             )}
+            onClick={(event) => {
+              // 点击行空白处聚焦输入框；按钮与下拉交给各自的交互
+              if ((event.target as HTMLElement).closest("button, select, [role='combobox']"))
+                return;
+              inputRef.current?.focus();
+            }}
           >
-            {leftSlot}
-            <div className={cn("flex items-center", compact && "gap-0.5")}>
-              {attachmentAccepts && (
-                <>
-                  <input
-                    type="file"
-                    multiple
-                    // 仍可任选文件：命中图片白名单的作为附件，其余一律走 mention 引用
-                    accept="*/*"
-                    ref={fileInputRef}
-                    className="hidden"
-                    onChange={handleFileSelect}
-                  />
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 rounded-lg text-muted-foreground"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={disabled}
-                    aria-label={t("chatInput.attach", "Attach file")}
-                  >
-                    <Paperclip className="size-3.5" />
-                  </Button>
-                </>
+            <div
+              className={cn(
+                "flex items-center",
+                compact ? "gap-0.5" : "gap-2 p-2 overflow-hidden -mr-4",
               )}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7 rounded-lg text-muted-foreground"
-                disabled={disabled}
-                aria-label={t("chatInput.reference", "Reference")}
-                onClick={() => insertMentionTrigger(inputRef.current, "#")}
-              >
-                <Hash className="size-3.5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7 rounded-lg text-muted-foreground"
-                disabled={disabled}
-                aria-label={t("chatInput.mention", "Mention")}
-                onClick={() => insertMentionTrigger(inputRef.current, "@")}
-              >
-                <AtSign className="size-3.5" />
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
+            >
+              {!selectorsBelowBox && resolveSlot(leftSlot, false)}
+              <div className={cn("flex items-center", compact && "gap-0.5")}>
+                {attachmentAccepts && (
+                  <>
+                    <input
+                      type="file"
+                      multiple
+                      // 仍可任选文件：命中图片白名单的作为附件，其余一律走 mention 引用
+                      accept="*/*"
+                      ref={fileInputRef}
+                      className="hidden"
+                      onChange={handleFileSelect}
+                    />
                     <Button
                       variant="ghost"
                       size="icon"
                       className="size-7 rounded-lg text-muted-foreground"
+                      onClick={() => fileInputRef.current?.click()}
                       disabled={disabled}
-                      aria-label={t("chatInput.snippets", "Snippets")}
+                      aria-label={t("chatInput.attach", "Attach file")}
                     >
-                      <Clipboard className="size-3.5" />
+                      <Paperclip className="size-3.5" />
                     </Button>
-                  }
-                />
-                <DropdownMenuContent side="top" align="start" className="w-60">
-                  {snippets.length > 0 ? (
-                    snippets.map((s) => (
-                      <DropdownMenuItem
-                        key={s.id}
-                        onClick={() => {
-                          inputRef.current?.focus();
-                          document.execCommand("insertText", false, s.content);
-                        }}
+                  </>
+                )}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 rounded-lg text-muted-foreground"
+                  disabled={disabled}
+                  aria-label={t("chatInput.reference", "Reference")}
+                  onClick={() => insertMentionTrigger(inputRef.current, "#")}
+                >
+                  <Hash className="size-3.5" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 rounded-lg text-muted-foreground"
+                  disabled={disabled}
+                  aria-label={t("chatInput.mention", "Mention")}
+                  onClick={() => insertMentionTrigger(inputRef.current, "@")}
+                >
+                  <AtSign className="size-3.5" />
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 rounded-lg text-muted-foreground"
+                        disabled={disabled}
+                        aria-label={t("chatInput.snippets", "Snippets")}
                       >
-                        <div className="flex min-w-0 flex-col gap-1 whitespace-normal">
-                          <span className="text-xs">{s.title}</span>
-                          <span className="wrap-break-word text-[10px] text-muted-foreground/60 line-clamp-2">
-                            {s.content}
-                          </span>
-                        </div>
+                        <Clipboard className="size-3.5" />
+                      </Button>
+                    }
+                  />
+                  <DropdownMenuContent side="top" align="start" className="w-60">
+                    {snippets.length > 0 ? (
+                      snippets.map((s) => (
+                        <DropdownMenuItem
+                          key={s.id}
+                          onClick={() => {
+                            inputRef.current?.focus();
+                            document.execCommand("insertText", false, s.content);
+                          }}
+                        >
+                          <div className="flex min-w-0 flex-col gap-1 whitespace-normal">
+                            <span className="text-xs">{s.title}</span>
+                            <span className="wrap-break-word text-[10px] text-muted-foreground/60 line-clamp-2">
+                              {s.content}
+                            </span>
+                          </div>
+                        </DropdownMenuItem>
+                      ))
+                    ) : (
+                      <DropdownMenuItem onClick={() => navigate("/settings/snippets")}>
+                        <span className="text-xs text-muted-foreground">
+                          {t("chatInput.snippetsEmpty", "No snippets. Click to add in Settings.")}
+                        </span>
                       </DropdownMenuItem>
-                    ))
-                  ) : (
-                    <DropdownMenuItem onClick={() => navigate("/settings/snippets")}>
-                      <span className="text-xs text-muted-foreground">
-                        {t("chatInput.snippetsEmpty", "No snippets. Click to add in Settings.")}
-                      </span>
-                    </DropdownMenuItem>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </div>
-          </div>
-          <div className={cn("flex items-center gap-2", !compact && "p-2 overflow-hidden")}>
-            {rightSlot}
-            <VoiceInputButton ref={voiceInputRef} inputRef={inputRef} disabled={disabled} />
-            {primaryAction}
+            <div className={cn("flex items-center gap-2", !compact && "p-2 overflow-hidden")}>
+              {!selectorsBelowBox && resolveSlot(rightSlot, false)}
+              <VoiceInputButton ref={voiceInputRef} inputRef={inputRef} disabled={disabled} />
+              {primaryAction}
+            </div>
           </div>
         </div>
       </div>
+      {/* 输入框窄时选择器移到输入框矩形外下方（Mode 居左、Model / Thought 居右），语音面板接管时不显示 */}
+      {!voicePanel && selectorsBelowBox && (leftSlot || rightSlot) && (
+        <div data-chat-selectors-below="" className="mt-2 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">{resolveSlot(leftSlot, true)}</div>
+          <div className="flex min-w-0 items-center gap-2">{resolveSlot(rightSlot, true)}</div>
+        </div>
+      )}
     </div>
   );
 }

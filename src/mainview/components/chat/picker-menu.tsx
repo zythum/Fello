@@ -35,6 +35,8 @@ export interface PickerMenuProps {
   /** 覆盖下拉面板样式，与内置样式经 twMerge 合并 */
   contentClassName?: string;
   disabled?: boolean;
+  /** 触发按钮外观：`button` 为常规描边按钮，`text` 为输入框下方的小号文字触发 */
+  variant?: "button" | "text";
 }
 
 /**
@@ -56,28 +58,32 @@ export function PickerMenu({
   buttonClassName,
   contentClassName,
   disabled,
+  variant = "button",
 }: PickerMenuProps) {
   const groups = useMemo(() => groupBySlashPrefix(items), [items]);
   const currentName = items.find((item) => item.id === currentId)?.name ?? fallbackLabel;
+  const text = variant === "text";
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
           <Button
-            variant="outline"
+            variant={text ? "ghost" : "outline"}
             size="sm"
             disabled={disabled}
             className={cn(
-              "h-7 min-w-16 max-w-48 shrink gap-2 overflow-hidden text-xs text-muted-foreground hover:text-foreground",
+              text
+                ? "h-6 min-w-0 max-w-48 shrink gap-1 overflow-hidden px-0.5 text-[11px] font-normal text-muted-foreground hover:bg-transparent hover:text-foreground"
+                : "h-7 min-w-16 max-w-48 shrink gap-2 overflow-hidden text-xs text-muted-foreground hover:text-foreground",
               buttonClassName,
             )}
           />
         }
       >
-        <Icon className="size-3.5 shrink-0" />
+        <Icon className={cn("shrink-0", text ? "size-3" : "size-3.5")} />
         <span className="truncate">{currentName}</span>
-        <ChevronDown className="size-3 shrink-0 opacity-60" />
+        <ChevronDown className={cn("shrink-0 opacity-60", text ? "size-2.5" : "size-3")} />
       </DropdownMenuTrigger>
 
       <DropdownMenuContent

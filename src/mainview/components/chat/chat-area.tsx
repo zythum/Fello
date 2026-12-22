@@ -459,7 +459,8 @@ function ChatAreaViewImpl({
   const AgentAvatar = avatar ?? Bot;
 
   return (
-    <div className="w-full relative min-h-0 flex flex-1 group/chat-area">
+    // isolate：把 timeline 的 z-1 收进聊天区自身层叠上下文，避免盖住 body 下的头部 Popover
+    <div className="w-full relative isolate min-h-0 flex flex-1 group/chat-area">
       {showTimeline && (
         <div className="shrink-0 w-6 -mr-6 relative z-1 pointer-events-none">
           <ChatTimeline

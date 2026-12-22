@@ -302,7 +302,7 @@ export function AssistantChatInput({
 
   return (
     <div
-      className={`-mt-6 relative p-6 transition-opacity duration-300 ${hasActiveAskUser ? "opacity-30 pointer-events-none" : ""}`}
+      className={`-mt-6 relative p-6 transition-opacity duration-300 [&:has([data-chat-selectors-below])]:pb-3 ${hasActiveAskUser ? "opacity-30 pointer-events-none" : ""}`}
     >
       <div className="mx-auto max-w-5xl">
         <ChatTextarea
@@ -332,7 +332,7 @@ export function AssistantChatInput({
               />
             ) : null
           }
-          rightSlot={
+          rightSlot={(textVariant) => (
             <>
               {availableModels.length > 0 && (
                 <PickerMenu
@@ -342,6 +342,7 @@ export function AssistantChatInput({
                   icon={Astroid}
                   fallbackLabel={t("assistant.selectModel", "Model")}
                   align="end"
+                  variant={textVariant ? "text" : "button"}
                 />
               )}
               {availableThoughtLevels.length > 0 && (
@@ -353,10 +354,11 @@ export function AssistantChatInput({
                   fallbackLabel={t("assistant.selectThinking", "Thinking")}
                   align="end"
                   buttonClassName="max-w-32"
+                  variant={textVariant ? "text" : "button"}
                 />
               )}
             </>
-          }
+          )}
           primaryAction={
             isDreaming ? (
               <Button

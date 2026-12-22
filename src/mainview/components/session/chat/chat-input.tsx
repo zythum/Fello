@@ -22,7 +22,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
-import { extractErrorMessage } from "@/lib/utils";
+import { cn, extractErrorMessage } from "@/lib/utils";
 import { generateUUID } from "@/lib/utils";
 import { useMessage } from "../../providers/message";
 import type { SessionInfo } from "../../../../shared/schema";
@@ -507,72 +507,85 @@ function ChatInputImpl({ session }: { session: SessionInfo }) {
     Boolean(session.id) && session.connectionStatus === "connected" && !hasActiveAskUser;
 
   // ---- 工具栏的 chat-only 部分：交给 ChatTextarea 的 leftSlot / rightSlot / primaryAction ----
-  const modeSelector = availableModes.length > 0 && (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7 min-w-16 text-xs text-muted-foreground hover:text-foreground gap-2 max-w-48 shrink overflow-hidden"
-          />
-        }
-      >
-        <Eclipse className="size-3.5" />
-        <span className="truncate">
-          {availableModes.find((m) => m.id === currentModeId)?.name ?? t("chatInput.mode", "Mode")}
-        </span>
-        <ChevronDown className="size-3 opacity-60 shrink-0" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        className="w-auto! max-h-none! max-w-60 min-w-(--anchor-width)"
-      >
-        {availableModes.map((mode) => (
-          <DropdownMenuItem
-            key={mode.id}
-            onClick={() => handleModeChange(mode.id)}
-            className="gap-2"
-          >
-            <Check
-              className={`size-3 shrink-0 ${mode.id === currentModeId ? "opacity-100" : "opacity-0"}`}
-            />
-            <div className="flex min-w-0 flex-col gap-0.5 pr-3">
-              <span>{mode.name}</span>
-              {mode.description && (
-                <span className="text-[10px] text-muted-foreground/60 line-clamp-2">
-                  {mode.description}
-                </span>
+  const renderModeSelector = (text: boolean) =>
+    availableModes.length > 0 && (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant={text ? "ghost" : "outline"}
+              size="sm"
+              className={cn(
+                "max-w-48 shrink gap-2 overflow-hidden text-muted-foreground hover:text-foreground",
+                text
+                  ? "h-6 min-w-0 gap-1 px-0.5 text-[11px] font-normal hover:bg-transparent"
+                  : "h-7 min-w-16 text-xs",
               )}
-            </div>
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
+            />
+          }
+        >
+          <Eclipse className={text ? "size-3 shrink-0" : "size-3.5 shrink-0"} />
+          <span className="truncate">
+            {availableModes.find((m) => m.id === currentModeId)?.name ??
+              t("chatInput.mode", "Mode")}
+          </span>
+          <ChevronDown
+            className={text ? "size-2.5 opacity-60 shrink-0" : "size-3 opacity-60 shrink-0"}
+          />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="w-auto! max-h-none! max-w-60 min-w-(--anchor-width)"
+        >
+          {availableModes.map((mode) => (
+            <DropdownMenuItem
+              key={mode.id}
+              onClick={() => handleModeChange(mode.id)}
+              className="gap-2"
+            >
+              <Check
+                className={`size-3 shrink-0 ${mode.id === currentModeId ? "opacity-100" : "opacity-0"}`}
+              />
+              <div className="flex min-w-0 flex-col gap-0.5 pr-3">
+                <span>{mode.name}</span>
+                {mode.description && (
+                  <span className="text-[10px] text-muted-foreground/60 line-clamp-2">
+                    {mode.description}
+                  </span>
+                )}
+              </div>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
 
-  const modelSelector = availableModels.length > 0 && (
-    <PickerMenu
-      items={modelItems}
-      currentId={currentModelId}
-      onSelect={(modelId) => void handleModelChange(modelId)}
-      icon={Astroid}
-      fallbackLabel={t("chatInput.selectModel", "Select model")}
-      align="end"
-    />
-  );
+  const renderModelSelector = (text: boolean) =>
+    availableModels.length > 0 && (
+      <PickerMenu
+        items={modelItems}
+        currentId={currentModelId}
+        onSelect={(modelId) => void handleModelChange(modelId)}
+        icon={Astroid}
+        fallbackLabel={t("chatInput.selectModel", "Select model")}
+        align="end"
+        variant={text ? "text" : "button"}
+      />
+    );
 
-  const thoughtLevelSelector = availableThoughtLevels.length > 0 && (
-    <PickerMenu
-      items={thoughtLevelItems}
-      currentId={currentThoughtLevelId}
-      onSelect={(levelId) => void handleThoughtLevelChange(levelId)}
-      icon={Gauge}
-      fallbackLabel="Thought"
-      // 思考等级条目少，沿用原来的「不限高 + 窄面板」表现。
-      contentClassName="max-h-none! max-w-60"
-    />
-  );
+  const renderThoughtLevelSelector = (text: boolean) =>
+    availableThoughtLevels.length > 0 && (
+      <PickerMenu
+        items={thoughtLevelItems}
+        currentId={currentThoughtLevelId}
+        onSelect={(levelId) => void handleThoughtLevelChange(levelId)}
+        icon={Gauge}
+        fallbackLabel="Thought"
+        // 思考等级条目少，沿用原来的「不限高 + 窄面板」表现。
+        contentClassName="max-h-none! max-w-60"
+        variant={text ? "text" : "button"}
+      />
+    );
 
   const primaryAction = isStreaming ? (
     <Button
@@ -606,7 +619,7 @@ function ChatInputImpl({ session }: { session: SessionInfo }) {
 
   return (
     <div
-      className={`p-6 -mt-6 relative transition-opacity duration-300 ${hasActiveAskUser ? "opacity-30 pointer-events-none" : ""}`}
+      className={`p-6 -mt-6 relative transition-opacity duration-300 [&:has([data-chat-selectors-below])]:pb-3 ${hasActiveAskUser ? "opacity-30 pointer-events-none" : ""}`}
     >
       <div className="mx-auto max-w-5xl">
         <ChatTextarea
@@ -639,13 +652,13 @@ function ChatInputImpl({ session }: { session: SessionInfo }) {
             ) : null
           }
           extraMentions={extraMentions}
-          leftSlot={modeSelector}
-          rightSlot={
+          leftSlot={(textVariant) => renderModeSelector(textVariant)}
+          rightSlot={(textVariant) => (
             <>
-              {modelSelector}
-              {thoughtLevelSelector}
+              {renderModelSelector(textVariant)}
+              {renderThoughtLevelSelector(textVariant)}
             </>
-          }
+          )}
           primaryAction={primaryAction}
         />
       </div>
