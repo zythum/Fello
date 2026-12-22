@@ -8,24 +8,29 @@ export function extractErrorMessage(error: unknown): string {
   }
 
   if (typeof error === "object" && error) {
-    const messages = [];
+    const messages: string[] = [];
+    const push = (value: unknown, text = String(value)) => {
+      if (value === undefined || value === null) return;
+      if (typeof value === "string" && value.trim() === "") return;
+      messages.push(text);
+    };
     if ("error" in error && typeof error.error !== "object") {
-      messages.push(`[${error.error}]`);
+      push(error.error, `[${error.error}]`);
     }
     if ("code" in error && typeof error.code !== "object") {
-      messages.push(`[${error.code}]`);
+      push(error.code, `[${error.code}]`);
     }
     if ("message" in error) {
-      messages.push(error.message);
+      push(error.message);
     }
     if ("data" in error && error.data) {
       if (typeof error.data === "string") {
-        messages.push(error.data);
+        push(error.data);
       } else if (typeof error.data === "object") {
         for (const name in error.data) {
           const value = (error.data as any)[name];
           if (typeof value === "string" || typeof value === "number") {
-            messages.push(`${name}:${value}`);
+            push(value, `${name}:${value}`);
           }
         }
       }
@@ -33,9 +38,16 @@ export function extractErrorMessage(error: unknown): string {
     if (messages.length) {
       return messages.join(" ");
     }
+    // message 为空（例如 SDK 抛出的无描述 OAuth 错误）时退回 name / cause，避免返回空字符串。
+    if ("name" in error && typeof error.name === "string" && error.name.trim() !== "") {
+      return error.name;
+    }
+    if ("cause" in error && error.cause) {
+      return extractErrorMessage(error.cause);
+    }
   }
   try {
-    return JSON.stringify(error);
+    return JSON.stringify(error) || String(error);
   } catch (err) {
     console.warn("[Utils] ExtractErrorMessage Error.", err);
     return "";

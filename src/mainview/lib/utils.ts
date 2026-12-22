@@ -17,19 +17,26 @@ export function formatDuration(ms: number): string {
   return `${m}m ${s}s`;
 }
 
+/** Electron `ipcRenderer.invoke` 的拒绝文案前缀：`Error invoking remote method 'x': Error: ...`。 */
+const IPC_ERROR_PREFIX = /^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/;
+
+function cleanIpcErrorMessage(message: string): string {
+  return message.replace(IPC_ERROR_PREFIX, "").trim();
+}
+
 export function extractErrorMessage(error: unknown): string {
   if (error === null || error === undefined) return "";
-  if (typeof error === "string") return error;
+  if (typeof error === "string") return cleanIpcErrorMessage(error);
 
   if (error instanceof Error) {
-    return error.message || error.name || String(error);
+    return cleanIpcErrorMessage(error.message) || error.name || String(error);
   }
 
   if (typeof error === "object") {
     const obj = error as Record<string, unknown>;
 
     if (typeof obj.message === "string" && obj.message.trim() !== "") {
-      return obj.message;
+      return cleanIpcErrorMessage(obj.message);
     }
 
     if (typeof obj.error === "string" && obj.error.trim() !== "") {

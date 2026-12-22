@@ -17,6 +17,78 @@ interface FetchEntry {
 const entries = new Map<string, FetchEntry>();
 const latestHttpChallenges = new Map<string, McpAuthChallenge>();
 
+interface OAuthErrorCapture {
+  /** 最近一次 OAuth 错误响应的 `error[: error_description]`。 */
+  detail?: string;
+  pending: Promise<void>[];
+}
+
+const oauthErrorCaptures = new Map<string, OAuthErrorCapture>();
+
+/**
+ * 授权端点（DCR / token / metadata）的 OAuth 错误响应只有 `error`、没有
+ * `error_description` 时，@ai-sdk/mcp 的 parseErrorResponse 会把抛出的错误 message
+ * 设为空字符串（`error_description || ''`）。这里在响应交给 SDK 之前同步 clone 一份，
+ * 记下 `error` / `error_description`，失败时用它补出可读的错误文案。
+ */
+function captureOAuthErrorResponse(serverId: string, response: Response): void {
+  if (response.ok) return;
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!/json/i.test(contentType)) return;
+  let clone: Response;
+  try {
+    clone = response.clone();
+  } catch {
+    return;
+  }
+  let capture = oauthErrorCaptures.get(serverId);
+  if (!capture) {
+    capture = { pending: [] };
+    oauthErrorCaptures.set(serverId, capture);
+  }
+  const state = capture;
+  const task = clone
+    .text()
+    .then((text) => {
+      try {
+        const body = JSON.parse(text) as { error?: unknown; error_description?: unknown };
+        if (typeof body?.error !== "string" || body.error.trim() === "") return;
+        const description =
+          typeof body.error_description === "string" ? body.error_description.trim() : "";
+        state.detail = description ? `${body.error}: ${description}` : body.error;
+      } catch {
+        // 不是 JSON / 不是 OAuth 错误响应，忽略。
+      }
+    })
+    .catch(() => {});
+  state.pending.push(task);
+  void task.finally(() => {
+    const index = state.pending.indexOf(task);
+    if (index >= 0) state.pending.splice(index, 1);
+  });
+}
+
+/** 等捕获完成的最长时间：响应体读不完时不能让错误文案一直挂着。 */
+const OAUTH_ERROR_CAPTURE_WAIT_MS = 500;
+
+/** 取出并清掉最近一次 OAuth 错误响应详情（`error[: error_description]`）。 */
+export async function takeLatestMcpOAuthErrorDetail(serverId: string): Promise<string | undefined> {
+  const capture = oauthErrorCaptures.get(serverId);
+  if (!capture) return undefined;
+  await Promise.race([
+    Promise.allSettled([...capture.pending]),
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, OAUTH_ERROR_CAPTURE_WAIT_MS).unref?.();
+    }),
+  ]);
+  if (oauthErrorCaptures.get(serverId) === capture) oauthErrorCaptures.delete(serverId);
+  return capture.detail;
+}
+
+export function clearLatestMcpOAuthErrorDetail(serverId: string): void {
+  oauthErrorCaptures.delete(serverId);
+}
+
 function serverOrigin(serverUrl: string): string | null {
   try {
     return new URL(serverUrl).origin;
@@ -80,8 +152,11 @@ function getEntry(serverId: string, serverUrl: string): FetchEntry {
     }
     // 指向用户配置的 MCP server 的同源请求走全局 fetch，保留 Fello 的代理配置；
     // 跨域授权服务器走 guarded fetch 做 SSRF/DNS 校验，配置了代理时同样经由代理。
-    if (sameOrigin) return globalThis.fetch(input, init);
-    return isProxyConfigured() ? fetchViaProxy(input, init) : guarded(input, init);
+    const response = sameOrigin
+      ? await globalThis.fetch(input, init)
+      : await (isProxyConfigured() ? fetchViaProxy(input, init) : guarded(input, init));
+    captureOAuthErrorResponse(serverId, response);
+    return response;
   };
   const fetchWithChallengeCapture: typeof globalThis.fetch = async (input, init) => {
     const response = await routed(input, init);
