@@ -73,6 +73,8 @@ function SheetContent({
                 variant="ghost"
                 className="absolute top-3 right-3"
                 size="icon-sm"
+                // 抽屉会盖住页面顶部拖拽区，关闭按钮必须显式排除在拖拽区外
+                style={{ WebkitAppRegion: "no-drag" }}
               />
             }
           >

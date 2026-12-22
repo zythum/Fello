@@ -4,7 +4,7 @@ import { Library, PackageSearch, ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { useAppStore } from "../../store";
 import { useSidebarInlineOpen } from "../../lib/sidebar-layout";
@@ -134,12 +134,16 @@ export function SkillsLayout() {
           >
             <SheetContent
               side="left"
+              showCloseButton={false}
               overlayClassName="bg-black/30"
               className="w-60 gap-0 bg-background p-0 data-[side=left]:w-60"
             >
-              <SheetHeader className="h-12 shrink-0 flex-row items-center border-b border-border px-4 py-0">
-                <SheetTitle className="text-sm font-medium">{t("skills.title")}</SheetTitle>
-              </SheetHeader>
+              {/* 抽屉不显示标题与关闭按钮：点遮罩 / Esc / 选分区均可关闭，标题保留给读屏 */}
+              <SheetTitle className="sr-only">{t("skills.title")}</SheetTitle>
+              {showMacTrafficLightSpace && (
+                // 抽屉覆盖窗口左上角：macOS 窗口化时顶部留出红绿灯高度（同主侧栏抽屉）
+                <div className="h-10 shrink-0" style={{ WebkitAppRegion: "drag" }} />
+              )}
               <ScrollArea className="flex-1 overflow-hidden">
                 {renderNav(() => setNavDrawerFor(null))}
               </ScrollArea>
