@@ -144,10 +144,11 @@ export const UserBubble = memo(function UserBubble({
     const clamp = clampRef.current;
     if (!el || !clamp) return;
 
-    // Compare the full content height with the height the line clamp leaves visible.
-    // The +1px tolerance absorbs sub-pixel rounding.
+    // 直接比较 line-clamp 容器自身的 scrollHeight / clientHeight：
+    // 没有溢出时两者按规范相等；跨元素比较（内容层 scrollHeight vs 容器 clientHeight）
+    // 在 Safari 上会受非整数行高取整与负 margin 影响，短消息也会被误判为溢出。
     const checkOverflow = () => {
-      setIsOverflowing(el.scrollHeight > clamp.clientHeight + 1);
+      setIsOverflowing(clamp.scrollHeight > clamp.clientHeight + 1);
     };
 
     const observer = new ResizeObserver(checkOverflow);
