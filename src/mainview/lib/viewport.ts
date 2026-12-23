@@ -41,3 +41,15 @@ function subscribeCoarsePointer(callback: () => void): () => void {
 export function useIsCoarsePointer(): boolean {
   return useSyncExternalStore(subscribeCoarsePointer, isCoarsePointer, () => false);
 }
+
+/**
+ * 是否 iOS / iPadOS（含桌面 UA 的 iPad）。
+ * 用于只在 iOS WebKit 上启用 scroll edge 兼容处理，其他平台不插入额外元素。
+ */
+export function isIOSDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent;
+  if (/iP(hone|ad|od)/.test(ua)) return true;
+  // iPadOS 13+ 默认桌面 UA（Macintosh），用触点数量区分触屏 iPad 与 Mac
+  return /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+}

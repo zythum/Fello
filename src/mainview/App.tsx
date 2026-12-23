@@ -7,6 +7,7 @@ import i18n from "./i18n";
 import { request, subscribe, BackendEvents, isWebUI } from "./backend";
 import { reduceSessionNotification } from "./lib/session-state-reducer";
 import { isSessionLifecycleBusy } from "./lib/session-lifecycle";
+import { isIOSDevice } from "./lib/viewport";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { MessageProvider, useMessage } from "./components/providers/message";
 import { ThemeProvider } from "./components/providers/theme";
@@ -829,21 +830,37 @@ function AppContent() {
 }
 
 function App() {
+  const showIOSTopEdge = isWebUI && isIOSDevice();
   return (
     <ErrorBoundary>
-      <ThemeProvider>
-        <MessageProvider>
-          <HashRouter>
-            <FocusTargetProvider>
-              {/* 外设语音面板的状态机必须在 FocusTargetProvider 内：面板发送后要移动焦点 */}
-              <VoicePanelProvider>
-                <AppContent />
-                <PeripheralRuntime />
-              </VoicePanelProvider>
-            </FocusTargetProvider>
-          </HashRouter>
-        </MessageProvider>
-      </ThemeProvider>
+      <>
+        <ThemeProvider>
+          <MessageProvider>
+            <HashRouter>
+              <FocusTargetProvider>
+                {/* 外设语音面板的状态机必须在 FocusTargetProvider 内：面板发送后要移动焦点 */}
+                <VoicePanelProvider>
+                  <AppContent />
+                  <PeripheralRuntime />
+                </VoicePanelProvider>
+              </FocusTargetProvider>
+            </HashRouter>
+          </MessageProvider>
+        </ThemeProvider>
+        {/*
+          iOS 26+ Home Screen PWA 顶部 scroll edge 模糊：WebKit 需要顶部中心附近有一个
+          fixed/sticky、不透明、宽度 ≥90% 视口、高度 >10px 的元素才会隐藏模糊带并填充状态栏颜色。
+          用 background-clip: text + transparent 文字让它只声明背景色、不绘制任何像素
+          （WebKit 快路径读 computed background-color，不看实际像素），避免出现顶部色条。
+          z-5 低于侧栏开关(z-10) 与弹层(z-50)，pointer-events-none 不拦截交互。
+        */}
+        {showIOSTopEdge && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-x-0 top-0 z-5 h-3 select-none bg-background bg-clip-text text-transparent [-webkit-background-clip:text]"
+          />
+        )}
+      </>
     </ErrorBoundary>
   );
 }
