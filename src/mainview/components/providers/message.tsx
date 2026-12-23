@@ -21,7 +21,8 @@ import { Loader2 } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import { useTranslation } from "react-i18next";
-import { extractErrorMessage } from "@/lib/utils";
+import { cn, extractErrorMessage } from "@/lib/utils";
+import { useIsCoarsePointer } from "../../lib/viewport";
 
 type MessageContextValue = {
   inputValue?: string;
@@ -183,6 +184,7 @@ export const MessageProvider = ({ children }: { children: ReactNode }) => {
   const [inputValue, setInputValue] = useState("");
   const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { t } = useTranslation();
+  const isCoarsePointer = useIsCoarsePointer();
 
   useEffect(() => {
     return () => {
@@ -343,7 +345,11 @@ export const MessageProvider = ({ children }: { children: ReactNode }) => {
               <div className="mt-0 mb-2">
                 <Input
                   autoFocus
-                  className="h-8 text-xs! text-foreground/70 focus-visible:ring-0.5"
+                  className={cn(
+                    "h-8 text-xs! text-foreground/70 focus-visible:ring-0.5",
+                    // 触屏设备字号不低于 16px，避免 iOS 聚焦时缩放页面
+                    isCoarsePointer && "h-9 text-base!",
+                  )}
                   value={inputValue}
                   onChange={(e) => setInputValue(e.target.value)}
                   placeholder={activeDialog.placeholder}

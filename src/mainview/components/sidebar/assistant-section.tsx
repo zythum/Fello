@@ -238,7 +238,7 @@ export function AssistantSection({
                             hoveredTriggerIdRef.current = null;
                           }}
                           className={cn(
-                            "flex h-7 cursor-default items-center justify-between rounded-md pl-1.5 pr-2 text-xs transition-colors outline-none focus-visible:inset-ring-1 focus-visible:inset-ring-ring",
+                            "flex h-7 cursor-default items-center justify-between rounded-md pl-1.5 pr-2 text-xs transition-colors outline-none focus-visible:inset-ring-1 focus-visible:inset-ring-ring data-popup-open:bg-sidebar-accent",
                             disabled && "opacity-45",
                             active
                               ? "font-medium bg-sidebar-accent text-sidebar-accent-foreground"

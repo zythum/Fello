@@ -1065,7 +1065,12 @@
     "renameFailed": "重命名失败。",
     "moveFailed": "移动失败。",
     "dropFailed": "导入文件失败。",
-    "noProject": "未选择项目"
+    "noProject": "未选择项目",
+    "entryNameRequired": "名称不能为空",
+    "entryNameInvalid": "名称不能包含 / 或 \\",
+    "renamePromptDesc": "请输入新名称。",
+    "createInFolder": "在 {{path}} 中创建",
+    "createInRoot": "在根目录中创建"
   },
   "toolBubble": {
     "tool": "工具",

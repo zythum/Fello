@@ -1066,7 +1066,12 @@
     "renameFailed": "Failed to rename.",
     "moveFailed": "Failed to move.",
     "dropFailed": "Failed to import files.",
-    "noProject": "No project selected"
+    "noProject": "No project selected",
+    "entryNameRequired": "Name cannot be empty",
+    "entryNameInvalid": "Name cannot contain / or \\",
+    "renamePromptDesc": "Enter a new name.",
+    "createInFolder": "Create in {{path}}",
+    "createInRoot": "Create in the root directory"
   },
   "toolBubble": {
     "tool": "Tool",

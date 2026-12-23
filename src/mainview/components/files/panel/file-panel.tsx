@@ -55,6 +55,7 @@ import {
   openContextMenuFromKeyboard,
   useFocusTarget,
 } from "../../../lib/keyboard";
+import { useIsNarrowViewport } from "../../../lib/viewport";
 
 type FileNavigationAction =
   | "search"
@@ -169,7 +170,8 @@ export const FilePanel = memo(function FilePanel({
   // 相邻行之间移动时先不立刻清空高亮，避免 drop 反馈出现一帧闪烁
   const dropTargetClearTimerRef = useRef<number | null>(null);
   const projects = useAppStore((s) => s.projects);
-  const { confirm, toast } = useMessage();
+  const { confirm, prompt, toast } = useMessage();
+  const isNarrowViewport = useIsNarrowViewport();
   const {
     inputRef: searchInputRef,
     open: searchOpen,
@@ -904,8 +906,8 @@ export const FilePanel = memo(function FilePanel({
   }, []);
 
   const handleSelect = useCallback(
-    (id: string, e: React.MouseEvent) => {
-      if (e.metaKey) {
+    (id: string, e?: Pick<React.MouseEvent, "metaKey" | "shiftKey">) => {
+      if (e?.metaKey) {
         setSelectedIds((prev) => {
           const next = new Set(prev);
           if (next.has(id)) next.delete(id);
@@ -913,7 +915,7 @@ export const FilePanel = memo(function FilePanel({
           return next;
         });
         setLastSelectedId(id);
-      } else if (e.shiftKey && lastSelectedId) {
+      } else if (e?.shiftKey && lastSelectedId) {
         const flat = flattenTree(data);
         const startIdx = flat.indexOf(lastSelectedId);
         const endIdx = flat.indexOf(id);
@@ -944,7 +946,70 @@ export const FilePanel = memo(function FilePanel({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [clearSelection]);
 
+  /** 文件名校验：窄屏对话框输入使用（inline 提交仍按原逻辑由后端兜底） */
+  const validateEntryName = (value: string): string | undefined => {
+    const name = value.trim();
+    if (!name) return t("filePanel.entryNameRequired", "Name cannot be empty");
+    if (name === "." || name === ".." || /[\\/]/.test(name)) {
+      return t("filePanel.entryNameInvalid", "Name cannot contain / or \\");
+    }
+    return undefined;
+  };
+
+  const createEntry = async (parentPath: string, isFolder: boolean, rawName: string) => {
+    if (!activeProjectId) return;
+    const name = rawName.trim();
+    if (!name) return;
+    try {
+      await request.createFile({
+        projectId: activeProjectId,
+        relativePath: parentPath ? `${parentPath}/${name}` : name,
+        isFolder,
+      });
+    } catch (err) {
+      console.error("Create failed:", extractErrorMessage(err));
+      toast.error(extractErrorMessage(err) || t("filePanel.createFailed", "Failed to create."));
+    }
+    refresh();
+  };
+
+  const renameEntry = async (oldPath: string, rawName: string) => {
+    if (!activeProjectId) return;
+    const name = rawName.trim();
+    if (!name) return;
+    const parts = oldPath.split("/");
+    parts[parts.length - 1] = name;
+    const newPath = parts.join("/");
+    if (oldPath !== newPath) {
+      try {
+        await request.renameFile({
+          projectId: activeProjectId,
+          oldRelativePath: oldPath,
+          newRelativePath: newPath,
+        });
+      } catch (err) {
+        console.error("Rename failed:", extractErrorMessage(err));
+        toast.error(extractErrorMessage(err) || t("filePanel.renameFailed", "Failed to rename."));
+      }
+    }
+    refresh();
+  };
+
   const startRename = (node: TreeNode) => {
+    // 窄屏（<768px）行内输入框太窄、键盘体验差，改用对话框
+    if (isNarrowViewport) {
+      void (async () => {
+        const newName = await prompt({
+          title: t("filePanel.rename", "Rename"),
+          content: t("filePanel.renamePromptDesc", "Enter a new name."),
+          defaultValue: node.name,
+          validate: validateEntryName,
+        });
+        if (newName === null) return;
+        await renameEntry(node.id, newName);
+      })();
+      return;
+    }
     setEditingId(node.id);
     setEditingValue(node.name);
   };
@@ -960,39 +1025,44 @@ export const FilePanel = memo(function FilePanel({
     if (editingId.startsWith("__new_")) {
       const parentPath = editingId.split("__parent__")[1] ?? "";
       const isFolder = editingId.includes("__folder__");
-      try {
-        await request.createFile({
-          projectId: activeProjectId,
-          relativePath: parentPath ? `${parentPath}/${name}` : name,
-          isFolder,
-        });
-      } catch (err) {
-        console.error("Create failed:", extractErrorMessage(err));
-        toast.error(extractErrorMessage(err) || t("filePanel.createFailed", "Failed to create."));
-      }
+      await createEntry(parentPath, isFolder, name);
     } else {
-      const parts = editingId.split("/");
-      parts[parts.length - 1] = name;
-      const newPath = parts.join("/");
-      if (editingId !== newPath) {
-        try {
-          await request.renameFile({
-            projectId: activeProjectId,
-            oldRelativePath: editingId,
-            newRelativePath: newPath,
-          });
-        } catch (err) {
-          console.error("Rename failed:", extractErrorMessage(err));
-          toast.error(extractErrorMessage(err) || t("filePanel.renameFailed", "Failed to rename."));
-        }
-      }
+      await renameEntry(editingId, name);
     }
-    refresh();
   };
 
   const createIn = (parentId: string | null, isFolder: boolean) => {
     if (!activeProjectId) return;
     const parentPath = parentId || "";
+
+    // 窄屏（<768px）：用对话框输入名称，避免在窄行里 inline 编辑
+    if (isNarrowViewport) {
+      void (async () => {
+        const name = await prompt({
+          title: isFolder
+            ? t("filePanel.newFolder", "New Folder")
+            : t("filePanel.newFile", "New File"),
+          content: parentPath
+            ? t("filePanel.createInFolder", "Create in {{path}}", { path: parentPath })
+            : t("filePanel.createInRoot", "Create in the root directory"),
+          placeholder: isFolder
+            ? t("filePanel.newFolder", "New Folder")
+            : t("filePanel.newFile", "New File"),
+          validate: validateEntryName,
+        });
+        if (name === null) return;
+        if (parentId) {
+          setOpenFolders((prev) => {
+            const next = new Set(prev).add(parentId);
+            openFoldersRef.current = next;
+            return next;
+          });
+        }
+        await createEntry(parentPath, isFolder, name);
+      })();
+      return;
+    }
+
     const tempId = `__new_${isFolder ? "__folder__" : "__file__"}__parent__${parentPath}`;
     const tempNode: TreeNode = {
       id: tempId,

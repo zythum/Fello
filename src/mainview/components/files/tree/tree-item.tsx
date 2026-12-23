@@ -110,7 +110,19 @@ export function TreeItem({
         isDropTargetBlock && "bg-primary/5 inset-ring-1 inset-ring-primary",
       )}
     >
-      <ContextMenu>
+      <ContextMenu
+        onOpenChange={(open, eventDetails) => {
+          if (!open || selectedIds.has(node.id)) return;
+          // 触屏长按打开菜单时不会派发 contextmenu 事件，统一在菜单真正打开时选中当前行
+          const native = eventDetails.event;
+          actions.select(
+            node.id,
+            native instanceof MouseEvent
+              ? { metaKey: native.metaKey, shiftKey: native.shiftKey }
+              : undefined,
+          );
+        }}
+      >
         <ContextMenuTrigger
           render={
             <div
@@ -141,9 +153,6 @@ export function TreeItem({
           onDragEnd={actions.dragEnd}
           onContextMenu={(e) => {
             e.stopPropagation();
-            if (!selectedIds.has(node.id)) {
-              actions.select(node.id, e);
-            }
           }}
           className={cn(
             "flex h-6 cursor-default select-none items-center gap-1.5 px-1.5 text-sx leading-none text-foreground/60",

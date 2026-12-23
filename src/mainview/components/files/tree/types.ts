@@ -20,7 +20,8 @@ export interface TreeNode {
  * 这里只声明行组件可调用的入口，避免把文件系统请求与确认弹窗下沉到展示组件。
  */
 export interface FileTreeActions {
-  select: (id: string, e: ReactMouseEvent) => void;
+  /** 选中节点；e 为可选修饰键（右键 / 长按打开菜单时不一定有鼠标事件）。 */
+  select: (id: string, e?: Pick<ReactMouseEvent, "metaKey" | "shiftKey">) => void;
   toggle: (node: TreeNode) => void;
   startRename: (node: TreeNode) => void;
   createIn: (parentId: string | null, isFolder: boolean) => void;

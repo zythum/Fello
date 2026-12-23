@@ -535,7 +535,7 @@ export function ProjectTree({
                               hoveredTriggerIdRef.current = null;
                             }}
                             className={cn(
-                              "flex h-7 cursor-default items-center gap-1.5 rounded-md px-1.5 text-xs font-normal transition-colors text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-foreground/95 outline-none focus-visible:inset-ring-1 focus-visible:inset-ring-ring",
+                              "flex h-7 cursor-default items-center gap-1.5 rounded-md px-1.5 text-xs font-normal transition-colors text-sidebar-foreground/60 hover:bg-sidebar-accent hover:text-sidebar-foreground/95 outline-none focus-visible:inset-ring-1 focus-visible:inset-ring-ring data-popup-open:bg-sidebar-accent",
                               hoverId === currentHoverId || contextMenuId === currentHoverId
                                 ? "bg-sidebar-accent"
                                 : "",
@@ -764,7 +764,7 @@ export function ProjectTree({
                                       hoverId === currentHoverId || contextMenuId === currentHoverId
                                         ? "bg-sidebar-accent"
                                         : ""
-                                    }`}
+                                    } data-popup-open:bg-sidebar-accent`}
                                   />
                                 }
                               >

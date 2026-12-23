@@ -138,7 +138,21 @@ export function FileSearchResults({
           }
 
           return (
-            <ContextMenu key={item.id}>
+            <ContextMenu
+              key={item.id}
+              onOpenChange={(open, eventDetails) => {
+                if (!open) return;
+                // 触屏长按没有 hover / contextmenu，打开菜单时同步高亮与选中
+                onActiveChange(index);
+                const native = eventDetails.event;
+                actions.select(
+                  item.id,
+                  native instanceof MouseEvent
+                    ? { metaKey: native.metaKey, shiftKey: native.shiftKey }
+                    : undefined,
+                );
+              }}
+            >
               <ContextMenuTrigger
                 render={
                   <div
@@ -165,7 +179,6 @@ export function FileSearchResults({
                 onMouseEnter={() => onActiveChange(index)}
                 onContextMenu={(event) => {
                   event.stopPropagation();
-                  actions.select(item.id, event);
                 }}
               >
                 <FileMatchRow
