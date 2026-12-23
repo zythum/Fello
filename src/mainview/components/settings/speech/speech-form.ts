@@ -1,7 +1,13 @@
 import { z } from "zod";
 import type { SpeechProviderInfo } from "../../../../shared/schema";
 
-export const speechProviderValues = ["dashscope", "volcengine", "openai", "iflytek"] as const;
+export const speechProviderValues = [
+  "dashscope",
+  "volcengine",
+  "openai",
+  "iflytek",
+  "tencent",
+] as const;
 export type SpeechProviderId = (typeof speechProviderValues)[number];
 
 export const speechRegionValues = ["", "cn-beijing", "ap-southeast-1"] as const;
@@ -297,6 +303,77 @@ export function speechIflytekToDraft(values: SpeechIflytekFormValues): SpeechPro
     baseUrl: values.baseUrl.trim().replace(/\/+$/, "") || undefined,
     language: values.language.trim() || undefined,
     asrEnabled: values.asrEnabled,
+    ttsEnabled: values.ttsEnabled,
+    voice: values.voice.trim() || undefined,
+  };
+}
+
+// ── Tencent（腾讯云） ──────────────────────────────────────────────────
+// 两侧共用账号三元组：appId（账号 APPID）+ apiKey（SecretId）+ apiSecret（SecretKey），
+// 但识别与合成的签名算法不同（由库内部各自实现）。
+// 识别：asrModel 映射为 engine（engine_model_type，默认 16k_zh，可填 Hy-ASR）；
+// 合成：voice 为数字音色 ID（VoiceType，默认 101001）。
+
+export const speechTencentSchema = z.object({
+  name: nameField,
+  provider: providerField,
+  appId: z.string().trim().min(1, "settings.speech.validation.enterAppId"),
+  apiKey: z.string().trim().min(1, "settings.speech.validation.enterSecretId"),
+  apiSecret: z.string().trim().min(1, "settings.speech.validation.enterSecretKey"),
+  baseUrl: z.string(),
+  language: z.string(),
+  asrEnabled: z.boolean(),
+  asrModel: z.string(),
+  ttsEnabled: z.boolean(),
+  voice: z.string(),
+});
+export type SpeechTencentFormValues = z.input<typeof speechTencentSchema>;
+
+export function speechTencentDefaultValues(): SpeechTencentFormValues {
+  return {
+    name: "",
+    provider: "tencent",
+    appId: "",
+    apiKey: "",
+    apiSecret: "",
+    baseUrl: "",
+    language: "",
+    asrEnabled: false,
+    asrModel: "",
+    ttsEnabled: false,
+    voice: "",
+  };
+}
+
+export function speechTencentFromProvider(
+  provider: SpeechProviderInfo | null,
+): SpeechTencentFormValues {
+  return {
+    name: provider?.name ?? "",
+    provider: "tencent",
+    appId: provider?.appId ?? "",
+    apiKey: provider?.apiKey ?? "",
+    apiSecret: provider?.apiSecret ?? "",
+    baseUrl: provider?.baseUrl ?? "",
+    language: provider?.language ?? "",
+    asrEnabled: provider?.asrEnabled ?? false,
+    asrModel: provider?.asrModel ?? "",
+    ttsEnabled: provider?.ttsEnabled ?? false,
+    voice: provider?.voice ?? "",
+  };
+}
+
+export function speechTencentToDraft(values: SpeechTencentFormValues): SpeechProviderDraft {
+  return {
+    name: values.name.trim(),
+    provider: "tencent",
+    appId: values.appId.trim(),
+    apiKey: values.apiKey.trim(),
+    apiSecret: values.apiSecret.trim(),
+    baseUrl: values.baseUrl.trim().replace(/\/+$/, "") || undefined,
+    language: values.language.trim() || undefined,
+    asrEnabled: values.asrEnabled,
+    asrModel: values.asrModel.trim() || undefined,
     ttsEnabled: values.ttsEnabled,
     voice: values.voice.trim() || undefined,
   };

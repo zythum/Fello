@@ -792,6 +792,8 @@
         "apiKey": "API Key",
         "appId": "App ID",
         "apiSecret": "API Secret",
+        "secretId": "SecretId",
+        "secretKey": "SecretKey",
         "language": "Language",
         "voice": "Voice",
         "optional": " (optional)",
@@ -805,7 +807,9 @@
         "selectProvider": "Please select a provider.",
         "enterApiKey": "Please enter an API key.",
         "enterAppId": "Please enter an App ID.",
-        "enterApiSecret": "Please enter an API secret."
+        "enterApiSecret": "Please enter an API secret.",
+        "enterSecretId": "Please enter a SecretId.",
+        "enterSecretKey": "Please enter a SecretKey."
       }
     },
     "proxy": {

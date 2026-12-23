@@ -791,6 +791,8 @@
         "apiKey": "API Key",
         "appId": "App ID",
         "apiSecret": "API Secret",
+        "secretId": "SecretId",
+        "secretKey": "SecretKey",
         "language": "语言",
         "voice": "音色",
         "optional": "（可选）",
@@ -804,7 +806,9 @@
         "selectProvider": "请选择服务商。",
         "enterApiKey": "请输入 API Key。",
         "enterAppId": "请输入 App ID。",
-        "enterApiSecret": "请输入 API Secret。"
+        "enterApiSecret": "请输入 API Secret。",
+        "enterSecretId": "请输入 SecretId。",
+        "enterSecretKey": "请输入 SecretKey。"
       }
     },
     "proxy": {

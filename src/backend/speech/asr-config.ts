@@ -81,6 +81,16 @@ export function buildAsrConfig(
         url,
         options,
       };
+    case "tencent":
+      return {
+        provider: "tencent",
+        appId: required(provider.appId, "App ID"),
+        apiKey: required(provider.apiKey, "SecretId"),
+        apiSecret: required(provider.apiSecret, "SecretKey"),
+        engine: effectiveAsrModel(provider),
+        url,
+        options,
+      };
   }
 }
 

@@ -671,7 +671,7 @@ export interface ImageGenerationProviderInfo {
 export interface SpeechProviderInfo {
   id: string;
   name: string;
-  provider: "volcengine" | "dashscope" | "openai" | "iflytek";
+  provider: "volcengine" | "dashscope" | "openai" | "iflytek" | "tencent";
   apiKey: string;
   appId?: string;
   apiSecret?: string;

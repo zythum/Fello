@@ -88,7 +88,7 @@ interface ImageGenerationProviderMeta {
 interface SpeechProviderMeta {
   id: string;
   name: string;
-  provider: "volcengine" | "dashscope" | "openai" | "iflytek";
+  provider: "volcengine" | "dashscope" | "openai" | "iflytek" | "tencent";
   apiKey: string;
   appId?: string;
   apiSecret?: string;
@@ -577,7 +577,8 @@ function readSettings(): SettingsMeta {
           (provider === "volcengine" ||
             provider === "dashscope" ||
             provider === "openai" ||
-            provider === "iflytek")
+            provider === "iflytek" ||
+            provider === "tencent")
         );
       };
 

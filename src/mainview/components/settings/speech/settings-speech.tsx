@@ -31,6 +31,7 @@ import { SpeechDashscopeForm } from "./speech-dashscope-form";
 import { SpeechVolcengineForm } from "./speech-volcengine-form";
 import { SpeechOpenaiForm } from "./speech-openai-form";
 import { SpeechIflytekForm } from "./speech-iflytek-form";
+import { SpeechTencentForm } from "./speech-tencent-form";
 
 /** 两个方向的开关字段名；用于列表卡片与 Dialog 的互斥切换。 */
 type DirectionField = "asrEnabled" | "ttsEnabled";
@@ -116,6 +117,15 @@ function SettingsSpeechDialog({
         )}
         {provider === "iflytek" && (
           <SpeechIflytekForm
+            open={open}
+            initial={initialProvider}
+            seededName={seededName}
+            onSave={saveDraft}
+            onProviderChange={onProviderChange}
+          />
+        )}
+        {provider === "tencent" && (
+          <SpeechTencentForm
             open={open}
             initial={initialProvider}
             seededName={seededName}

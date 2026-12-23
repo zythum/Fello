@@ -9,15 +9,19 @@ import type { SpeechProviderInfo } from "./schema";
  */
 
 // ── 识别（ASR） ────────────────────────────────────────────────────────
-// 只有这两家有 model：volcengine 识别用资源 ID（asrResourceId）标识版本，iflytek 没有 model。
+// 有 model/engine 概念的 provider 在这里给默认值：
+// volcengine 识别用资源 ID（asrResourceId）标识版本，iflytek 没有 model。
+// tencent 的 engine 落在 asrModel 字段上（`engine_model_type`）。
 
 export const DASHSCOPE_ASR_MODEL = "fun-asr-flash-8k-realtime";
 export const OPENAI_ASR_MODEL = "gpt-4o-transcribe";
+export const TENCENT_ASR_ENGINE = "16k_zh";
 
 /** provider → 识别默认模型（未配置 `asrModel` 时生效；没有 model 概念的 provider 不在此表）。 */
 export const DEFAULT_ASR_MODELS: Partial<Record<SpeechProviderInfo["provider"], string>> = {
   dashscope: DASHSCOPE_ASR_MODEL,
   openai: OPENAI_ASR_MODEL,
+  tencent: TENCENT_ASR_ENGINE,
 };
 
 /** provider → 实际生效的识别模型（没有 model 概念的 provider 返回 undefined）。 */
@@ -31,6 +35,7 @@ export const DASHSCOPE_TTS_VOICE = "longanhuan_v3.6";
 export const OPENAI_TTS_VOICE = "coral";
 export const IFLYTEK_TTS_VCN = "x5_lingxiaoxuan_flow";
 export const VOLC_TTS_VOICE = "zh_female_vv_uranus_bigtts";
+export const TENCENT_TTS_VOICE = "101001";
 
 /** provider → 默认音色。 */
 export const DEFAULT_TTS_VOICES: Record<SpeechProviderInfo["provider"], string> = {
@@ -38,6 +43,7 @@ export const DEFAULT_TTS_VOICES: Record<SpeechProviderInfo["provider"], string> 
   openai: OPENAI_TTS_VOICE,
   iflytek: IFLYTEK_TTS_VCN,
   volcengine: VOLC_TTS_VOICE,
+  tencent: TENCENT_TTS_VOICE,
 };
 
 /** provider → 实际生效的合成音色（未配置时回落到该家默认值）。 */

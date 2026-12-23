@@ -70,6 +70,15 @@ export function buildTtsConfig(provider: SpeechProviderInfo): TTSConfig {
         url: baseUrl,
         options,
       };
+    case "tencent":
+      return {
+        provider: "tencent",
+        appId: required(provider.appId, "App ID"),
+        apiKey: required(provider.apiKey, "SecretId"),
+        apiSecret: required(provider.apiSecret, "SecretKey"),
+        url: baseUrl,
+        options,
+      };
   }
 }
 
