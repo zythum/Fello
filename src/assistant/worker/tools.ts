@@ -3,7 +3,45 @@ import { z } from "zod";
 import { truncateToByteBudget } from "../output-limits";
 import { runWithToolUpdates, type ToolUpdateSender } from "../tool-updates";
 import { formatWorkerRead } from "./format-read";
-import type { WorkerService } from "./types";
+import type { WorkerListItem, WorkerService } from "./types";
+
+/**
+ * Compact roster of the other workers on this profile, attached to worker_run
+ * results so the assistant sees what already exists at the moment it starts a new
+ * worker. No filtering or threshold: whether a worker can be closed or terminated
+ * is a context call the assistant makes, not a rule encoded here.
+ */
+async function currentWorkersRoster(
+  worker: WorkerService,
+  excludeId: string,
+): Promise<WorkerRosterLine[] | null> {
+  let items: WorkerListItem[];
+  try {
+    items = await worker.list();
+  } catch {
+    return null;
+  }
+  const now = Date.now();
+  return items
+    .filter((item) => item.id !== excludeId)
+    .sort((a, b) => a.lastActiveAt - b.lastActiveAt)
+    .map((item) => ({
+      workerId: item.id,
+      name: item.name,
+      status: item.status,
+      idleDays: Math.floor((now - item.lastActiveAt) / (24 * 60 * 60 * 1000)),
+      turnCount: item.turnCount,
+    }));
+}
+
+type WorkerRosterLine = {
+  workerId: string;
+  name: string;
+  status: WorkerListItem["status"];
+  /** Whole days since the worker was last active; 0 means today. */
+  idleDays: number;
+  turnCount: number;
+};
 
 /**
  * ACP-shaped worker tools. `worker_run` is create+send sugar for a new one-shot job;
@@ -31,7 +69,7 @@ export function createWorkerTools({
     .describe("Worker type id from the available list. Use the id, not the display name.");
 
   const workerRun = tool({
-    description: `Create and immediately start a worker in one call: it runs worker_create followed by worker_send. Prefer this for any new one-shot job; use worker_create + worker_send only when you need to prepare a worker before starting it or send several turns to the same worker.\n\nChoose the worker type whose name/description best matches the task; its agent, model, features and MCP servers come from Settings → Personal Assistant → Worker types. Choose one of the available types explicitly:\n${typeList}\n\n\`workspace\` is the worker's cwd (absolute, or relative to your workspace) and is created if missing. \`message\` must be a self-contained brief: the worker cannot see this conversation, so state the goal, inputs, files to read or write, where to write, and how to report. Returns a workerId and turnId immediately; the worker continues in the background and you receive a [Worker ... event="finished|failed"] message when it ends. Answer quick questions yourself; use workers for substantial, file-heavy or long jobs.`,
+    description: `Create and immediately start a worker in one call: it runs worker_create followed by worker_send. Prefer this for any new one-shot job; use worker_create + worker_send only when you need to prepare a worker before starting it or send several turns to the same worker.\n\nChoose the worker type whose name/description best matches the task; its agent, model, features and MCP servers come from Settings → Personal Assistant → Worker types. Choose one of the available types explicitly:\n${typeList}\n\n\`workspace\` is the worker's cwd (absolute, or relative to your workspace) and is created if missing. \`message\` must be a self-contained brief: the worker cannot see this conversation, so state the goal, inputs, files to read or write, where to write, and how to report. Returns a workerId and turnId immediately; the worker continues in the background and you receive a [Worker ... event="finished|failed"] message when it ends. Answer quick questions yourself; use workers for substantial, file-heavy or long jobs. The result includes \`currentWorkers\`: a compact roster of the other workers on this profile (workerId, name, status, idleDays, turnCount), least recently active first. Review it and worker_close or worker_terminate any worker you no longer need.`,
     inputSchema: z.object({
       typeId: typeIdSchema,
       workspace: z
@@ -77,7 +115,13 @@ export function createWorkerTools({
               workerId: created.workerId,
               message: input.message,
             });
-            return { ...created, turnId: sent.turnId, startedAt: sent.startedAt };
+            const currentWorkers = await currentWorkersRoster(worker, created.workerId);
+            return {
+              ...created,
+              turnId: sent.turnId,
+              startedAt: sent.startedAt,
+              ...(currentWorkers && currentWorkers.length > 0 ? { currentWorkers } : {}),
+            };
           } catch (error) {
             // Do not leave a half-started worker behind: nobody knows its id.
             await worker.terminate({ workerId: created.workerId }).catch(() => {});
