@@ -170,7 +170,7 @@ function ImageGenerationDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="md:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             {initialProvider
@@ -187,7 +187,7 @@ function ImageGenerationDialog({
 
         <form id="form-image-generation" onSubmit={form.handleSubmit(onSubmit)}>
           <FieldGroup className="py-2">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <Controller
                 name="name"
                 control={form.control}

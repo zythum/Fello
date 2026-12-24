@@ -159,7 +159,7 @@ export function SettingsProxyDialog({ open, onOpenChange }: SettingsProxyDialogP
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="md:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("settings.proxy.title", "Network Proxy")}</DialogTitle>
         </DialogHeader>
@@ -187,7 +187,7 @@ export function SettingsProxyDialog({ open, onOpenChange }: SettingsProxyDialogP
               </span>
             </Field>
             <Select items={modeItems} value={draft.mode} onValueChange={handleModeChange}>
-              <SelectTrigger size="sm" className="w-35 text-[11px]!">
+              <SelectTrigger size="sm" className="w-full text-[11px]! md:w-35">
                 <SelectValue placeholder="Mode" />
               </SelectTrigger>
               <SelectContent>
@@ -253,7 +253,7 @@ export function SettingsProxyDialog({ open, onOpenChange }: SettingsProxyDialogP
                   className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
               </Field>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <Field>
                   <FieldLabel
                     htmlFor="proxy-username"

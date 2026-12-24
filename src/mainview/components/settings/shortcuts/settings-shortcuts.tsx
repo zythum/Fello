@@ -213,14 +213,17 @@ export function SettingsShortcuts() {
                 const shortcut = getCommandShortcuts(command, shortcuts)[0] ?? null;
                 const hasOverride = Object.prototype.hasOwnProperty.call(shortcuts, command.id);
                 return (
-                  <div key={command.id} className="flex items-center justify-between gap-6 py-3">
-                    <div className="min-w-0 flex-4">
+                  <div
+                    key={command.id}
+                    className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 md:flex-nowrap md:justify-between md:gap-6"
+                  >
+                    <div className="min-w-0 w-full md:w-auto md:flex-4">
                       <div className="text-sm font-medium">{t(command.titleKey, command.id)}</div>
                       <div className="mt-1 text-xs text-muted-foreground/90">
                         {t(command.descriptionKey, "Focus this area")}
                       </div>
                     </div>
-                    <div className="flex flex-1 shrink-0 items-center gap-1.5">
+                    <div className="flex shrink-0 items-center gap-1.5 md:flex-1">
                       {shortcut ? (
                         <ShortcutKeys shortcut={shortcut} isMac={isMac} />
                       ) : (
@@ -229,7 +232,7 @@ export function SettingsShortcuts() {
                         </span>
                       )}
                     </div>
-                    <div className="flex shrink-0 items-center">
+                    <div className="ml-auto flex shrink-0 items-center md:ml-0">
                       <Button
                         type="button"
                         variant="ghost"

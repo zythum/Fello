@@ -134,7 +134,7 @@ function QrCodeButton({ url }: { url: string }) {
         <QrCode className="size-4" />
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-xs">
+        <DialogContent className="md:max-w-xs">
           <DialogHeader>
             <DialogTitle>{t("settings.webui.qrCodeTitle", "Scan to open")}</DialogTitle>
             <DialogDescription>

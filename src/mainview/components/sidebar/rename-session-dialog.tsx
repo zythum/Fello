@@ -44,7 +44,7 @@ export function RenameSessionDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-105 gap-3">
+      <DialogContent className="md:max-w-105" bodyClassName="gap-3">
         <DialogHeader>
           <DialogTitle>{t("sidebar.renameSession")}</DialogTitle>
           <DialogDescription>{t("sidebar.enterNewSessionName")}</DialogDescription>

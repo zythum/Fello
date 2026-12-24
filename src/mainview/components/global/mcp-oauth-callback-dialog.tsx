@@ -90,7 +90,7 @@ export function McpOAuthCallbackDialog({ target, onClose }: McpOAuthCallbackDial
         if (!open) handleCancel();
       }}
     >
-      <DialogContent showCloseButton={!submitting} className="sm:max-w-lg">
+      <DialogContent showCloseButton={!submitting} className="md:max-w-lg">
         {step === "prompt" ? (
           <>
             <DialogHeader>
@@ -159,7 +159,7 @@ export function McpOAuthCallbackDialog({ target, onClose }: McpOAuthCallbackDial
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="h-7 text-xs sm:mr-auto"
+                  className="h-7 text-xs md:mr-auto"
                   disabled={submitting}
                   onClick={handleOpenAuthorization}
                 >

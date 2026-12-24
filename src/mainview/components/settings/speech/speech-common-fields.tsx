@@ -29,7 +29,7 @@ export function SpeechCommonFields({ onProviderChange }: SpeechCommonFieldsProps
   const { control, getValues } = useFormContext<{ name: string; provider: SpeechProviderId }>();
 
   return (
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
       <Controller
         name="name"
         control={control}

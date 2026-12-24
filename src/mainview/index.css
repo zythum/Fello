@@ -261,3 +261,16 @@ body > .cet-titlebar {
 body > .cet-container {
   z-index: auto;
 }
+
+/* 弹窗主体滚动条隐藏（对齐 ScrollArea 的隐藏式滚动条观感） */
+[data-slot="dialog-body"] {
+  scrollbar-width: none;
+}
+[data-slot="dialog-body"]::-webkit-scrollbar {
+  display: none;
+}
+
+/* 弹窗头部吸附后加一条分界线（用 box-shadow 不占高度，避免滚动时抖动），与 footer 的 border-t 呼应 */
+[data-slot="dialog-body"][data-scrolled] [data-slot="dialog-header"] {
+  box-shadow: 0 1px 0 0 var(--border);
+}

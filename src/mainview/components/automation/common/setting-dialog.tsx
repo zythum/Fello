@@ -193,7 +193,7 @@ export function SettingDialog({ schedule, open, onOpenChange, onSuccess }: Props
         onOpenChange(open);
       }}
     >
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent className="md:max-w-3xl">
         <DialogHeader>
           <DialogTitle>
             {isEdit
@@ -205,7 +205,7 @@ export function SettingDialog({ schedule, open, onOpenChange, onSuccess }: Props
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
           {/* Left: Name, Agent, Model, Prompt */}
           <FieldGroup>
             <Field>
@@ -224,7 +224,7 @@ export function SettingDialog({ schedule, open, onOpenChange, onSuccess }: Props
               />
             </Field>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="auto-agent" className="text-xs text-muted-foreground">
                   {t("automation.agent", "Agent")}
@@ -278,7 +278,7 @@ export function SettingDialog({ schedule, open, onOpenChange, onSuccess }: Props
                 placeholder={t("automation.promptPlaceholder", "What should the agent do?")}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
-                className="text-xs! min-h-64 flex-1 text-foreground/70 focus-visible:ring-0.5"
+                className="text-xs! min-h-32 md:min-h-64 flex-1 text-foreground/70 focus-visible:ring-0.5"
               />
             </Field>
           </FieldGroup>

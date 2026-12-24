@@ -257,7 +257,7 @@ export function SettingsLayout() {
             <ScrollArea className="flex-1 overflow-hidden">{renderNav()}</ScrollArea>
           </aside>
         )}
-        <main className="flex-1 flex flex-col bg-background">
+        <main className="flex-1 min-w-0 flex flex-col bg-background">
           <Outlet />
         </main>
       </div>

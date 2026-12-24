@@ -310,7 +310,7 @@ export const MessageProvider = ({ children }: { children: ReactNode }) => {
       <Toaster />
 
       <Dialog open={isOpen} onOpenChange={handleClose} disablePointerDismissal>
-        <DialogContent showCloseButton={false} className="sm:max-w-105 gap-1.5">
+        <DialogContent showCloseButton={false} className="md:max-w-105" bodyClassName="gap-1.5">
           {activeDialog?.title && (
             <DialogHeader>
               <DialogTitle className="flex items-center">

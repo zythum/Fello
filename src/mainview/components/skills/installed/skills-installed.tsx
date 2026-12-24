@@ -196,11 +196,11 @@ export function SkillsInstalled() {
       )}
 
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="h-[80vh] max-w-200! w-[80vw]! p-3 gap-2 flex flex-col overflow-hidden">
+        <DialogContent className="md:max-w-200 md:h-[80vh]" bodyClassName="gap-2">
           <DialogHeader>
             <DialogTitle className="text-sm">{selectedSkill?.name}</DialogTitle>
           </DialogHeader>
-          <ScrollArea className="flex-1 -m-3 mt-0 border-t border-border bg-secondary/50 overflow-hidden">
+          <div className="-mx-4 border-t border-border bg-secondary/50">
             <div className="p-4">
               {skillContent ? (
                 <StreamMarkdown>{skillContent}</StreamMarkdown>
@@ -210,7 +210,7 @@ export function SkillsInstalled() {
                 </div>
               )}
             </div>
-          </ScrollArea>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

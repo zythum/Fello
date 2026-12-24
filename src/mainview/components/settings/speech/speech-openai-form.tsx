@@ -44,7 +44,7 @@ export function SpeechOpenaiForm({
       <form
         id="form-speech"
         onSubmit={form.handleSubmit((values) => onSave(speechOpenaiToDraft(values)))}
-        className="grid grid-cols-2 gap-5 py-2"
+        className="grid grid-cols-1 gap-4 py-2 md:grid-cols-2 md:gap-5"
       >
         {/* 左：名称 / 服务商 / 共享凭据 */}
         <FieldGroup>

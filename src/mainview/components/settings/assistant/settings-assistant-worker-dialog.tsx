@@ -144,7 +144,7 @@ export function SettingsAssistantWorkerDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent className="md:max-w-3xl">
         <DialogHeader>
           <DialogTitle>
             {isEditing
@@ -159,8 +159,8 @@ export function SettingsAssistantWorkerDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="max-h-[70vh] overflow-y-auto py-1 pr-1">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="py-1 pr-1">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-3">
               <DialogField label={t("settings.assistant.workerType.name", "Name (display)")}>
                 <Input
@@ -193,7 +193,7 @@ export function SettingsAssistantWorkerDialog({
                 />
               </DialogField>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <DialogField label={t("settings.assistant.workerType.agent", "Agent")}>
                   <Select
                     value={form.agentId ?? ""}
@@ -281,7 +281,7 @@ export function SettingsAssistantWorkerDialog({
                     "settings.assistant.workerType.instructionsPlaceholder",
                     "Describe the worker's role, working style and expected output.",
                   )}
-                  className="min-h-30 resize-y text-xs!"
+                  className="min-h-20 resize-y text-xs! md:min-h-30"
                   onChange={(event) =>
                     setForm((current) => ({ ...current, instructions: event.target.value }))
                   }
@@ -289,7 +289,7 @@ export function SettingsAssistantWorkerDialog({
               </DialogField>
             </div>
 
-            <div className="flex min-w-0 flex-col gap-3 sm:border-l sm:border-border sm:pl-4">
+            <div className="flex min-w-0 flex-col gap-3 md:border-l md:border-border md:pl-4">
               <DialogField label={t("settings.assistant.workerType.features", "Features")}>
                 <div className="grid grid-cols-2 gap-1">
                   {WORKER_FEATURES.map((feature) => {

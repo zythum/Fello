@@ -207,8 +207,10 @@ export function SettingsILink() {
         <div className="space-y-6 px-5 py-4 w-full max-w-4xl mx-auto">
           {/* Header */}
           <div>
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">{t("settings.ilink.title", "WeChat iLink")}</h2>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="min-w-0 text-lg font-semibold">
+                {t("settings.ilink.title", "WeChat iLink")}
+              </h2>
               <button
                 type="button"
                 onClick={() => openGuide(i18n.language, "wechat-ilink.md")}
@@ -231,18 +233,20 @@ export function SettingsILink() {
             <div className="flex items-center gap-3">
               {ilinkStatus.connected ? (
                 <>
-                  <CheckCircle2 className="size-5 text-green-500" />
-                  <div>
+                  <CheckCircle2 className="size-5 shrink-0 text-green-500" />
+                  <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium">
                       {t("settings.ilink.connected", "Connected")}
                     </p>
                     {ilinkStatus.userId && (
-                      <p className="text-xs text-muted-foreground">{ilinkStatus.userId}</p>
+                      <p className="text-xs text-muted-foreground break-all">
+                        {ilinkStatus.userId}
+                      </p>
                     )}
                   </div>
                   <button
                     onClick={handleLogout}
-                    className="ml-auto inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10 transition-colors"
+                    className="ml-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10 transition-colors"
                   >
                     <Link2Off className="size-3.5" />
                     {t("settings.ilink.disconnect", "Disconnect")}
@@ -251,11 +255,11 @@ export function SettingsILink() {
               ) : (
                 <>
                   {loggingIn ? (
-                    <Loader2 className="size-5 text-blue-500 animate-spin" />
+                    <Loader2 className="size-5 shrink-0 text-blue-500 animate-spin" />
                   ) : (
-                    <Link2 className="size-5 text-muted-foreground" />
+                    <Link2 className="size-5 shrink-0 text-muted-foreground" />
                   )}
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium">
                       {t("settings.ilink.notConnected", "Not Connected")}
                     </p>
@@ -266,7 +270,7 @@ export function SettingsILink() {
                   <button
                     onClick={handleLogin}
                     disabled={loggingIn}
-                    className="ml-auto inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50"
+                    className="ml-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50"
                   >
                     <ExternalLink className="size-3.5" />
                     {loggingIn
@@ -360,8 +364,8 @@ export function SettingsILink() {
           {/* Image Settings */}
           {ilinkStatus.connected && (
             <div className="rounded-lg border border-border bg-card p-4">
-              <div className="flex items-center justify-between">
-                <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                   <label className="text-sm font-medium leading-none">
                     {t("settings.ilink.useOriginalImage", "Use Original Image")}
                   </label>

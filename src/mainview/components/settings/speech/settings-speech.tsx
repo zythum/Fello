@@ -73,7 +73,7 @@ function SettingsSpeechDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
       {/* 左右结构：左列（名称/服务商 + 共享凭据）/ 右列（识别 / 合成），与 API Agent 弹窗同一套版式 */}
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent className="md:max-w-3xl">
         <DialogHeader>
           <DialogTitle>
             {initialProvider

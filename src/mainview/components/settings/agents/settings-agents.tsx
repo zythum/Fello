@@ -329,11 +329,11 @@ export function SettingsAgents() {
       </div>
 
       <div className="space-y-2 px-4 w-full max-w-4xl mx-auto">
-        <div className="flex items-center justify-between p-1">
+        <div className="flex flex-col items-stretch gap-2 p-1 md:flex-row md:items-center md:justify-between">
           <h3 className="text-xs text-foreground/50">
             {t("settings.agents.description", "Configure agents")}
           </h3>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="xs"

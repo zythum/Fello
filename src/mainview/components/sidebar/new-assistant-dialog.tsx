@@ -113,7 +113,7 @@ export const NewAssistantDialog = forwardRef<NewAssistantDialogHandle, NewAssist
 
     return (
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg!">
+        <DialogContent className="md:max-w-lg">
           <DialogHeader>
             <DialogTitle>{t("sidebar.newAssistantDialog.title", "Create assistant")}</DialogTitle>
           </DialogHeader>

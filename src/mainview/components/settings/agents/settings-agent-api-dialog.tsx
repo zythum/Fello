@@ -137,7 +137,7 @@ export function SettingsAgentApiDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent className="md:max-w-3xl">
         <DialogHeader>
           <DialogTitle>
             {initialAgent?.id
@@ -153,10 +153,10 @@ export function SettingsAgentApiDialog({
         </DialogHeader>
 
         <form id="form-api-agent" onSubmit={form.handleSubmit(onSubmit)}>
-          <div className="grid grid-cols-2 gap-5 py-2">
+          <div className="grid grid-cols-1 gap-4 py-2 md:grid-cols-2 md:gap-5">
             {/* Left: ID, Provider, Base URL, API Key, Headers, Context Window */}
             <FieldGroup>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <Controller
                   name="id"
                   control={form.control}

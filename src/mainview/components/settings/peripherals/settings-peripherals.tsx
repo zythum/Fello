@@ -211,8 +211,8 @@ function PeripheralCard({
     <div className="rounded-lg border border-border bg-secondary/40 p-3">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-sm font-medium">{descriptor.name}</span>
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="truncate min-w-0 text-sm font-medium">{descriptor.name}</span>
             <span
               className={cn(
                 "shrink-0 rounded border px-1.5 py-0.5 text-[10px] leading-none",
