@@ -1,4 +1,5 @@
 import { request } from "../backend";
+import { registerServiceWorker, SERVICE_WORKER_URL } from "./service-worker";
 
 /**
  * Browser-side Web Push: support detection, the current subscription state, subscribe and
@@ -17,8 +18,6 @@ export type WebPushStatus =
   | "subscribed";
 
 export type WebPushUnsupportedReason = "insecure" | "no-service-worker" | "no-push" | "ios-install";
-
-const SW_URL = "/sw.js";
 
 export function getUnsupportedReason(): WebPushUnsupportedReason | null {
   if (!window.isSecureContext) return "insecure";
@@ -39,7 +38,7 @@ function urlBase64ToUint8Array(value: string): Uint8Array<ArrayBuffer> {
 }
 
 async function getSubscription(): Promise<PushSubscription | null> {
-  const registration = await navigator.serviceWorker.getRegistration(SW_URL);
+  const registration = await navigator.serviceWorker.getRegistration(SERVICE_WORKER_URL);
   return registration ? registration.pushManager.getSubscription() : null;
 }
 
@@ -86,7 +85,8 @@ export async function subscribeWebPush(): Promise<WebPushStatus> {
   const permission = await Notification.requestPermission();
   if (permission !== "granted") return permission === "denied" ? "denied" : "unsubscribed";
 
-  const registration = await navigator.serviceWorker.register(SW_URL);
+  const registration = await registerServiceWorker();
+  if (!registration) return "unsupported";
   await navigator.serviceWorker.ready;
   const { publicKey } = await request.getWebPushState({});
   const subscription =
