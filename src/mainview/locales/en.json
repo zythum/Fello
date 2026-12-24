@@ -144,7 +144,11 @@
       "selectAgent": "Select an agent",
       "groupDream": "Dream",
       "dreamMaxContext": "Max tokens",
-      "dreamPreferredTime": "Preferred time"
+      "dreamMaxContextDesc": "Max context tokens Dream can read each run.",
+      "dreamMaxContextInvalid": "Enter a positive whole number",
+      "dreamPreferredTime": "Preferred time",
+      "dreamPreferredTimeDesc": "Time of day when Dream runs automatically.",
+      "dreamPreferredTimeInvalid": "Use 24-hour HH:MM, e.g. 02:00"
     },
     "ready": "Ready",
     "connecting": "Connecting…",

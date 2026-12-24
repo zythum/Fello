@@ -13,7 +13,7 @@ import { request } from "../../../backend";
 import { electron } from "../../../electron";
 import { useAppStore } from "../../../store";
 import { useSidebarInlineOpen } from "../../../lib/sidebar-layout";
-import { useIsNarrowViewport } from "../../../lib/viewport";
+import { useIsCoarsePointer, useIsNarrowViewport } from "../../../lib/viewport";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,9 +56,10 @@ export function AssistantChatHeader({
   onTogglePanel: () => void;
 }) {
   const { t } = useTranslation();
-  const { toast, confirm } = useMessage();
+  const { toast, confirm, prompt } = useMessage();
   const sidebarInlineOpen = useSidebarInlineOpen();
   const isNarrowViewport = useIsNarrowViewport();
+  const isCoarsePointer = useIsCoarsePointer();
   // 窄屏下面板改为抽屉：抽屉内的收起按钮已隐藏，开关统一走这里（与 sidebar 一致）
   const panelToggleLabel = panelOpen
     ? t("panel.collapse", "Collapse panel")
@@ -123,16 +124,78 @@ export function AssistantChatHeader({
     }
   };
 
+  const applyDreamMaxContext = (value: number) => {
+    setLocalDream((current) =>
+      current.maxContextTokens === value ? current : { ...current, maxContextTokens: value },
+    );
+  };
+
   const commitDreamMaxContextDraft = () => {
     const draft = dreamMaxContextDraft;
     setDreamMaxContextDraft(null);
     if (draft === null) return;
     const value = Number(draft);
     if (Number.isSafeInteger(value) && value > 0) {
-      setLocalDream((current) =>
-        current.maxContextTokens === value ? current : { ...current, maxContextTokens: value },
-      );
+      applyDreamMaxContext(value);
     }
+  };
+
+  /**
+   * 触屏设备上不直接渲染 number input：iOS Safari / WKWebView 会在聚焦字号小于 16px 的输入框时
+   * 自动放大页面，而这个 Popover 的控件统一为 12px，单独抬字号会和 Select 不协调。
+   * 改为点击弹出 prompt 弹窗填写（弹窗里的输入框在触屏下已经是 16px）。
+   */
+  const handleEditDreamMaxContext = async () => {
+    const value = await prompt({
+      title: t("assistant.config.dreamMaxContext", "Max tokens"),
+      content: t(
+        "assistant.config.dreamMaxContextDesc",
+        "Max context tokens Dream can read each run.",
+      ),
+      defaultValue: String(localDream.maxContextTokens),
+      inputMode: "numeric",
+      validate: (raw) => {
+        const parsed = Number(raw.trim());
+        return Number.isSafeInteger(parsed) && parsed > 0
+          ? undefined
+          : t("assistant.config.dreamMaxContextInvalid", "Enter a positive whole number");
+      },
+    });
+    // 弹窗拿焦点时 Popover 会按外部交互关闭，结束后重新打开，接上「改完点重启会话」的流程。
+    setConfigOpen(true);
+    if (value === null) return;
+    const parsed = Number(value.trim());
+    if (!Number.isSafeInteger(parsed) || parsed <= 0) return;
+    applyDreamMaxContext(parsed);
+  };
+
+  /**
+   * 首选时间同理：触屏下不聚焦 time input（同样可能触发 iOS 缩放），改点按钮弹 prompt 填 24 小时制时间。
+   */
+  const handleEditDreamPreferredTime = async () => {
+    const value = await prompt({
+      title: t("assistant.config.dreamPreferredTime", "Preferred time"),
+      content: t(
+        "assistant.config.dreamPreferredTimeDesc",
+        "Time of day when Dream runs automatically.",
+      ),
+      defaultValue: localDream.preferredTime,
+      placeholder: "HH:MM",
+      validate: (raw) => {
+        const time = raw.trim();
+        return /^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+          ? undefined
+          : t("assistant.config.dreamPreferredTimeInvalid", "Use 24-hour HH:MM, e.g. 02:00");
+      },
+    });
+    // 同 Token 上限：弹窗关闭后恢复 Popover，草稿才不会在重开时被配置回填覆盖。
+    setConfigOpen(true);
+    if (value === null) return;
+    const time = value.trim();
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return;
+    setLocalDream((current) =>
+      current.preferredTime === time ? current : { ...current, preferredTime: time },
+    );
   };
 
   /**
@@ -354,35 +417,57 @@ export function AssistantChatHeader({
                       <span className="text-[11px] font-normal text-muted-foreground">
                         {t("assistant.config.dreamMaxContext", "Max tokens")}
                       </span>
-                      <Input
-                        type="number"
-                        min={1}
-                        step={1}
-                        className="h-7 w-full rounded-md bg-background text-xs! text-muted-foreground hover:text-foreground focus:text-foreground"
-                        value={dreamMaxContextDraft ?? String(localDream.maxContextTokens)}
-                        onChange={(event) => setDreamMaxContextDraft(event.target.value)}
-                        onBlur={commitDreamMaxContextDraft}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter") event.currentTarget.blur();
-                        }}
-                      />
+                      {isCoarsePointer ? (
+                        <button
+                          type="button"
+                          aria-label={t("assistant.config.dreamMaxContext", "Max tokens")}
+                          onClick={() => void handleEditDreamMaxContext()}
+                          className="flex h-7 w-full items-center rounded-md border border-input bg-background px-2.5 text-left text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/50"
+                        >
+                          {localDream.maxContextTokens}
+                        </button>
+                      ) : (
+                        <Input
+                          type="number"
+                          min={1}
+                          step={1}
+                          className="h-7 w-full rounded-md bg-background text-xs! text-muted-foreground hover:text-foreground focus:text-foreground"
+                          value={dreamMaxContextDraft ?? String(localDream.maxContextTokens)}
+                          onChange={(event) => setDreamMaxContextDraft(event.target.value)}
+                          onBlur={commitDreamMaxContextDraft}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") event.currentTarget.blur();
+                          }}
+                        />
+                      )}
                     </div>
                     <div className="flex min-w-0 flex-col gap-1.5">
                       <span className="text-[11px] font-normal text-muted-foreground">
                         {t("assistant.config.dreamPreferredTime", "Preferred time")}
                       </span>
-                      <Input
-                        type="time"
-                        step={60}
-                        className="h-7 w-full rounded-md bg-background text-xs! text-muted-foreground hover:text-foreground focus:text-foreground appearance-none [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none"
-                        value={localDream.preferredTime}
-                        onChange={(event) =>
-                          setLocalDream((current) => ({
-                            ...current,
-                            preferredTime: event.target.value,
-                          }))
-                        }
-                      />
+                      {isCoarsePointer ? (
+                        <button
+                          type="button"
+                          aria-label={t("assistant.config.dreamPreferredTime", "Preferred time")}
+                          onClick={() => void handleEditDreamPreferredTime()}
+                          className="flex h-7 w-full items-center rounded-md border border-input bg-background px-2.5 text-left text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/50"
+                        >
+                          {localDream.preferredTime}
+                        </button>
+                      ) : (
+                        <Input
+                          type="time"
+                          step={60}
+                          className="h-7 w-full rounded-md bg-background text-xs! text-muted-foreground hover:text-foreground focus:text-foreground appearance-none [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none"
+                          value={localDream.preferredTime}
+                          onChange={(event) =>
+                            setLocalDream((current) => ({
+                              ...current,
+                              preferredTime: event.target.value,
+                            }))
+                          }
+                        />
+                      )}
                     </div>
                   </div>
                 </div>

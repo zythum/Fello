@@ -47,6 +47,7 @@ export type DialogOptions = {
 export type PromptOptions = DialogOptions & {
   defaultValue?: string;
   placeholder?: string;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"];
   validate?: (val: string) => string | boolean | undefined | Promise<string | boolean | undefined>;
 };
 
@@ -353,6 +354,7 @@ export const MessageProvider = ({ children }: { children: ReactNode }) => {
                   value={inputValue}
                   onChange={(e) => setInputValue(e.target.value)}
                   placeholder={activeDialog.placeholder}
+                  inputMode={activeDialog.inputMode}
                   onKeyDown={() => {
                     // Enter key submission is intentionally omitted to rely on button validation flow
                   }}

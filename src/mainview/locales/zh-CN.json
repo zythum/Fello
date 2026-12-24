@@ -143,7 +143,11 @@
       "selectAgent": "选择 Agent",
       "groupDream": "记忆沉淀",
       "dreamMaxContext": "Token 上限",
-      "dreamPreferredTime": "首选时间"
+      "dreamMaxContextDesc": "记忆沉淀每次可读取的上下文 token 上限。",
+      "dreamMaxContextInvalid": "请输入正整数",
+      "dreamPreferredTime": "首选时间",
+      "dreamPreferredTimeDesc": "每天自动进行记忆沉淀的时间。",
+      "dreamPreferredTimeInvalid": "请输入 24 小时制时间，如 02:00"
     },
     "ready": "就绪",
     "connecting": "连接中…",
