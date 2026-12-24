@@ -40,8 +40,6 @@ export interface WebPushDeps {
   notification: NotificationDeps;
   /** WebUI 是否在运行及其访问 token；没有运行时不推送。 */
   getAccess: () => { enabled: boolean; token: string | null };
-  /** 桌面窗口在前台时不推送手机；无头服务器没有桌面窗口。 */
-  isDesktopForeground?: () => boolean;
 }
 
 // ── Constants ────────────────────────────────────────────────────────
@@ -152,7 +150,6 @@ export function createWebPushModule(ctx: BackendContext, deps: WebPushDeps): Web
   async function send(content: NotificationContent): Promise<void> {
     const access = deps.getAccess();
     if (!access.enabled || !access.token) return;
-    if (deps.isDesktopForeground?.()) return;
 
     const state = await getStateOnce();
     if (state.subscriptions.length === 0) return;

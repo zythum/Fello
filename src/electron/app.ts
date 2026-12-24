@@ -131,12 +131,6 @@ function isNotificationTargetInView(target: NotificationTarget): boolean {
   }
 }
 
-/** 桌面窗口是否在前台（可见、未最小化且有焦点）；Web Push 据此避免打扰手机。 */
-function isDesktopWindowForeground(): boolean {
-  const win = mainWindow;
-  return !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused();
-}
-
 function openNotificationTarget(target: NotificationTarget) {
   switch (target.kind) {
     case "session":
@@ -384,7 +378,6 @@ try {
   backend = initBackend(safeSend, {
     trashItem: (path) => shell.trashItem(path),
     diagnostics: collectElectronDiagnostics,
-    isDesktopForeground: isDesktopWindowForeground,
   });
 } catch (error) {
   reportFatal("initBackend", error);

@@ -149,8 +149,8 @@ WEBUI 可以收到与桌面端相同的系统通知（回复完成、自动化�
 
 - Requires HTTPS (or `localhost`): use a tunnel or a reverse proxy. On iOS, add the page to the Home Screen first.
   需要 HTTPS（或 localhost）：请使用隧道或反向代理。iOS 需要先把页面添加到主屏幕。
-- Content and switches are shared with the desktop notifications (`src/backend/notification/describe.ts`, Settings → Notifications). Pushes are skipped while the desktop window is in the foreground.
-  内容与开关与桌面通知共用；桌面窗口在前台时不推送。
+- Content and switches are shared with the desktop notifications (`src/backend/notification/describe.ts`, Settings → Notifications). Pushes are sent to every subscription regardless of the desktop window state.
+  内容与开关与桌面通知共用；不按桌面窗口状态跳过推送。
 - Subscriptions belong to a browser origin, and the server does not track domains: after the address changes, subscribe again on the new one. Subscriptions of a dead address are only dropped when the push service reports them gone, so the same device may get duplicates until then.
   订阅按浏览器 origin 隔离，服务端不处理域名变化：地址变了需要在新地址重新订阅。旧地址的订阅只有在推送服务报告失效时才会被清掉，在此之前同一设备可能收到重复通知。
 - The push payload carries the WEBUI token so a click can reopen the page, and the PWA `start_url` carries it too. Without a fixed `--token` the token changes on every restart, which breaks the installed Home Screen icon: use a fixed `--token` if you rely on Web Push.

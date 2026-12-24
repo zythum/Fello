@@ -68,8 +68,6 @@ export function initBackend(
     trashItem?: (path: string) => Promise<void>;
     /** Runtime info that only Electron can report; omitted by the headless server. */
     diagnostics?: () => ElectronDiagnostics;
-    /** 桌面窗口是否在前台；Web Push 据此避免打扰手机。无头服务器没有桌面窗口。 */
-    isDesktopForeground?: () => boolean;
   },
 ) {
   // ── Event bus ──
@@ -186,7 +184,6 @@ export function initBackend(
       const access = webui.getAccessInfo();
       return { enabled: access.enabled, token: access.token };
     },
-    isDesktopForeground: native?.isDesktopForeground,
   });
 
   // ── Layer 5: automation + personal assistant lifecycle ──
