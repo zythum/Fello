@@ -30,10 +30,24 @@ interface StoredState {
   subscriptions: StoredSubscription[];
 }
 
+export interface WebPushSubscriptionInfo {
+  endpoint: string;
+  createdAt: number;
+}
+
+export interface WebPushTestResult {
+  ok: boolean;
+  /** 订阅已失效（404 / 410），并且已经从服务端移除。 */
+  gone?: boolean;
+  statusCode?: number;
+}
+
 export interface WebPushModule {
   getState: (params: { endpoint?: string }) => Promise<{ publicKey: string; registered: boolean }>;
   subscribe: (params: { subscription: WebPushSubscriptionInput }) => Promise<void>;
   unsubscribe: (params: { endpoint: string }) => Promise<void>;
+  listSubscriptions: () => Promise<WebPushSubscriptionInfo[]>;
+  test: (params: { endpoint: string }) => Promise<WebPushTestResult>;
 }
 
 export interface WebPushDeps {
@@ -147,6 +161,55 @@ export function createWebPushModule(ctx: BackendContext, deps: WebPushDeps): Web
 
   const vapidSubject = () => process.env.FELLO_WEB_PUSH_SUBJECT?.trim() || DEFAULT_VAPID_SUBJECT;
 
+  function hostOf(endpoint: string): string {
+    try {
+      return new URL(endpoint).host;
+    } catch {
+      return endpoint;
+    }
+  }
+
+  /** 向单个订阅投递一条推送；404 / 410 表示订阅已失效，需要从列表里删掉。 */
+  async function pushTo(
+    state: StoredState,
+    subscription: StoredSubscription,
+    payload: string,
+  ): Promise<{ ok: boolean; gone: boolean; statusCode?: number }> {
+    try {
+      await sendNotification(
+        { endpoint: subscription.endpoint, keys: subscription.keys },
+        payload,
+        {
+          TTL: PUSH_TTL_SECONDS,
+          vapidDetails: {
+            subject: vapidSubject(),
+            publicKey: state.vapid.publicKey,
+            privateKey: state.vapid.privateKey,
+          },
+        },
+      );
+      return { ok: true, gone: false };
+    } catch (error) {
+      const statusCode = error instanceof WebPushError ? error.statusCode : undefined;
+      const gone = statusCode === 404 || statusCode === 410;
+      if (!gone) {
+        console.warn(
+          `[web-push] Failed to push to ${hostOf(subscription.endpoint)}:`,
+          statusCode ?? error,
+        );
+      }
+      return { ok: false, gone, statusCode };
+    }
+  }
+
+  async function dropSubscriptions(endpoints: Set<string>): Promise<void> {
+    await mutate((current) => {
+      const before = current.subscriptions.length;
+      current.subscriptions = current.subscriptions.filter((item) => !endpoints.has(item.endpoint));
+      return current.subscriptions.length !== before;
+    });
+  }
+
   async function send(content: NotificationContent): Promise<void> {
     const access = deps.getAccess();
     if (!access.enabled || !access.token) return;
@@ -164,42 +227,11 @@ export function createWebPushModule(ctx: BackendContext, deps: WebPushDeps): Web
     const gone = new Set<string>();
     await Promise.allSettled(
       state.subscriptions.map(async (subscription) => {
-        try {
-          await sendNotification(
-            { endpoint: subscription.endpoint, keys: subscription.keys },
-            payload,
-            {
-              TTL: PUSH_TTL_SECONDS,
-              vapidDetails: {
-                subject: vapidSubject(),
-                publicKey: state.vapid.publicKey,
-                privateKey: state.vapid.privateKey,
-              },
-            },
-          );
-        } catch (error) {
-          if (
-            error instanceof WebPushError &&
-            (error.statusCode === 404 || error.statusCode === 410)
-          ) {
-            gone.add(subscription.endpoint);
-            return;
-          }
-          const host = new URL(subscription.endpoint).host;
-          console.warn(
-            `[web-push] Failed to push to ${host}:`,
-            error instanceof WebPushError ? error.statusCode : error,
-          );
-        }
+        const outcome = await pushTo(state, subscription, payload);
+        if (outcome.gone) gone.add(subscription.endpoint);
       }),
     );
-    if (gone.size > 0) {
-      await mutate((current) => {
-        const before = current.subscriptions.length;
-        current.subscriptions = current.subscriptions.filter((item) => !gone.has(item.endpoint));
-        return current.subscriptions.length !== before;
-      });
-    }
+    if (gone.size > 0) await dropSubscriptions(gone);
   }
 
   ctx.onEvent((channel, payload) => {
@@ -242,6 +274,33 @@ export function createWebPushModule(ctx: BackendContext, deps: WebPushDeps): Web
         state.subscriptions = state.subscriptions.filter((item) => item.endpoint !== endpoint);
         return state.subscriptions.length !== before;
       });
+    },
+    async listSubscriptions() {
+      const state = await getStateOnce();
+      return state.subscriptions
+        .map((item) => ({ endpoint: item.endpoint, createdAt: item.createdAt }))
+        .sort((a, b) => b.createdAt - a.createdAt);
+    },
+    async test({ endpoint }) {
+      const state = await getStateOnce();
+      const subscription = state.subscriptions.find((item) => item.endpoint === endpoint);
+      if (!subscription) throw new Error("Push subscription not found");
+      const access = deps.getAccess();
+      const payload = JSON.stringify({
+        title: clip(deps.notification.t("webPush.testTitle"), MAX_TITLE_CHARS),
+        body: clip(deps.notification.t("webPush.testBody"), MAX_BODY_CHARS),
+        tag: "web-push-test",
+        route: "#/",
+        // 点击测试通知时用它重新打开 WebUI；WebUI 没在运行时只能空着（点开也无法鉴权）。
+        token: access.token ?? "",
+      });
+      const outcome = await pushTo(state, subscription, payload);
+      if (outcome.gone) await dropSubscriptions(new Set([endpoint]));
+      return {
+        ok: outcome.ok,
+        gone: outcome.gone || undefined,
+        statusCode: outcome.statusCode,
+      };
     },
   };
 }

@@ -110,5 +110,9 @@
   "webUI": {
     "authErrorTitle": "访问链接无效或已过期",
     "authErrorBody": "此 Fello WebUI 访问链接无效或已过期。请在 Fello 的「设置 → WebUI」中重新扫码，或复制最新的访问地址后打开。"
+  },
+  "webPush": {
+    "testTitle": "Fello 测试通知",
+    "testBody": "Web Push 推送工作正常，点击打开 Fello。"
   }
 }

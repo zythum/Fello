@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useAppStore } from "../../../store";
 import { request } from "../../../backend";
 import { SettingsProxyDialog } from "./settings-proxy-dialog";
+import { WebPushSubscriptions } from "./web-push-subscriptions";
 import {
   Select,
   SelectContent,
@@ -592,6 +593,16 @@ export function SettingsGeneral() {
                     onCheckedChange={handleReminderNotificationChange}
                   />
                 </div>
+              </div>
+            </div>
+            <div className="border-t border-border"></div>
+            {/* ── Web Push ── */}
+            <div>
+              <h4 className="text-xs font-semibold text-muted-foreground/60 uppercase tracking-wider mb-3">
+                {t("settings.general.groupWebPush", "Web Push")}
+              </h4>
+              <div className="space-y-4">
+                <WebPushSubscriptions />
               </div>
             </div>
           </div>

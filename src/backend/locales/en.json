@@ -110,5 +110,9 @@
   "webUI": {
     "authErrorTitle": "Access link is invalid or expired",
     "authErrorBody": "This Fello WebUI link is invalid or has expired. Scan the QR code again or copy the latest WebUI address from Fello (Settings → WebUI)."
+  },
+  "webPush": {
+    "testTitle": "Fello test notification",
+    "testBody": "Web Push is working. Click to open Fello."
   }
 }

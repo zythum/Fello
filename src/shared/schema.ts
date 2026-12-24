@@ -1574,6 +1574,16 @@ export type FelloIPCRequests = {
   };
   /** Web Push：删除指定 endpoint 的订阅。 */
   unsubscribeWebPush: { params: { endpoint: string }; response: void };
+  /** Web Push：列出服务端保存的订阅（含 endpoint 与创建时间，不含推送密钥）。 */
+  listWebPushSubscriptions: {
+    params: void;
+    response: { endpoint: string; createdAt: number }[];
+  };
+  /** Web Push：给指定订阅发送一条测试通知；订阅已失效（404/410）时会移除并返回 gone。 */
+  testWebPush: {
+    params: { endpoint: string };
+    response: { ok: boolean; gone?: boolean; statusCode?: number };
+  };
 
   /** 创建终端实例 */
   createTerminal: {

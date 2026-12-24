@@ -196,6 +196,8 @@ sendPrompt: {
 | `getWebPushState` | `{ endpoint? }` | `{ publicKey, registered }` | Web Push：取 VAPID 公钥，并核对该浏览器订阅在服务端是否有记录（仅 WebUI） |
 | `subscribeWebPush` | `{ subscription }` | `void` | Web Push：保存当前浏览器的订阅 |
 | `unsubscribeWebPush` | `{ endpoint }` | `void` | Web Push：删除订阅 |
+| `listWebPushSubscriptions` | `void` | `{ endpoint, createdAt }[]` | Web Push：列出服务端保存的订阅（不含密钥，按创建时间倒序） |
+| `testWebPush` | `{ endpoint }` | `{ ok, gone?, statusCode? }` | Web Push：向指定订阅发送测试通知；订阅失效（404/410）时移除并返回 `gone` |
 
 ### iLink 微信
 

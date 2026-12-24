@@ -209,6 +209,12 @@ export function initBackend(
     async unsubscribeWebPush(params) {
       return webPush.unsubscribe(params);
     },
+    async listWebPushSubscriptions() {
+      return webPush.listSubscriptions();
+    },
+    async testWebPush(params) {
+      return webPush.test(params);
+    },
 
     // WebUI
     async getWebUIStatus() {

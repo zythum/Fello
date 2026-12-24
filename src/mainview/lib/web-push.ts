@@ -51,6 +51,17 @@ function toInput(subscription: PushSubscription) {
   return { endpoint: json.endpoint, keys: { p256dh, auth } };
 }
 
+/** 当前浏览器的推送订阅 endpoint；不支持 / 没有订阅 / 读取失败时返回 null。 */
+export async function getCurrentPushEndpoint(): Promise<string | null> {
+  try {
+    if (getUnsupportedReason()) return null;
+    const subscription = await getSubscription();
+    return subscription?.endpoint ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** 读取当前状态，并在浏览器有订阅而服务端没有记录时补交一次。 */
 export async function readWebPushStatus(): Promise<WebPushStatus> {
   if (getUnsupportedReason()) return "unsupported";
