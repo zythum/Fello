@@ -101,6 +101,17 @@ body,
   -webkit-text-size-adjust: 100%;
 }
 
+/*
+ * 触屏 WebUI：软键盘弹出时 iOS Safari（以及不支持 interactive-widget 的 Android 浏览器）
+ * 只缩 visual viewport，布局视口（100% / 100dvh）不变；这里跟随 visualViewport 写入的
+ * 可见区域尺寸（lib/visual-viewport.ts）收缩。桌面端未写入这些变量，退回 100% / 0px。
+ */
+#root {
+  height: var(--fello-vv-height, 100%);
+  position: relative;
+  top: var(--fello-vv-top, 0px);
+}
+
 
 /* Sonner code block styling */
 [data-sonner-toast][data-styled=true] [data-title] {

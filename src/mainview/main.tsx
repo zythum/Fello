@@ -8,6 +8,7 @@ import App from "./App.tsx";
 import { isWebUI, webUIMissingToken } from "./backend";
 import { disablePageGestureZoom } from "./lib/disable-page-zoom";
 import { registerServiceWorker } from "./lib/service-worker";
+import { installVisualViewportSync } from "./lib/visual-viewport";
 import { showWebUIAuthErrorPage } from "./lib/webui-auth-error";
 
 disablePageGestureZoom();
@@ -17,7 +18,9 @@ if (webUIMissingToken) {
   showWebUIAuthErrorPage(navigator.language?.toLowerCase().startsWith("zh") ? "zh-CN" : "en");
 } else {
   if (isWebUI) {
-    // WebUI / PWA：提前注册 service worker（/assets/* 缓存；未开启推送时也要注册）。
+    // WebUI / PWA：软键盘弹出时跟随 visual viewport 高度（iOS 的 100% / dvh 不会缩）。
+    installVisualViewportSync();
+    // 提前注册 service worker（/assets/* 缓存；未开启推送时也要注册）。
     void registerServiceWorker().catch((error) => {
       console.warn("[service-worker] Registration failed:", error);
     });

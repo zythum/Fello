@@ -63,7 +63,8 @@ function DialogContent({
         className={cn(
           // 窄屏（< md）统一全屏；桌面端（≥ md）居中卡片
           "fixed z-50 flex w-full flex-col overflow-hidden bg-popover text-sm text-popover-foreground ring-1 ring-foreground/10 outline-none shadow-lg duration-100",
-          "max-md:inset-0 max-md:h-dvh max-md:max-h-none max-md:max-w-none max-md:rounded-none",
+          // 窄屏全屏用 visualViewport 高度，软键盘弹出时 footer 会跟着上移不被挡住
+          "max-md:inset-x-0 max-md:top-[var(--fello-vv-top,0px)] max-md:h-[var(--fello-vv-height,100dvh)] max-md:max-h-none max-md:max-w-none max-md:rounded-none",
           "md:top-1/2 md:left-1/2 md:max-h-[calc(100dvh-2rem)] md:max-w-sm md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-xl",
           "data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
           "max-md:data-open:slide-in-from-bottom max-md:data-closed:slide-out-to-bottom md:data-open:zoom-in-95 md:data-closed:zoom-out-95",
