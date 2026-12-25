@@ -14,7 +14,7 @@ export const SystemBubble = memo(function SystemBubble({
       <div
         className={
           kind === "info"
-            ? "flex flex-col items-center gap-1 text-[10px] text-muted-foreground/40 font-mono select-none"
+            ? "flex flex-col items-center gap-1 text-[0.625rem] text-muted-foreground/40 font-mono select-none"
             : "flex flex-col items-center gap-1"
         }
       >

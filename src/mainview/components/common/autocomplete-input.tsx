@@ -225,9 +225,9 @@ export function AutocompleteInput({
               <span>{loadingLabel}</span>
             </div>
           ) : options.length === 0 ? (
-            <p className="px-2 py-1.5 text-[11px] text-muted-foreground/70">{emptyHint}</p>
+            <p className="px-2 py-1.5 text-[0.6875rem] text-muted-foreground/70">{emptyHint}</p>
           ) : filtered.length === 0 ? (
-            <p className="px-2 py-1.5 text-[11px] text-muted-foreground/70">
+            <p className="px-2 py-1.5 text-[0.6875rem] text-muted-foreground/70">
               {noMatchHint ?? emptyHint}
             </p>
           ) : (
@@ -249,7 +249,7 @@ export function AutocompleteInput({
                   {option.label ?? option.value}
                 </span>
                 {option.detail && (
-                  <span className="shrink-0 truncate text-[10px] text-muted-foreground/60">
+                  <span className="shrink-0 truncate text-[0.625rem] text-muted-foreground/60">
                     {option.detail}
                   </span>
                 )}

@@ -146,7 +146,7 @@ export function McpOAuthCallbackDialog({ target, onClose }: McpOAuthCallbackDial
               {error ? (
                 <p className="text-xs break-all text-destructive">{error}</p>
               ) : (
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-[0.6875rem] text-muted-foreground">
                   {t(
                     "mcpOAuth.hint",
                     "Closing keeps the authorization pending; click Authorize again to reopen.",

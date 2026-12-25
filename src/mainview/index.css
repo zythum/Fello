@@ -112,6 +112,17 @@ body,
   top: var(--fello-vv-top, 0px);
 }
 
+/*
+ * 手机端（触屏 + 窄屏）：整体 UI 按 rem 基准放大一档（16 → 18px）。
+ * Tailwind 的 spacing / 字号 / 图标都是 rem，等比放大；px 写死的尺寸、100dvh 不参与。
+ * 桌面端与 Electron（pointer: fine）不命中。
+ */
+@media (pointer: coarse) and (max-width: 767.98px) {
+  html {
+    font-size: 112.5%;
+  }
+}
+
 
 /* Sonner code block styling */
 [data-sonner-toast][data-styled=true] [data-title] {

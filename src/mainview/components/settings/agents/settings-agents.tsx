@@ -383,10 +383,10 @@ export function SettingsAgents() {
                           >
                             {agent.id}
                           </span>
-                          <span className="text-[9px] shrink-0 px-1 py-0.5 rounded bg-muted text-muted-foreground/70 uppercase font-medium">
+                          <span className="text-[0.5625rem] shrink-0 px-1 py-0.5 rounded bg-muted text-muted-foreground/70 uppercase font-medium">
                             {agent.type}
                           </span>
-                          <span className="text-[10px] flex-1 w-0 text-muted-foreground font-mono truncate">
+                          <span className="text-[0.625rem] flex-1 w-0 text-muted-foreground font-mono truncate">
                             {isStdioAgent(agent)
                               ? [agent.command, ...(agent.args || [])].join(" ")
                               : `${agent.provider} ${agent.baseUrl}`}

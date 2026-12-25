@@ -24,7 +24,7 @@ export function TtsReadoutButton() {
       onClick={stopActiveTts}
       title={t("chatHeader.stopReading", "Stop reading")}
       aria-label={t("chatHeader.stopReading", "Stop reading")}
-      className="flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-border bg-background px-2.5 text-[11px] text-muted-foreground select-none outline-none transition-colors hover:border-primary/40 hover:text-foreground"
+      className="flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-border bg-background px-2.5 text-[0.6875rem] text-muted-foreground select-none outline-none transition-colors hover:border-primary/40 hover:text-foreground"
     >
       <AudioLines className="size-3 shrink-0 animate-pulse text-primary" />
       <span className="truncate">{t("chatHeader.reading", "Reading…")}</span>
@@ -73,7 +73,7 @@ export function TtsMenuButton() {
             <div className="px-2 py-1.5">
               <div className="mb-2 flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">{t("chatHeader.volume", "Volume")}</span>
-                <span className="font-mono text-[11px] tabular-nums text-muted-foreground/70">
+                <span className="font-mono text-[0.6875rem] tabular-nums text-muted-foreground/70">
                   {volume}
                 </span>
               </div>

@@ -6,7 +6,7 @@ import { FieldLabel } from "@/components/ui/field";
 export function OptionalLabel({ htmlFor, children }: { htmlFor: string; children: ReactNode }) {
   const { t } = useTranslation();
   return (
-    <FieldLabel htmlFor={htmlFor} className="text-[11px] text-muted-foreground">
+    <FieldLabel htmlFor={htmlFor} className="text-[0.6875rem] text-muted-foreground">
       {children}
       {t("settings.speech.form.optional", " (optional)")}
     </FieldLabel>
@@ -31,7 +31,7 @@ export function SpeechSection({ title, description, children }: SpeechSectionPro
     <div className="rounded-lg ring ring-border/60 p-3">
       <div className="min-w-0">
         <div className="text-xs font-medium">{title}</div>
-        <div className="text-[11px] text-muted-foreground">{description}</div>
+        <div className="text-[0.6875rem] text-muted-foreground">{description}</div>
       </div>
       {children ? <div className="mt-5 space-y-5">{children}</div> : null}
     </div>

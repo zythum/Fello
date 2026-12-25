@@ -444,7 +444,7 @@ function renderResourceSuggestion(
         <span className="text-xs whitespace-nowrap text-foreground">
           {mcp?.id ?? suggestion.id}
         </span>
-        <span className="ml-1 text-[10px] text-muted-foreground/50 flex-1 truncate">
+        <span className="ml-1 text-[0.625rem] text-muted-foreground/50 flex-1 truncate">
           {mcp?.type === "stdio"
             ? `${mcp.command} ${(mcp.args ?? []).join(" ")}`
             : mcp?.type === "http"
@@ -462,7 +462,7 @@ function renderResourceSuggestion(
       <span className="text-xs whitespace-nowrap text-foreground">
         {skill?.name ?? skill?.id ?? suggestion.id}
       </span>
-      <span className="ml-1 text-[10px] text-muted-foreground/50 flex-1 truncate">
+      <span className="ml-1 text-[0.625rem] text-muted-foreground/50 flex-1 truncate">
         {skill?.description}
       </span>
     </div>
@@ -1023,7 +1023,7 @@ export function ChatTextarea({
                         >
                           <div className="flex min-w-0 flex-col gap-1 whitespace-normal">
                             <span className="text-xs">{s.title}</span>
-                            <span className="wrap-break-word text-[10px] text-muted-foreground/60 line-clamp-2">
+                            <span className="wrap-break-word text-[0.625rem] text-muted-foreground/60 line-clamp-2">
                               {s.content}
                             </span>
                           </div>
@@ -1219,7 +1219,9 @@ function ChatTextareaVoicePanelView({
         ref={scrollRef}
         className={cn(
           "min-h-16 flex-1 overflow-y-auto whitespace-pre-wrap text-foreground/80",
-          compact ? "px-3 pt-3 pb-3 text-xs/relaxed" : "px-4 pt-3 pb-2 text-[13px] leading-normal",
+          compact
+            ? "px-3 pt-3 pb-3 text-xs/relaxed"
+            : "px-4 pt-3 pb-2 text-[0.8125rem] leading-normal",
         )}
       >
         {panel.transcript ? (
@@ -1285,10 +1287,10 @@ function ChatTextareaVoicePanelView({
                 aria-hidden="true"
               />
             )}
-            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+            <span className="font-mono text-[0.6875rem] tabular-nums text-muted-foreground">
               {formatVoicePanelDuration(seconds)}
             </span>
-            <span className="ml-auto truncate text-[11px] text-muted-foreground/60">
+            <span className="ml-auto truncate text-[0.6875rem] text-muted-foreground/60">
               {t("chatInput.voicePanelHoldHint", "Release to finish — everything you said is kept")}
             </span>
           </div>
@@ -1321,7 +1323,7 @@ function ChatTextareaVoicePanelView({
                 // 右端因此被钉死，只要数字位宽不变，整块的位置与宽度就都不变 —— 不需要换成等宽字体。
                 // tabular-nums 只是当前字体的数字变体（不换字体），用来兜住「字体回退到比例数字」的情况。
                 // 数字与文案之间的 JSX 空白会被丢掉，不会多出空格（渲染为「5秒后自动发送」/「5s until auto-send」）。
-                <span className="text-[11px] tabular-nums text-muted-foreground">
+                <span className="text-[0.6875rem] tabular-nums text-muted-foreground">
                   {autoSendLeft}
                   {t("chatInput.voicePanelAutoSendLabel", "s until auto-send")}
                 </span>

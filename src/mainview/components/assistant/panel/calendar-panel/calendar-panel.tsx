@@ -99,7 +99,7 @@ function TriggerLabel({ reminder, at, now }: { reminder: Reminder; at: number; n
             duration: formatDuration(at - now, t),
           });
   }
-  return <span className={`shrink-0 text-[10px] font-medium ${tone}`}>{label}</span>;
+  return <span className={`shrink-0 text-[0.625rem] font-medium ${tone}`}>{label}</span>;
 }
 
 /**
@@ -110,7 +110,7 @@ function NowLine({ at, timeZone }: { at: number; timeZone: string }) {
   const { t } = useTranslation();
   return (
     <div className="flex items-center gap-2 px-0.5">
-      <span className="flex shrink-0 items-center gap-1 text-[10px] font-medium text-teal-600 dark:text-teal-400">
+      <span className="flex shrink-0 items-center gap-1 text-[0.625rem] font-medium text-teal-600 dark:text-teal-400">
         <span className="size-1.5 rounded-full bg-current" aria-hidden />
         <span className="tabular-nums">
           {t("assistant.reminders.now", "Now")} {formatTime(at, timeZone)}
@@ -216,7 +216,7 @@ function ReminderText({ text }: { text: string }) {
         <button
           type="button"
           aria-expanded={expanded}
-          className="mt-0.5 self-end rounded-sm text-[10px] text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="mt-0.5 self-end rounded-sm text-[0.625rem] text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/50 focus-visible:outline-none"
           onClick={toggle}
         >
           {expanded
@@ -351,7 +351,7 @@ export function CalendarPanel({
       </div>
 
       <ScrollArea className="flex-1 min-h-0 border-t" viewportClassName="p-3">
-        <h3 className="px-0.5 pb-2 text-[10px] font-medium tracking-wide text-muted-foreground/70 uppercase">
+        <h3 className="px-0.5 pb-2 text-[0.625rem] font-medium tracking-wide text-muted-foreground/70 uppercase">
           {t("assistant.reminders.title", "Reminders")}
         </h3>
         {items.length === 0 ? (
@@ -372,11 +372,11 @@ export function CalendarPanel({
                   <ItemContent className="min-w-0">
                     <ItemTitle className="flex w-full items-center justify-between gap-2 font-normal">
                       <span className="flex min-w-0 items-center gap-1">
-                        <span className="font-mono text-[11px] tabular-nums text-muted-foreground/70">
+                        <span className="font-mono text-[0.6875rem] tabular-nums text-muted-foreground/70">
                           {formatTime(row.at, timeZone)}
                         </span>
                         {row.total > 1 && (
-                          <span className="text-[9px] tabular-nums text-muted-foreground/60">
+                          <span className="text-[0.5625rem] tabular-nums text-muted-foreground/60">
                             ×{row.total}
                           </span>
                         )}
@@ -413,7 +413,7 @@ export function CalendarPanel({
 
         {diariesOnDay.length > 0 && (
           <section className="mt-3">
-            <h3 className="px-0.5 pb-2 text-[10px] font-medium tracking-wide text-muted-foreground/70 uppercase">
+            <h3 className="px-0.5 pb-2 text-[0.625rem] font-medium tracking-wide text-muted-foreground/70 uppercase">
               {t("assistant.calendar.diary", "Diary")}
             </h3>
             <ItemGroup className="gap-2">
@@ -432,7 +432,7 @@ export function CalendarPanel({
                       </span>
                       <ChevronRight className="mt-0.5 size-3 shrink-0 text-muted-foreground/50" />
                     </ItemTitle>
-                    <ItemDescription className="text-[11px] text-muted-foreground/70">
+                    <ItemDescription className="text-[0.6875rem] text-muted-foreground/70">
                       {formatDiaryPeriod(diary, timeZone, i18n.language)}
                     </ItemDescription>
                   </ItemContent>

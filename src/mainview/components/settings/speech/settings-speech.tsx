@@ -329,10 +329,10 @@ export function SettingsSpeech() {
                     >
                       {provider.name}
                     </span>
-                    <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[9px] font-medium uppercase text-muted-foreground/70">
+                    <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[0.5625rem] font-medium uppercase text-muted-foreground/70">
                       {provider.provider}
                     </span>
-                    <span className="w-0 flex-1 truncate font-mono text-[10px] text-muted-foreground">
+                    <span className="w-0 flex-1 truncate font-mono text-[0.625rem] text-muted-foreground">
                       {/* 列表展示「生效中的配置」：未配置的字段按默认值计算（默认模型 / 默认音色，
                           见 shared/speech.ts），默认值也算配置；右侧开关只表达哪个配置被激活 */}
                       {[
@@ -344,7 +344,7 @@ export function SettingsSpeech() {
                     </span>
                     <div className="ml-1 flex shrink-0 items-center gap-3">
                       <div className="flex items-center gap-1">
-                        <span className="text-[10px] text-muted-foreground">
+                        <span className="text-[0.625rem] text-muted-foreground">
                           {t("settings.speech.shortRecognition", "ASR")}
                         </span>
                         <Switch
@@ -357,7 +357,7 @@ export function SettingsSpeech() {
                         />
                       </div>
                       <div className="flex items-center gap-1">
-                        <span className="text-[10px] text-muted-foreground">
+                        <span className="text-[0.625rem] text-muted-foreground">
                           {t("settings.speech.shortSynthesis", "TTS")}
                         </span>
                         <Switch

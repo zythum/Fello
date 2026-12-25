@@ -500,7 +500,7 @@ export function Schedule() {
                 indeterminate={!allSelected && selectedCount > 0}
               />
             </button>
-            <span className="min-w-0 truncate text-[11px] font-medium text-blue-500/80">
+            <span className="min-w-0 truncate text-[0.6875rem] font-medium text-blue-500/80">
               {t("automation.selectedCount", "{{count}} selected", {
                 count: selectedCount,
               })}
@@ -549,11 +549,11 @@ export function Schedule() {
             key="normal"
             className="flex min-w-0 flex-1 items-center gap-1 animate-in fade-in-0 duration-150 motion-reduce:animate-none"
           >
-            <span className="shrink-0 text-[11px] text-muted-foreground ml-4">
+            <span className="shrink-0 text-[0.6875rem] text-muted-foreground ml-4">
               {t("automation.totalCount", "{{count}} runs", { count: tasks.length })}
             </span>
             {unreadCount > 0 && (
-              <span className="shrink-0 text-[11px] font-medium text-blue-500 ml-1.5">
+              <span className="shrink-0 text-[0.6875rem] font-medium text-blue-500 ml-1.5">
                 {t("automation.unreadCount", "{{count}} unread", { count: unreadCount })}
               </span>
             )}
@@ -629,7 +629,7 @@ export function Schedule() {
                     <div className="mt-1 flex items-baseline gap-2">
                       <span
                         className={cn(
-                          "min-w-0 flex-1 truncate text-[11px] leading-4",
+                          "min-w-0 flex-1 truncate text-[0.6875rem] leading-4",
                           task.status === "error"
                             ? "text-destructive/80"
                             : "text-muted-foreground/60",
@@ -637,7 +637,7 @@ export function Schedule() {
                       >
                         {secondary}
                       </span>
-                      <span className="shrink-0 text-[11px] leading-4 tabular-nums text-muted-foreground/60">
+                      <span className="shrink-0 text-[0.6875rem] leading-4 tabular-nums text-muted-foreground/60">
                         {formatTaskWhen(task.startedAt)}
                       </span>
                     </div>
@@ -705,7 +705,10 @@ export function Schedule() {
             )}
           </h1>
           {!isNarrowViewport && (
-            <Badge variant="outline" className="px-1 text-[9px] leading-none uppercase shrink-0">
+            <Badge
+              variant="outline"
+              className="px-1 text-[0.5625rem] leading-none uppercase shrink-0"
+            >
               {schedule.agentId}
             </Badge>
           )}
@@ -714,7 +717,7 @@ export function Schedule() {
             schedule.remainingRuns !== null && (
               <Badge
                 variant="outline"
-                className={`px-1 text-[9px] leading-none shrink-0 ${
+                className={`px-1 text-[0.5625rem] leading-none shrink-0 ${
                   schedule.remainingRuns === 0
                     ? "border-destructive/40 text-destructive"
                     : "text-muted-foreground"

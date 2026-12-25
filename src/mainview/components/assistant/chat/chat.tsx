@@ -117,7 +117,7 @@ export function AssistantChat({
               <p className="text-xs font-medium text-foreground">
                 {t("assistant.dreamFailed", "Dream failed")}
               </p>
-              <p className="mt-0.5 wrap-break-word text-[11px] text-muted-foreground">
+              <p className="mt-0.5 wrap-break-word text-[0.6875rem] text-muted-foreground">
                 {dreamError}
               </p>
             </div>

@@ -193,7 +193,10 @@ function ImageGenerationDialog({
                 control={form.control}
                 render={({ field, fieldState }) => (
                   <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel htmlFor="ig-name" className="text-[11px] text-muted-foreground">
+                    <FieldLabel
+                      htmlFor="ig-name"
+                      className="text-[0.6875rem] text-muted-foreground"
+                    >
                       {t("settings.imageGeneration.form.name", "Name")}
                     </FieldLabel>
                     <Input
@@ -224,14 +227,17 @@ function ImageGenerationDialog({
                 control={form.control}
                 render={({ field, fieldState }) => (
                   <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel htmlFor="ig-provider" className="text-[11px] text-muted-foreground">
+                    <FieldLabel
+                      htmlFor="ig-provider"
+                      className="text-[0.6875rem] text-muted-foreground"
+                    >
                       {t("settings.imageGeneration.form.provider", "Provider")}
                     </FieldLabel>
                     <Select name={field.name} value={field.value} onValueChange={field.onChange}>
                       <SelectTrigger
                         id="ig-provider"
                         aria-invalid={fieldState.invalid}
-                        className="w-full text-[11px]! font-mono"
+                        className="w-full text-[0.6875rem]! font-mono"
                       >
                         <SelectValue />
                       </SelectTrigger>
@@ -261,9 +267,12 @@ function ImageGenerationDialog({
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="ig-baseurl" className="text-[11px] text-muted-foreground">
+                  <FieldLabel
+                    htmlFor="ig-baseurl"
+                    className="text-[0.6875rem] text-muted-foreground"
+                  >
                     <span>{t("settings.imageGeneration.form.baseUrl", "Base URL")}</span>
-                    <span className="text-[10px] text-muted-foreground ml-auto">
+                    <span className="text-[0.625rem] text-muted-foreground ml-auto">
                       {t(
                         "settings.imageGeneration.form.baseUrlHint",
                         "Request → {baseUrl}/images/generations",
@@ -295,7 +304,7 @@ function ImageGenerationDialog({
                       "No matching base URL — type one.",
                     )}
                     aria-invalid={fieldState.invalid}
-                    className="h-8 text-[11px]! text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! text-foreground/70 focus-visible:ring-0.5"
                   />
                   {fieldState.invalid && (
                     <FieldError
@@ -318,7 +327,10 @@ function ImageGenerationDialog({
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="ig-apikey" className="text-[11px] text-muted-foreground">
+                  <FieldLabel
+                    htmlFor="ig-apikey"
+                    className="text-[0.6875rem] text-muted-foreground"
+                  >
                     {t("settings.imageGeneration.form.apiKey", "API Key")}
                   </FieldLabel>
                   <Input
@@ -327,7 +339,7 @@ function ImageGenerationDialog({
                     type="password"
                     placeholder="sk-..."
                     aria-invalid={fieldState.invalid}
-                    className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                   />
                   {fieldState.invalid && (
                     <FieldError
@@ -350,7 +362,10 @@ function ImageGenerationDialog({
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="ig-headers" className="text-[11px] text-muted-foreground">
+                  <FieldLabel
+                    htmlFor="ig-headers"
+                    className="text-[0.6875rem] text-muted-foreground"
+                  >
                     {t("settings.imageGeneration.form.headers", "Headers (JSON)")}
                   </FieldLabel>
                   <Textarea
@@ -358,7 +373,7 @@ function ImageGenerationDialog({
                     id="ig-headers"
                     placeholder='{ "X-Organization-Id": "org-xxx" }'
                     aria-invalid={fieldState.invalid}
-                    className="text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                    className="text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                   />
                   {fieldState.invalid && (
                     <FieldError
@@ -381,9 +396,12 @@ function ImageGenerationDialog({
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="ig-extra-body" className="text-[11px] text-muted-foreground">
+                  <FieldLabel
+                    htmlFor="ig-extra-body"
+                    className="text-[0.6875rem] text-muted-foreground"
+                  >
                     <span>{t("settings.imageGeneration.form.extraBody", "Extra Body (JSON)")}</span>
-                    <span className="text-[10px] text-muted-foreground ml-auto">
+                    <span className="text-[0.625rem] text-muted-foreground ml-auto">
                       {t(
                         "settings.imageGeneration.form.extraBodyHint",
                         "Additional parameters merged into request body (e.g. quality, style).",
@@ -395,7 +413,7 @@ function ImageGenerationDialog({
                     id="ig-extra-body"
                     placeholder='{ "quality": "hd", "watermark_enabled": false }'
                     aria-invalid={fieldState.invalid}
-                    className="text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                    className="text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                   />
                   {fieldState.invalid && (
                     <FieldError
@@ -418,7 +436,7 @@ function ImageGenerationDialog({
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="ig-model" className="text-[11px] text-muted-foreground">
+                  <FieldLabel htmlFor="ig-model" className="text-[0.6875rem] text-muted-foreground">
                     {t("settings.imageGeneration.form.model", "Model")}
                   </FieldLabel>
                   <Input
@@ -605,10 +623,10 @@ export function SettingsImageGeneration() {
                     >
                       {provider.name}
                     </span>
-                    <span className="text-[9px] shrink-0 px-1 py-0.5 rounded bg-muted text-muted-foreground/70 uppercase font-medium">
+                    <span className="text-[0.5625rem] shrink-0 px-1 py-0.5 rounded bg-muted text-muted-foreground/70 uppercase font-medium">
                       {provider.model}
                     </span>
-                    <span className="text-[10px] flex-1 w-0 text-muted-foreground font-mono truncate">
+                    <span className="text-[0.625rem] flex-1 w-0 text-muted-foreground font-mono truncate">
                       {provider.baseUrl}
                     </span>
                     <div className="flex items-center gap-1 shrink-0 ml-1">

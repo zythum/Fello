@@ -162,7 +162,10 @@ export function SettingsAgentApiDialog({
                   control={form.control}
                   render={({ field, fieldState }) => (
                     <Field data-invalid={fieldState.invalid}>
-                      <FieldLabel htmlFor="api-id" className="text-[11px] text-muted-foreground">
+                      <FieldLabel
+                        htmlFor="api-id"
+                        className="text-[0.6875rem] text-muted-foreground"
+                      >
                         {t("settings.agents.agentId")}
                       </FieldLabel>
                       <Input
@@ -196,7 +199,7 @@ export function SettingsAgentApiDialog({
                     <Field data-invalid={fieldState.invalid}>
                       <FieldLabel
                         htmlFor="api-provider"
-                        className="text-[11px] text-muted-foreground"
+                        className="text-[0.6875rem] text-muted-foreground"
                       >
                         {t("settings.agents.apiProvider", "Provider")}
                       </FieldLabel>
@@ -204,7 +207,7 @@ export function SettingsAgentApiDialog({
                         <SelectTrigger
                           id="api-provider"
                           aria-invalid={fieldState.invalid}
-                          className="w-full text-[11px]! font-mono"
+                          className="w-full text-[0.6875rem]! font-mono"
                         >
                           <SelectValue />
                         </SelectTrigger>
@@ -235,14 +238,17 @@ export function SettingsAgentApiDialog({
                 control={form.control}
                 render={({ field, fieldState }) => (
                   <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel htmlFor="api-baseurl" className="text-[11px] text-muted-foreground">
+                    <FieldLabel
+                      htmlFor="api-baseurl"
+                      className="text-[0.6875rem] text-muted-foreground"
+                    >
                       {t("settings.agents.apiBaseUrl", "Base URL")}
                     </FieldLabel>
                     <Input
                       {...field}
                       id="api-baseurl"
                       aria-invalid={fieldState.invalid}
-                      className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                      className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                     />
                     {fieldState.invalid && (
                       <FieldError
@@ -265,7 +271,10 @@ export function SettingsAgentApiDialog({
                 control={form.control}
                 render={({ field, fieldState }) => (
                   <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel htmlFor="api-key" className="text-[11px] text-muted-foreground">
+                    <FieldLabel
+                      htmlFor="api-key"
+                      className="text-[0.6875rem] text-muted-foreground"
+                    >
                       {t("settings.agents.apiKey", "API Key")}
                     </FieldLabel>
                     <Input
@@ -274,7 +283,7 @@ export function SettingsAgentApiDialog({
                       type="password"
                       placeholder="sk-..."
                       aria-invalid={fieldState.invalid}
-                      className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                      className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                     />
                     {fieldState.invalid && (
                       <FieldError
@@ -297,7 +306,10 @@ export function SettingsAgentApiDialog({
                 control={form.control}
                 render={({ field, fieldState }) => (
                   <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel htmlFor="api-headers" className="text-[11px] text-muted-foreground">
+                    <FieldLabel
+                      htmlFor="api-headers"
+                      className="text-[0.6875rem] text-muted-foreground"
+                    >
                       {t("settings.agents.apiHeaders", "Headers (JSON)")}
                     </FieldLabel>
                     <Textarea
@@ -305,7 +317,7 @@ export function SettingsAgentApiDialog({
                       id="api-headers"
                       placeholder='{ "name": "value" }'
                       aria-invalid={fieldState.invalid}
-                      className="text-[11px]! min-h-14 font-mono text-foreground/70 focus-visible:ring-0.5"
+                      className="text-[0.6875rem]! min-h-14 font-mono text-foreground/70 focus-visible:ring-0.5"
                     />
                     {fieldState.invalid && (
                       <FieldError
@@ -328,7 +340,10 @@ export function SettingsAgentApiDialog({
                 control={form.control}
                 render={({ field, fieldState }) => (
                   <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel htmlFor="api-ctx" className="text-[11px] text-muted-foreground">
+                    <FieldLabel
+                      htmlFor="api-ctx"
+                      className="text-[0.6875rem] text-muted-foreground"
+                    >
                       {t("settings.agents.contextWindowTokens", "Context Window (tokens)")}
                     </FieldLabel>
                     <div className="flex items-center gap-1">
@@ -339,13 +354,13 @@ export function SettingsAgentApiDialog({
                         min={1}
                         placeholder="128000"
                         aria-invalid={fieldState.invalid}
-                        className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                        className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                       />
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-8 shrink-0 rounded-md border border-input bg-background px-2 text-[11px] font-mono text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                        className="h-8 shrink-0 rounded-md border border-input bg-background px-2 text-[0.6875rem] font-mono text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                         onClick={() => field.onChange("1000000")}
                       >
                         1m
@@ -354,7 +369,7 @@ export function SettingsAgentApiDialog({
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-8 shrink-0 rounded-md border border-input bg-background px-2 text-[11px] font-mono text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                        className="h-8 shrink-0 rounded-md border border-input bg-background px-2 text-[0.6875rem] font-mono text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                         onClick={() => field.onChange("128000")}
                       >
                         128k
@@ -384,16 +399,19 @@ export function SettingsAgentApiDialog({
                 control={form.control}
                 render={({ field, fieldState }) => (
                   <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel htmlFor="api-models" className="text-[11px] text-muted-foreground">
+                    <FieldLabel
+                      htmlFor="api-models"
+                      className="text-[0.6875rem] text-muted-foreground"
+                    >
                       {t("settings.agents.models", "Models (one per line)")}
                     </FieldLabel>
                     <Textarea
                       {...field}
                       id="api-models"
                       aria-invalid={fieldState.invalid}
-                      className="text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5 min-h-46"
+                      className="text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5 min-h-46"
                     />
-                    <p className="text-[10px] text-muted-foreground/70">
+                    <p className="text-[0.625rem] text-muted-foreground/70">
                       {t(
                         "settings.agents.modelsHint",
                         "Leave empty to auto-fetch from /models endpoint",
@@ -422,7 +440,7 @@ export function SettingsAgentApiDialog({
                   <Field data-invalid={fieldState.invalid}>
                     <FieldLabel
                       htmlFor="api-model-template"
-                      className="text-[11px] text-muted-foreground"
+                      className="text-[0.6875rem] text-muted-foreground"
                     >
                       {t("settings.agents.modelIdTemplate", "Model Id Template")}
                     </FieldLabel>
@@ -431,7 +449,7 @@ export function SettingsAgentApiDialog({
                       id="api-model-template"
                       placeholder="{id}"
                       aria-invalid={fieldState.invalid}
-                      className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                      className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                     />
                     {fieldState.invalid && (
                       <FieldError

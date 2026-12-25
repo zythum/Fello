@@ -64,7 +64,7 @@ export function RenameSessionDialog({
               }
             }}
           />
-          <p className="mt-1.5 text-[11px] leading-snug text-foreground/45">
+          <p className="mt-1.5 text-[0.6875rem] leading-snug text-foreground/45">
             {t("sidebar.sessionNameResetHint", "Leave empty to fall back to the automatic title.")}
           </p>
         </div>

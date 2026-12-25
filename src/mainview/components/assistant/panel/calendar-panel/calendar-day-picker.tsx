@@ -67,7 +67,7 @@ function CalendarDayButtonCell(props: ComponentProps<typeof DayButton>) {
         <div className="relative flex flex-col items-center">
           <div
             aria-hidden
-            className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 pb-0.5 text-[7px] leading-none font-medium whitespace-nowrap opacity-60"
+            className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 pb-0.5 text-[0.4375rem] leading-none font-medium whitespace-nowrap opacity-60"
           >
             {t("assistant.calendar.today", "Today")}
           </div>

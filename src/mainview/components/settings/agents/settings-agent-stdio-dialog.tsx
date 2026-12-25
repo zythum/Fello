@@ -181,7 +181,7 @@ export function SettingsAgentStdioDialog({
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="stdio-id" className="text-[11px] text-muted-foreground">
+                  <FieldLabel htmlFor="stdio-id" className="text-[0.6875rem] text-muted-foreground">
                     {t("settings.agents.agentId")}
                   </FieldLabel>
                   <AutocompleteInput
@@ -230,7 +230,10 @@ export function SettingsAgentStdioDialog({
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="stdio-command" className="text-[11px] text-muted-foreground">
+                  <FieldLabel
+                    htmlFor="stdio-command"
+                    className="text-[0.6875rem] text-muted-foreground"
+                  >
                     {t("settings.agents.command")}
                   </FieldLabel>
                   <AutocompleteInput
@@ -251,7 +254,7 @@ export function SettingsAgentStdioDialog({
                     autoComplete="off"
                     autoCapitalize="off"
                     aria-invalid={fieldState.invalid}
-                    className="h-8 text-[11px]! text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! text-foreground/70 focus-visible:ring-0.5"
                   />
                   {fieldState.invalid && (
                     <FieldError
@@ -274,7 +277,10 @@ export function SettingsAgentStdioDialog({
               control={form.control}
               render={({ field }) => (
                 <Field>
-                  <FieldLabel htmlFor="stdio-args" className="text-[11px] text-muted-foreground">
+                  <FieldLabel
+                    htmlFor="stdio-args"
+                    className="text-[0.6875rem] text-muted-foreground"
+                  >
                     {t("settings.agents.args")}
                   </FieldLabel>
                   <Textarea
@@ -284,7 +290,7 @@ export function SettingsAgentStdioDialog({
                     spellCheck={false}
                     autoComplete="off"
                     autoCapitalize="off"
-                    className="text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5 min-h-15 break-all max-w-full"
+                    className="text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5 min-h-15 break-all max-w-full"
                     rows={3}
                   />
                 </Field>
@@ -296,7 +302,10 @@ export function SettingsAgentStdioDialog({
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="stdio-env" className="text-[11px] text-muted-foreground">
+                  <FieldLabel
+                    htmlFor="stdio-env"
+                    className="text-[0.6875rem] text-muted-foreground"
+                  >
                     {t("settings.agents.envVars", "Env vars")}
                   </FieldLabel>
                   <Textarea
@@ -304,7 +313,7 @@ export function SettingsAgentStdioDialog({
                     id="stdio-env"
                     placeholder={t("settings.agents.envJson")}
                     aria-invalid={fieldState.invalid}
-                    className="text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5 min-h-15 break-all max-w-full"
+                    className="text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5 min-h-15 break-all max-w-full"
                   />
                   {fieldState.invalid && (
                     <FieldError

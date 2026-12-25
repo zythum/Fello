@@ -110,7 +110,7 @@ export function DateTimePicker({ value, onChange, timezone }: DateTimePickerProp
         className="w-16 appearance-none text-xs! text-muted-foreground hover:text-foreground focus:text-foreground bg-background [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none"
       />
       {timezone && (
-        <span className="shrink-0 text-[10px] text-muted-foreground/60">({timezone})</span>
+        <span className="shrink-0 text-[0.625rem] text-muted-foreground/60">({timezone})</span>
       )}
     </div>
   );

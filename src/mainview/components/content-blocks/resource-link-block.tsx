@@ -86,7 +86,7 @@ export const ResourceLinkBlock = memo(function ResourceLinkBlock({
             {title || name}
           </span>
           {(description || mimeType || size != null) && (
-            <div className="flex items-center gap-2 mt-0.5 text-[10px] text-muted-foreground truncate">
+            <div className="flex items-center gap-2 mt-0.5 text-[0.625rem] text-muted-foreground truncate">
               {mimeType && <span className="truncate">{mimeType}</span>}
               {size != null && <span className="shrink-0">{formatBytes(size)}</span>}
               {description && <span className="truncate opacity-75">{description}</span>}
@@ -100,7 +100,7 @@ export const ResourceLinkBlock = memo(function ResourceLinkBlock({
           <Button
             variant="secondary"
             size="sm"
-            className="h-6 text-[10px] px-2"
+            className="h-6 text-[0.625rem] px-2"
             onClick={handleOpenHttp}
           >
             <ExternalLink className="h-3 w-3 mr-1" />
@@ -112,7 +112,7 @@ export const ResourceLinkBlock = memo(function ResourceLinkBlock({
           <Button
             variant="secondary"
             size="sm"
-            className="h-6 text-[10px] px-2"
+            className="h-6 text-[0.625rem] px-2"
             onClick={handleReveal}
           >
             <Search className="h-3 w-3 mr-1" />
@@ -124,7 +124,7 @@ export const ResourceLinkBlock = memo(function ResourceLinkBlock({
           <Button
             variant="secondary"
             size="sm"
-            className="h-6 text-[10px] px-2"
+            className="h-6 text-[0.625rem] px-2"
             onClick={handleCopyToWorkspace}
           >
             <Copy className="h-3 w-3 mr-1" />

@@ -780,7 +780,7 @@ export function ProjectTree({
                                   />
                                   <Badge
                                     variant="outline"
-                                    className="px-1 -ml-0.5 text-[9px] uppercase select-none max-w-24"
+                                    className="px-1 -ml-0.5 text-[0.5625rem] uppercase select-none max-w-24"
                                   >
                                     {agentLabel}
                                   </Badge>

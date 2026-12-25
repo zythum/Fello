@@ -281,16 +281,16 @@ export function AssistantChatHeader({
       style={{ WebkitAppRegion: "drag" }}
     >
       {status?.sourceAgentId && (
-        <Badge variant="outline" className="px-1 text-[9px] uppercase select-none">
+        <Badge variant="outline" className="px-1 text-[0.5625rem] uppercase select-none">
           {status.sourceAgentId}
         </Badge>
       )}
       <div className="flex flex-1 min-w-0 items-baseline gap-2">
-        <span className="truncate text-[13px] font-normal text-sidebar-foreground/85">
+        <span className="truncate text-[0.8125rem] font-normal text-sidebar-foreground/85">
           {assistantName}
         </span>
         <div className="flex min-w-0 flex-1 items-baseline gap-1">
-          <span className="min-w-0 truncate text-[10px] text-muted-foreground">
+          <span className="min-w-0 truncate text-[0.625rem] text-muted-foreground">
             {isDreaming
               ? t("assistant.dreaming", "Dreaming…")
               : status?.connectionStatus === "connected"
@@ -414,7 +414,7 @@ export function AssistantChatHeader({
                   </div>
                   <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 px-2 py-2">
                     <div className="flex min-w-0 flex-col gap-1.5">
-                      <span className="text-[11px] font-normal text-muted-foreground">
+                      <span className="text-[0.6875rem] font-normal text-muted-foreground">
                         {t("assistant.config.dreamMaxContext", "Max tokens")}
                       </span>
                       {isCoarsePointer ? (
@@ -442,7 +442,7 @@ export function AssistantChatHeader({
                       )}
                     </div>
                     <div className="flex min-w-0 flex-col gap-1.5">
-                      <span className="text-[11px] font-normal text-muted-foreground">
+                      <span className="text-[0.6875rem] font-normal text-muted-foreground">
                         {t("assistant.config.dreamPreferredTime", "Preferred time")}
                       </span>
                       {isCoarsePointer ? (

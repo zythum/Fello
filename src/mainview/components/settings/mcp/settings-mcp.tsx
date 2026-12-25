@@ -525,11 +525,11 @@ export function SettingsMcp() {
                         <span>
                           {t(`settings.mcp.recommended.${mcp.id}.name`, mcp.fallbackName)}
                         </span>
-                        <span className="text-[10px] text-muted-foreground/40! font-normal ml-1.5">
+                        <span className="text-[0.625rem] text-muted-foreground/40! font-normal ml-1.5">
                           · {mcp.vendor}
                         </span>
                       </span>
-                      <span className="text-[10px] text-muted-foreground/60 -mt-0.5 font-normal truncate">
+                      <span className="text-[0.625rem] text-muted-foreground/60 -mt-0.5 font-normal truncate">
                         {t(`settings.mcp.recommended.${mcp.id}.desc`, mcp.fallbackDesc)}
                       </span>
                       <button
@@ -539,7 +539,7 @@ export function SettingsMcp() {
                           void electron.openInBrowser(mcp.repo);
                         }}
                         title={mcp.repo}
-                        className="flex flex-row items-center gap-1 min-w-0 max-w-full -mt-0.5 text-[10px] font-normal text-muted-foreground/50 hover:text-foreground cursor-pointer"
+                        className="flex flex-row items-center gap-1 min-w-0 max-w-full -mt-0.5 text-[0.625rem] font-normal text-muted-foreground/50 hover:text-foreground cursor-pointer"
                       >
                         <ExternalLink className="size-2.5 shrink-0" />
                         <span className="truncate">{mcp.repo.replace(/^https?:\/\//, "")}</span>
@@ -578,10 +578,10 @@ export function SettingsMcp() {
                           >
                             {mcp.id}
                           </span>
-                          <span className="text-[9px] shrink-0 px-1 py-0.5 rounded bg-muted text-muted-foreground/70 uppercase font-medium">
+                          <span className="text-[0.5625rem] shrink-0 px-1 py-0.5 rounded bg-muted text-muted-foreground/70 uppercase font-medium">
                             {mcp.type}
                           </span>
-                          <span className="text-[10px] flex-1 w-0 text-muted-foreground font-mono truncate">
+                          <span className="text-[0.625rem] flex-1 w-0 text-muted-foreground font-mono truncate">
                             {getServerSummary(mcp)}
                           </span>
                           <div className="flex items-center gap-1 shrink-0 ml-1">
@@ -596,7 +596,7 @@ export function SettingsMcp() {
                                 }
                                 disabled={!canStartOAuth(mcp.id)}
                                 onClick={() => void handleStartOAuth(mcp)}
-                                className={`mr-1 text-[9px] shrink-0 px-1 py-0.5 rounded bg-muted font-medium cursor-pointer disabled:cursor-default ${
+                                className={`mr-1 text-[0.5625rem] shrink-0 px-1 py-0.5 rounded bg-muted font-medium cursor-pointer disabled:cursor-default ${
                                   oauthStatuses[mcp.id]?.status === "error"
                                     ? "text-destructive"
                                     : oauthStatuses[mcp.id]?.hasCredentials

@@ -267,7 +267,7 @@ export function CronEditor({ value, onChange, timezone }: CronEditorProps) {
         )}
       </div>
 
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-[0.6875rem] text-muted-foreground">
         {value} · {t("automation.cron.nextRun", "Next run")}: {formatNextCron(value, i18n.language)}
         {timezone && <span className="ml-1 text-muted-foreground/50">({timezone})</span>}
       </p>

@@ -57,14 +57,17 @@ export function SpeechIflytekForm({
             control={form.control}
             render={({ field, fieldState }) => (
               <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor="speech-xf-appid" className="text-[11px] text-muted-foreground">
+                <FieldLabel
+                  htmlFor="speech-xf-appid"
+                  className="text-[0.6875rem] text-muted-foreground"
+                >
                   {t("settings.speech.form.appId", "App ID")}
                 </FieldLabel>
                 <Input
                   {...field}
                   id="speech-xf-appid"
                   aria-invalid={fieldState.invalid}
-                  className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
                 {renderError(fieldState.error?.message)}
               </Field>
@@ -77,7 +80,7 @@ export function SpeechIflytekForm({
               <Field data-invalid={fieldState.invalid}>
                 <FieldLabel
                   htmlFor="speech-xf-apikey"
-                  className="text-[11px] text-muted-foreground"
+                  className="text-[0.6875rem] text-muted-foreground"
                 >
                   {t("settings.speech.form.apiKey", "API Key")}
                 </FieldLabel>
@@ -87,7 +90,7 @@ export function SpeechIflytekForm({
                   type="password"
                   placeholder="sk-..."
                   aria-invalid={fieldState.invalid}
-                  className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
                 {renderError(fieldState.error?.message)}
               </Field>
@@ -100,7 +103,7 @@ export function SpeechIflytekForm({
               <Field data-invalid={fieldState.invalid}>
                 <FieldLabel
                   htmlFor="speech-xf-api-secret"
-                  className="text-[11px] text-muted-foreground"
+                  className="text-[0.6875rem] text-muted-foreground"
                 >
                   {t("settings.speech.form.apiSecret", "API Secret")}
                 </FieldLabel>
@@ -109,7 +112,7 @@ export function SpeechIflytekForm({
                   id="speech-xf-api-secret"
                   type="password"
                   aria-invalid={fieldState.invalid}
-                  className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
                 {renderError(fieldState.error?.message)}
               </Field>
@@ -125,7 +128,7 @@ export function SpeechIflytekForm({
                   {...field}
                   id="speech-xf-baseurl"
                   placeholder="wss://..."
-                  className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
               </Field>
             )}
@@ -141,7 +144,7 @@ export function SpeechIflytekForm({
                 <Input
                   {...field}
                   id="speech-xf-language"
-                  className="h-8 text-[11px]! text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! text-foreground/70 focus-visible:ring-0.5"
                 />
               </Field>
             )}
@@ -177,7 +180,7 @@ export function SpeechIflytekForm({
                     {...voiceField}
                     id="speech-xf-voice"
                     placeholder={IFLYTEK_TTS_VCN}
-                    className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                   />
                 </Field>
               )}

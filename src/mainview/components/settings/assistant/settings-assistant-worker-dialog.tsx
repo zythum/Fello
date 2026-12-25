@@ -52,7 +52,7 @@ function createEmptyType(
 function DialogField({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-[11px] text-muted-foreground">{label}</span>
+      <span className="text-[0.6875rem] text-muted-foreground">{label}</span>
       {children}
     </div>
   );

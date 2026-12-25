@@ -322,7 +322,7 @@ export function SettingDialog({ schedule, open, onOpenChange, onSuccess }: Props
                       >
                         {t(FEATURE_I18N_KEYS[feature], feature)}
                         {isDisabled && (
-                          <span className="text-[10px] ml-1">
+                          <span className="text-[0.625rem] ml-1">
                             ({t("automation.alwaysDisabled", "always disabled")})
                           </span>
                         )}
@@ -424,7 +424,7 @@ export function SettingDialog({ schedule, open, onOpenChange, onSuccess }: Props
                     <div className="ml-auto flex items-center gap-2">
                       <FieldLabel
                         htmlFor="auto-remaining-runs"
-                        className="shrink-0 text-[11px] text-muted-foreground"
+                        className="shrink-0 text-[0.6875rem] text-muted-foreground"
                       >
                         {t("automation.remainingRuns", "Run Limit")}
                       </FieldLabel>
@@ -446,7 +446,7 @@ export function SettingDialog({ schedule, open, onOpenChange, onSuccess }: Props
                 ) : cronType === "once" ? (
                   <div className="flex flex-col gap-2.5">
                     <DateTimePicker value={onceAt} onChange={setOnceAt} timezone={timezone} />
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-[0.6875rem] text-muted-foreground">
                       {t(
                         "automation.onceDesc",
                         "Runs once at the specified time. If the app is not running then, it is marked as missed and not retried.",
@@ -454,7 +454,7 @@ export function SettingDialog({ schedule, open, onOpenChange, onSuccess }: Props
                     </p>
                   </div>
                 ) : (
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-[0.6875rem] text-muted-foreground">
                     {t("automation.manualDesc", "Manual trigger only. No automatic scheduling.")}
                   </p>
                 )}

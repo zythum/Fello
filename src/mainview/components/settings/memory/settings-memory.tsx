@@ -245,7 +245,7 @@ export function SettingsMemory() {
                                     {entry.tags.map((tag) => (
                                       <span
                                         key={tag}
-                                        className="px-1.5 py-0.5 rounded bg-muted text-[10px] text-muted-foreground"
+                                        className="px-1.5 py-0.5 rounded bg-muted text-[0.625rem] text-muted-foreground"
                                       >
                                         {tag}
                                       </span>
@@ -253,12 +253,12 @@ export function SettingsMemory() {
                                   </div>
                                   <button
                                     type="button"
-                                    className="shrink-0 text-[10px] text-destructive/70 hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity focus-visible:opacity-100"
+                                    className="shrink-0 text-[0.625rem] text-destructive/70 hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity focus-visible:opacity-100"
                                     onClick={() => handleDeleteEntry(pm.projectId, entry.id)}
                                   >
                                     {t("settings.memory.delete", "Delete")}
                                   </button>
-                                  <div className="shrink-0 text-muted-foreground/80 text-[10px]">
+                                  <div className="shrink-0 text-muted-foreground/80 text-[0.625rem]">
                                     <span>{entry.date}</span>
                                   </div>
                                 </div>

@@ -125,7 +125,7 @@ export function UpdateCard() {
                         : t("updater.ready", "Update ready to install")}
               </div>
               <div
-                className="h-4 truncate text-[11px] leading-4 text-sidebar-foreground/50"
+                className="h-4 truncate text-[0.6875rem] leading-4 text-sidebar-foreground/50"
                 title={description ?? undefined}
               >
                 {description}

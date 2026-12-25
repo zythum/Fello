@@ -33,7 +33,7 @@ export function PendingSubmitBar({
 
   return (
     <div className="ml-0.5 -mb-1 flex flex-col">
-      <div className="pb-1.5 text-[10px] text-muted-foreground/60">{hint}</div>
+      <div className="pb-1.5 text-[0.625rem] text-muted-foreground/60">{hint}</div>
       <div className="flex flex-col divide-y divide-border/60 border-b border-border/60">
         {items.map((item) => {
           const preview = item.text.replace(/\s+/g, " ").trim();
@@ -47,7 +47,7 @@ export function PendingSubmitBar({
                 {preview || t("chatInput.pendingAttachmentsOnly", "Attachments")}
               </span>
               {item.attachmentCount > 0 && (
-                <span className="shrink-0 text-[10px] text-muted-foreground/60">
+                <span className="shrink-0 text-[0.625rem] text-muted-foreground/60">
                   {t("chatInput.pendingAttachmentCount", {
                     n: item.attachmentCount,
                     defaultValue: "{{n}} attachment(s)",

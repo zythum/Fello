@@ -462,7 +462,8 @@ function ChatAreaViewImpl({
     // isolate：把 timeline 的 z-1 收进聊天区自身层叠上下文，避免盖住 body 下的头部 Popover
     <div className="w-full relative isolate min-h-0 flex flex-1 group/chat-area">
       {showTimeline && (
-        <div className="shrink-0 w-6 -mr-6 relative z-1 pointer-events-none">
+        // 窄屏（< md）隐藏时间线，把宽度让给消息内容；桌面端保持显示
+        <div className="shrink-0 w-6 -mr-6 relative z-1 pointer-events-none max-md:hidden">
           <ChatTimeline
             items={timelineItems}
             activeDisplayId={activeUserMessageId}
@@ -480,7 +481,7 @@ function ChatAreaViewImpl({
         {/* contentRef 供 use-stick-to-bottom 用 ResizeObserver 跟踪内容尺寸变化 */}
         <div ref={contentRef} className="min-h-full">
           {hasMore && (
-            <div className="flex w-full items-center gap-3 px-10 py-3 max-w-5xl mx-auto">
+            <div className="flex w-full items-center gap-3 px-4 py-3 max-w-5xl mx-auto md:px-10">
               <div className="flex-1 border-b border-dashed border-muted-foreground/30" />
               <Button
                 variant="ghost"
@@ -533,7 +534,7 @@ function ChatAreaViewImpl({
                   else messageGroupRefs.current.delete(group.key);
                 }}
                 className={cn(
-                  "message-group w-full max-w-5xl mx-auto flex flex-col relative pointer-events-none px-10",
+                  "message-group w-full max-w-5xl mx-auto flex flex-col relative pointer-events-none px-4 md:px-10",
                   {
                     "pt-4": !isFirstGroup,
                     // 最后一条消息组至少撑满一屏。视口是 size 容器（见 ScrollArea 的
@@ -596,7 +597,7 @@ function ChatAreaViewImpl({
                   </div>
                   <div
                     className={cn(
-                      "text-[11px] text-muted-foreground/50 mt-4 h-4 uppercase tracking-widest",
+                      "text-[0.6875rem] text-muted-foreground/50 mt-4 h-4 uppercase tracking-widest",
                       {
                         invisible:
                           !isLastGroup ||
@@ -700,8 +701,8 @@ function ChatAreaViewImpl({
 
           {/* 长任务状态行（如助理记忆沉淀）独立排在所有消息组之后，不挤占末组的位置。 */}
           {externalActivity && (
-            <div className="w-full max-w-5xl mx-auto px-10 pb-4">
-              <div className="text-[11px] text-muted-foreground/50 uppercase tracking-widest">
+            <div className="w-full max-w-5xl mx-auto px-4 pb-4 md:px-10">
+              <div className="text-[0.6875rem] text-muted-foreground/50 uppercase tracking-widest">
                 <span className="animate-shimmer-text">{externalActivity}</span>
               </div>
             </div>

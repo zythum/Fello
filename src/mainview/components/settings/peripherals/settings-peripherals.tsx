@@ -215,7 +215,7 @@ function PeripheralCard({
             <span className="truncate min-w-0 text-sm font-medium">{descriptor.name}</span>
             <span
               className={cn(
-                "shrink-0 rounded border px-1.5 py-0.5 text-[10px] leading-none",
+                "shrink-0 rounded border px-1.5 py-0.5 text-[0.625rem] leading-none",
                 PHASE_CLASS[phase],
               )}
             >
@@ -229,7 +229,7 @@ function PeripheralCard({
                 : t("settings.peripherals.unsupportedPlatform", "Not supported on this platform"))}
           </p>
           {status?.detail && (
-            <p className="mt-0.5 text-[11px] text-muted-foreground/70">{status.detail}</p>
+            <p className="mt-0.5 text-[0.6875rem] text-muted-foreground/70">{status.detail}</p>
           )}
         </div>
         <Switch
@@ -246,7 +246,7 @@ function PeripheralCard({
           return (
             <span
               key={key.id}
-              className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground"
+              className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-[0.625rem] text-muted-foreground"
             >
               <Icon className="size-3" />
               {t(key.labelKey, key.id)}
@@ -260,7 +260,7 @@ function PeripheralCard({
           );
         })}
         {descriptor.bluetooth && (
-          <span className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-[0.625rem] text-muted-foreground">
             {t("settings.peripherals.voiceCapable", "Voice input")}
           </span>
         )}
@@ -270,7 +270,7 @@ function PeripheralCard({
             <button
               type="button"
               onClick={() => void electron.openInBrowser(productUrl)}
-              className="inline-flex cursor-default items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+              className="inline-flex cursor-default items-center gap-1 text-[0.6875rem] text-muted-foreground transition-colors hover:text-foreground"
               title={t("settings.peripherals.productPage", "Product page")}
             >
               <ExternalLink className="size-3" />
@@ -281,7 +281,7 @@ function PeripheralCard({
             <button
               type="button"
               onClick={() => void electron.peripherals.openPermissionSettings()}
-              className="inline-flex cursor-default items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+              className="inline-flex cursor-default items-center gap-1 text-[0.6875rem] text-muted-foreground transition-colors hover:text-foreground"
               title={t(
                 "settings.peripherals.permissionHint",
                 "macOS requires the Input Monitoring permission for HID key input.",

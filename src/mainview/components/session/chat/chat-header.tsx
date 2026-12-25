@@ -195,11 +195,11 @@ function ChatHeaderImpl({ session }: ChatHeaderProps) {
       )}
       style={{ WebkitAppRegion: "drag" }}
     >
-      <Badge variant="outline" className="px-1 text-[9px] uppercase select-none">
+      <Badge variant="outline" className="px-1 text-[0.5625rem] uppercase select-none">
         {session.agentId}
       </Badge>
       <div className="flex flex-1 min-w-0 items-baseline gap-2">
-        <span className="truncate text-[13px] font-normal text-sidebar-foreground/85">
+        <span className="truncate text-[0.8125rem] font-normal text-sidebar-foreground/85">
           {resolveSessionTitle(session) || t("sidebar.newSession", "New Session")}
         </span>
         {/* WebUI 没有本机 Finder，不展示项目跳转按钮 */}
@@ -209,7 +209,7 @@ function ChatHeaderImpl({ session }: ChatHeaderProps) {
             onClick={() => void handleRevealProjectFolder()}
             title={projectCwd}
             style={{ WebkitAppRegion: "no-drag" }}
-            className="flex min-w-0 shrink cursor-default items-baseline gap-1 text-left text-[11px] text-sidebar-foreground/45 transition-colors hover:text-sidebar-foreground/80"
+            className="flex min-w-0 shrink cursor-default items-baseline gap-1 text-left text-[0.6875rem] text-sidebar-foreground/45 transition-colors hover:text-sidebar-foreground/80"
           >
             {projectLabel}
           </button>

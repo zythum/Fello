@@ -117,7 +117,10 @@ export function SettingsMcpStdioDialog({
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="mcp-stdio-id" className="text-[11px] text-muted-foreground">
+                  <FieldLabel
+                    htmlFor="mcp-stdio-id"
+                    className="text-[0.6875rem] text-muted-foreground"
+                  >
                     {t("settings.mcp.mcpId", "MCP Server ID")}
                   </FieldLabel>
                   <Input
@@ -151,7 +154,7 @@ export function SettingsMcpStdioDialog({
                 <Field data-invalid={fieldState.invalid}>
                   <FieldLabel
                     htmlFor="mcp-stdio-command"
-                    className="text-[11px] text-muted-foreground"
+                    className="text-[0.6875rem] text-muted-foreground"
                   >
                     {t("settings.mcp.command", "Command")}
                   </FieldLabel>
@@ -163,7 +166,7 @@ export function SettingsMcpStdioDialog({
                     autoComplete="off"
                     autoCapitalize="off"
                     aria-invalid={fieldState.invalid}
-                    className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                   />
                   {fieldState.invalid && (
                     <FieldError
@@ -188,7 +191,7 @@ export function SettingsMcpStdioDialog({
                 <Field>
                   <FieldLabel
                     htmlFor="mcp-stdio-args"
-                    className="text-[11px] text-muted-foreground"
+                    className="text-[0.6875rem] text-muted-foreground"
                   >
                     {t("settings.mcp.args", "Arguments")}
                   </FieldLabel>
@@ -199,7 +202,7 @@ export function SettingsMcpStdioDialog({
                     spellCheck={false}
                     autoComplete="off"
                     autoCapitalize="off"
-                    className="text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5 min-h-15 break-all max-w-full"
+                    className="text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5 min-h-15 break-all max-w-full"
                     rows={3}
                   />
                 </Field>
@@ -211,7 +214,10 @@ export function SettingsMcpStdioDialog({
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="mcp-stdio-env" className="text-[11px] text-muted-foreground">
+                  <FieldLabel
+                    htmlFor="mcp-stdio-env"
+                    className="text-[0.6875rem] text-muted-foreground"
+                  >
                     {t("settings.mcp.envVars", "Environment Variables (JSON)")}
                   </FieldLabel>
                   <Textarea
@@ -219,7 +225,7 @@ export function SettingsMcpStdioDialog({
                     id="mcp-stdio-env"
                     placeholder={t("settings.mcp.envJson", "Environment Variables (JSON)")}
                     aria-invalid={fieldState.invalid}
-                    className="text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5 min-h-15 break-all max-w-full"
+                    className="text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5 min-h-15 break-all max-w-full"
                   />
                   {fieldState.invalid && (
                     <FieldError

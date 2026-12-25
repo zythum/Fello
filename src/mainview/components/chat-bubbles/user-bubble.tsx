@@ -191,7 +191,7 @@ export const UserBubble = memo(function UserBubble({
             </Button>
           </div>
         )}
-        <div className="group relative min-w-12 max-w-[80%] rounded-3xl rounded-tr-sm border border-border bg-secondary p-2 text-[13px] leading-snug font-normal text-card-foreground/75 pointer-events-auto">
+        <div className="group relative min-w-12 max-w-[80%] rounded-3xl rounded-tr-sm border border-border bg-secondary p-2 text-[0.8125rem] leading-snug font-normal text-card-foreground/75 pointer-events-auto">
           {leadingTag && (
             <Badge className="absolute left-0 h-6 top-0 -translate-full ml-3 mt-3 shadow size-6">
               {(() => {

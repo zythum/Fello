@@ -196,12 +196,12 @@ export function WebPushSubscriptions() {
                   <div className="flex min-w-0 items-center gap-2">
                     <span className="truncate text-sm font-medium">{host}</span>
                     {isCurrent && (
-                      <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] leading-none text-primary">
+                      <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[0.625rem] leading-none text-primary">
                         {t("settings.general.webPushCurrent", "This browser")}
                       </span>
                     )}
                   </div>
-                  <div className="mt-0.5 truncate text-[11px] text-muted-foreground/80">
+                  <div className="mt-0.5 truncate text-[0.6875rem] text-muted-foreground/80">
                     {tail ? `${tail} · ` : ""}
                     {new Date(row.createdAt).toLocaleString(i18n.language)}
                   </div>

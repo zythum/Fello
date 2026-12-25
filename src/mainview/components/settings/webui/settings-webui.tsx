@@ -158,7 +158,7 @@ function QrCodeButton({ url }: { url: string }) {
             )}
           </div>
           {/* 宽度跟随内容：单行时整块居中；折行时撑满可用宽度，文本左对齐。 */}
-          <p className="mx-auto w-fit max-w-full break-all text-left text-[11px] leading-snug text-muted-foreground">
+          <p className="mx-auto w-fit max-w-full break-all text-left text-[0.6875rem] leading-snug text-muted-foreground">
             {url}
           </p>
         </DialogContent>
@@ -343,12 +343,12 @@ function WebUITunnelSection() {
                     ? t("settings.webui.tunnelInstalled", "Detected")
                     : t("settings.webui.tunnelNotInstalled", "Not installed");
             const badgeClass = isStarting
-              ? "rounded bg-blue-500/10 px-1.5 py-0.5 text-[10px] text-blue-600 dark:text-blue-400"
+              ? "rounded bg-blue-500/10 px-1.5 py-0.5 text-[0.625rem] text-blue-600 dark:text-blue-400"
               : isRunning
-                ? "rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-600 dark:text-emerald-400"
+                ? "rounded bg-emerald-500/10 px-1.5 py-0.5 text-[0.625rem] text-emerald-600 dark:text-emerald-400"
                 : isError
-                  ? "rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] text-destructive"
-                  : "rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground";
+                  ? "rounded bg-destructive/10 px-1.5 py-0.5 text-[0.625rem] text-destructive"
+                  : "rounded bg-muted px-1.5 py-0.5 text-[0.625rem] text-muted-foreground";
             return (
               <Item
                 key={info.provider}

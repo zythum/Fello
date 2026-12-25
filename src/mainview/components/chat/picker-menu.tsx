@@ -74,7 +74,7 @@ export function PickerMenu({
             disabled={disabled}
             className={cn(
               text
-                ? "h-6 min-w-0 max-w-48 shrink gap-1 overflow-hidden px-0.5 text-[11px] font-normal text-muted-foreground hover:bg-transparent hover:text-foreground"
+                ? "h-6 min-w-0 max-w-48 shrink gap-1 overflow-hidden px-0.5 text-[0.6875rem] font-normal text-muted-foreground hover:bg-transparent hover:text-foreground"
                 : "h-7 min-w-16 max-w-48 shrink gap-2 overflow-hidden text-xs text-muted-foreground hover:text-foreground",
               buttonClassName,
             )}
@@ -166,7 +166,9 @@ function PickerRow({
       <div className="flex min-w-0 flex-col gap-0.5 pr-3">
         <span className="truncate">{label}</span>
         {description && (
-          <span className="text-[10px] text-muted-foreground/60 line-clamp-2">{description}</span>
+          <span className="text-[0.625rem] text-muted-foreground/60 line-clamp-2">
+            {description}
+          </span>
         )}
       </div>
     </DropdownMenuItem>

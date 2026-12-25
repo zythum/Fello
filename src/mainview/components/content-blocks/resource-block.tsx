@@ -56,7 +56,9 @@ const BlobResourceBlock = memo(function BlobResourceBlock({
       <div className="flex flex-col flex-1 min-w-0">
         <span className="text-xs font-medium truncate">{getBasename(resource.uri)}</span>
         {resource.mimeType && (
-          <span className="text-[10px] text-muted-foreground truncate">{resource.mimeType}</span>
+          <span className="text-[0.625rem] text-muted-foreground truncate">
+            {resource.mimeType}
+          </span>
         )}
       </div>
     </Card>
@@ -75,7 +77,9 @@ const FallbackResourceBlock = memo(function FallbackResourceBlock({
       <FileCode className="h-6 w-6 text-purple-400 shrink-0" />
       <div className="flex flex-col flex-1 min-w-0">
         <span className="text-xs font-medium truncate">{getBasename(uri)}</span>
-        {mimeType && <span className="text-[10px] text-muted-foreground truncate">{mimeType}</span>}
+        {mimeType && (
+          <span className="text-[0.625rem] text-muted-foreground truncate">{mimeType}</span>
+        )}
       </div>
     </Card>
   );

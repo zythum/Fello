@@ -171,7 +171,7 @@ export function SettingsProxyDialog({ open, onOpenChange }: SettingsProxyDialogP
               <FieldLabel className="text-xs text-muted-foreground">
                 {t("settings.proxy.mode", "Proxy Mode")}
               </FieldLabel>
-              <span className="text-[10px] text-muted-foreground/70">
+              <span className="text-[0.625rem] text-muted-foreground/70">
                 {draft.mode === "off" &&
                   t("settings.proxy.offDesc", "Connect directly without a proxy")}
                 {draft.mode === "manual" &&
@@ -187,7 +187,7 @@ export function SettingsProxyDialog({ open, onOpenChange }: SettingsProxyDialogP
               </span>
             </Field>
             <Select items={modeItems} value={draft.mode} onValueChange={handleModeChange}>
-              <SelectTrigger size="sm" className="w-full text-[11px]! md:w-35">
+              <SelectTrigger size="sm" className="w-full text-[0.6875rem]! md:w-35">
                 <SelectValue placeholder="Mode" />
               </SelectTrigger>
               <SelectContent>
@@ -203,7 +203,7 @@ export function SettingsProxyDialog({ open, onOpenChange }: SettingsProxyDialogP
           {draft.mode === "manual" && (
             <div className="space-y-4">
               <Field>
-                <FieldLabel htmlFor="proxy-http" className="text-[11px] text-muted-foreground">
+                <FieldLabel htmlFor="proxy-http" className="text-[0.6875rem] text-muted-foreground">
                   {t("settings.proxy.httpProxy", "HTTP Proxy")}
                 </FieldLabel>
                 <Input
@@ -215,11 +215,14 @@ export function SettingsProxyDialog({ open, onOpenChange }: SettingsProxyDialogP
                     "settings.proxy.httpProxyPlaceholder",
                     "e.g. http://127.0.0.1:7890",
                   )}
-                  className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="proxy-https" className="text-[11px] text-muted-foreground">
+                <FieldLabel
+                  htmlFor="proxy-https"
+                  className="text-[0.6875rem] text-muted-foreground"
+                >
                   {t("settings.proxy.httpsProxy", "HTTPS Proxy (optional)")}
                 </FieldLabel>
                 <Input
@@ -231,14 +234,17 @@ export function SettingsProxyDialog({ open, onOpenChange }: SettingsProxyDialogP
                     "settings.proxy.httpProxyPlaceholder",
                     "e.g. http://127.0.0.1:7890",
                   )}
-                  className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
-                <p className="text-[10px] text-muted-foreground/70">
+                <p className="text-[0.625rem] text-muted-foreground/70">
                   {t("settings.proxy.httpsProxyHint", "Falls back to the HTTP proxy when empty.")}
                 </p>
               </Field>
               <Field>
-                <FieldLabel htmlFor="proxy-no-proxy" className="text-[11px] text-muted-foreground">
+                <FieldLabel
+                  htmlFor="proxy-no-proxy"
+                  className="text-[0.6875rem] text-muted-foreground"
+                >
                   {t("settings.proxy.noProxy", "No Proxy (optional)")}
                 </FieldLabel>
                 <Input
@@ -250,14 +256,14 @@ export function SettingsProxyDialog({ open, onOpenChange }: SettingsProxyDialogP
                     "settings.proxy.noProxyPlaceholder",
                     "e.g. localhost,127.0.0.1,*.internal",
                   )}
-                  className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
               </Field>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <Field>
                   <FieldLabel
                     htmlFor="proxy-username"
-                    className="text-[11px] text-muted-foreground"
+                    className="text-[0.6875rem] text-muted-foreground"
                   >
                     {t("settings.proxy.username", "Username (optional)")}
                   </FieldLabel>
@@ -266,13 +272,13 @@ export function SettingsProxyDialog({ open, onOpenChange }: SettingsProxyDialogP
                     type="text"
                     value={draft.username ?? ""}
                     onChange={(e) => updateDraft({ username: e.target.value })}
-                    className="h-8 text-[11px]! text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! text-foreground/70 focus-visible:ring-0.5"
                   />
                 </Field>
                 <Field>
                   <FieldLabel
                     htmlFor="proxy-password"
-                    className="text-[11px] text-muted-foreground"
+                    className="text-[0.6875rem] text-muted-foreground"
                   >
                     {t("settings.proxy.password", "Password (optional)")}
                   </FieldLabel>
@@ -281,7 +287,7 @@ export function SettingsProxyDialog({ open, onOpenChange }: SettingsProxyDialogP
                     type="password"
                     value={draft.password ?? ""}
                     onChange={(e) => updateDraft({ password: e.target.value })}
-                    className="h-8 text-[11px]! text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! text-foreground/70 focus-visible:ring-0.5"
                   />
                 </Field>
               </div>

@@ -94,14 +94,14 @@ export function WorkerPanel({
                       </span>
                       <button
                         type="button"
-                        className="flex shrink-0 items-center rounded-sm font-mono text-[10px] whitespace-nowrap text-muted-foreground/70 hover:text-foreground hover:underline focus-visible:ring-1 focus-visible:ring-ring/50 focus-visible:outline-none"
+                        className="flex shrink-0 items-center rounded-sm font-mono text-[0.625rem] whitespace-nowrap text-muted-foreground/70 hover:text-foreground hover:underline focus-visible:ring-1 focus-visible:ring-ring/50 focus-visible:outline-none"
                         title={`${t("assistant.workers.openDataDir", "Open worker folder")}: ${worker.dataDir}`}
                         onClick={() => void electron.revealInFinder(worker.dataDir).catch(() => {})}
                       >
                         {worker.id}
                       </button>
                       <span
-                        className="ml-auto shrink-0 text-[10px] whitespace-nowrap text-muted-foreground/70"
+                        className="ml-auto shrink-0 text-[0.625rem] whitespace-nowrap text-muted-foreground/70"
                         title={turnId ?? undefined}
                       >
                         {t("assistant.workers.detail.turnSummary", "Turn {{count}}", {
@@ -122,13 +122,13 @@ export function WorkerPanel({
                           </span>
                         </div>
                         <div
-                          className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground/70"
+                          className="flex min-w-0 items-center gap-1.5 text-[0.6875rem] text-muted-foreground/70"
                           title={`${worker.agentId} · ${modelLabel}`}
                         >
                           <CpuAi className="size-3.5 shrink-0 text-muted-foreground/70" />
                           <span className="flex min-w-0 items-center gap-0.5">
                             <span className="min-w-0 truncate font-mono">{worker.agentId}</span>
-                            <span className="shrink-0 text-[11px] leading-none text-muted-foreground/40">
+                            <span className="shrink-0 text-[0.6875rem] leading-none text-muted-foreground/40">
                               ·
                             </span>
                             <span className="min-w-0 truncate font-mono">{modelLabel}</span>
@@ -136,7 +136,7 @@ export function WorkerPanel({
                         </div>
                       </div>
 
-                      <div className="flex min-w-0 flex-col justify-center gap-2 p-2 text-[11px]">
+                      <div className="flex min-w-0 flex-col justify-center gap-2 p-2 text-[0.6875rem]">
                         <span
                           className={cn(
                             "flex min-w-0 items-center gap-1",
@@ -172,7 +172,7 @@ export function WorkerPanel({
                     <div className="flex items-center gap-2 border-t border-border/60 p-2">
                       <button
                         type="button"
-                        className="flex min-w-0 flex-1 items-center gap-1 rounded-sm text-left font-mono text-[10px] text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-1 focus-visible:ring-ring/50 focus-visible:outline-none"
+                        className="flex min-w-0 flex-1 items-center gap-1 rounded-sm text-left font-mono text-[0.625rem] text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-1 focus-visible:ring-ring/50 focus-visible:outline-none"
                         title={`${t("assistant.workers.revealWorkspace", "Reveal in Finder")}: ${worker.cwd}`}
                         onClick={() => void electron.revealInFinder(worker.cwd).catch(() => {})}
                       >
@@ -184,7 +184,7 @@ export function WorkerPanel({
                         <Button
                           variant="outline"
                           size="xs"
-                          className="h-6 shrink-0 gap-1 px-2 -m-1 ml-1 text-[10px] font-normal"
+                          className="h-6 shrink-0 gap-1 px-2 -m-1 ml-1 text-[0.625rem] font-normal"
                           onClick={() => onOpenWorker(worker)}
                         >
                           <MessageSquareText className="size-3" />
@@ -195,7 +195,7 @@ export function WorkerPanel({
 
                     {worker.lastError && (
                       <div
-                        className="border-t border-border/60 p-2 text-[10px] text-destructive/80 line-clamp-2 whitespace-pre-wrap wrap-break-word"
+                        className="border-t border-border/60 p-2 text-[0.625rem] text-destructive/80 line-clamp-2 whitespace-pre-wrap wrap-break-word"
                         title={worker.lastError}
                       >
                         {worker.lastError}

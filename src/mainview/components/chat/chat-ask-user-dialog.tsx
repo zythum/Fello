@@ -254,14 +254,14 @@ function AskUserCountdown({ timeoutAt }: { timeoutAt: number }) {
 
   return (
     <span
-      className={`ml-auto inline-flex shrink-0 items-center h-5 rounded-full px-1.5 text-[10px] font-mono tabular-nums leading-none ${
+      className={`ml-auto inline-flex shrink-0 items-center h-5 rounded-full px-1.5 text-[0.625rem] font-mono tabular-nums leading-none ${
         urgent ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground"
       }`}
       title={t("askUser.autoClose", "Auto closes on timeout")}
     >
       <Clock className="size-3 mr-1 -ml-px" />
       <span>{minutes.toString().padStart(2, "0")}</span>
-      <span className="text-[8px] mx-0.5">:</span>
+      <span className="text-[0.5rem] mx-0.5">:</span>
       <span>{seconds.toString().padStart(2, "0")}</span>
     </span>
   );
@@ -281,7 +281,7 @@ const ASK_USER_OTHER_CLASS =
 
 /** 序号方块的通用外壳（尺寸 / 圆角 / 字号 / 对齐） */
 const ASK_USER_BADGE_CLASS =
-  "inline-flex size-5 items-center justify-center rounded text-[10px] font-mono shrink-0 self-start mt-0.5";
+  "inline-flex size-5 items-center justify-center rounded text-[0.625rem] font-mono shrink-0 self-start mt-0.5";
 /** 序号方块按优先级递减醒目度：high > medium > low >（自定义回复见下） */
 const ASK_USER_BADGE_PRIORITY_CLASS = {
   high: "bg-sky-500/20 text-sky-700 dark:text-sky-300",
@@ -486,7 +486,7 @@ function AskUserOptions({
                 {isOther ? (
                   <Keyboard className="absolute right-2 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground/40 shrink-0" />
                 ) : (
-                  <span className="absolute top-0.5 right-1 text-[9px] leading-none text-muted-foreground/30 shrink-0 self-start font-mono">
+                  <span className="absolute top-0.5 right-1 text-[0.5625rem] leading-none text-muted-foreground/30 shrink-0 self-start font-mono">
                     {row.option.priority}
                   </span>
                 )}

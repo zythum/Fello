@@ -65,7 +65,7 @@ export function Welcome() {
       onMouseLeave={handleMouseLeave}
     >
       {/* Version */}
-      <div className="absolute bottom-3 right-4 text-[11px] text-muted-foreground/40 z-10 pointer-events-none">
+      <div className="absolute bottom-3 right-4 text-[0.6875rem] text-muted-foreground/40 z-10 pointer-events-none">
         <span>v{__APP_VERSION__}</span>
         {process.env.NODE_ENV === "development" && (
           <span className="text-indigo-400/80 scale-70 origin-right inline-block -ml-1">[DEV]</span>
@@ -144,10 +144,10 @@ export function Welcome() {
                 }}
               >
                 <TabsList>
-                  <TabsTrigger value="en" className="text-[11px] h-6 px-1.5">
+                  <TabsTrigger value="en" className="text-[0.6875rem] h-6 px-1.5">
                     English
                   </TabsTrigger>
-                  <TabsTrigger value="zh-CN" className="text-[11px] h-6 px-1.5">
+                  <TabsTrigger value="zh-CN" className="text-[0.6875rem] h-6 px-1.5">
                     简体中文
                   </TabsTrigger>
                 </TabsList>
@@ -178,7 +178,7 @@ export function Welcome() {
                     : t("welcome.stepAgent")}
                 </div>
                 {!hasAgents && (
-                  <div className="text-[11px] text-muted-foreground mt-0.5">
+                  <div className="text-[0.6875rem] text-muted-foreground mt-0.5">
                     {t("welcome.stepAgentDesc")}
                   </div>
                 )}
@@ -216,7 +216,7 @@ export function Welcome() {
                     : t("welcome.stepProject")}
                 </div>
                 {!hasProjects && (
-                  <div className="text-[11px] text-muted-foreground mt-0.5">
+                  <div className="text-[0.6875rem] text-muted-foreground mt-0.5">
                     {t("welcome.stepProjectDesc")}
                   </div>
                 )}
@@ -251,7 +251,7 @@ export function Welcome() {
               </div>
               <div className="min-w-0 flex-1">
                 <div className="text-xs font-medium">{t("welcome.stepChat")}</div>
-                <div className="text-[11px] text-muted-foreground mt-0.5">
+                <div className="text-[0.6875rem] text-muted-foreground mt-0.5">
                   {t("welcome.stepChatDesc")}
                 </div>
               </div>

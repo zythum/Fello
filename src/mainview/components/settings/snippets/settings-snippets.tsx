@@ -197,7 +197,7 @@ export function SettingsSnippets() {
                           <span className="font-bold text-xs ml-1 truncate shrink-0 max-w-32 select-none">
                             {s.title}
                           </span>
-                          <span className="text-[10px] flex-1 w-0 text-muted-foreground font-mono truncate">
+                          <span className="text-[0.625rem] flex-1 w-0 text-muted-foreground font-mono truncate">
                             {s.content}
                           </span>
                         </div>

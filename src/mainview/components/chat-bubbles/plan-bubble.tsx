@@ -26,7 +26,7 @@ export const PlanBubble = memo(function PlanBubble({
           <span className="text-foreground">{t("planBubble.title")}</span>
         </div>
         {total > 0 && (
-          <span className="text-[10px] text-muted-foreground">
+          <span className="text-[0.625rem] text-muted-foreground">
             {t("planBubble.summary", { completed, total })}
           </span>
         )}
@@ -55,7 +55,7 @@ export const PlanBubble = memo(function PlanBubble({
                   >
                     {entry.content}
                   </div>
-                  <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground/70">
+                  <div className="flex items-center gap-1.5 text-[0.625rem] text-muted-foreground/70">
                     <span className="flex items-center">
                       {entry.priority === "high" && (
                         <ChevronUp className="size-3 mr-0.5 text-destructive/70" />

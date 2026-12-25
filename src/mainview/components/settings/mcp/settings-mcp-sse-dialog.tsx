@@ -118,7 +118,10 @@ export function SettingsMcpSseDialog({
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="mcp-sse-id" className="text-[11px] text-muted-foreground">
+                  <FieldLabel
+                    htmlFor="mcp-sse-id"
+                    className="text-[0.6875rem] text-muted-foreground"
+                  >
                     {t("settings.mcp.mcpId", "MCP Server ID")}
                   </FieldLabel>
                   <Input
@@ -150,7 +153,10 @@ export function SettingsMcpSseDialog({
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="mcp-sse-url" className="text-[11px] text-muted-foreground">
+                  <FieldLabel
+                    htmlFor="mcp-sse-url"
+                    className="text-[0.6875rem] text-muted-foreground"
+                  >
                     {t("settings.mcp.url", "URL")}
                   </FieldLabel>
                   <Input
@@ -158,7 +164,7 @@ export function SettingsMcpSseDialog({
                     id="mcp-sse-url"
                     placeholder={t("settings.mcp.url", "URL")}
                     aria-invalid={fieldState.invalid}
-                    className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                   />
                   {fieldState.invalid && (
                     <FieldError
@@ -183,7 +189,7 @@ export function SettingsMcpSseDialog({
                 <Field data-invalid={fieldState.invalid}>
                   <FieldLabel
                     htmlFor="mcp-sse-headers"
-                    className="text-[11px] text-muted-foreground"
+                    className="text-[0.6875rem] text-muted-foreground"
                   >
                     {t("settings.mcp.headers", "Headers (JSON)")}
                   </FieldLabel>
@@ -192,7 +198,7 @@ export function SettingsMcpSseDialog({
                     id="mcp-sse-headers"
                     placeholder='{ "name": "value" }'
                     aria-invalid={fieldState.invalid}
-                    className="text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                    className="text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                   />
                   {fieldState.invalid && (
                     <FieldError
@@ -216,10 +222,10 @@ export function SettingsMcpSseDialog({
                 <Field>
                   <div className="flex items-center justify-between gap-3 rounded-md border px-2.5 py-2">
                     <div className="min-w-0">
-                      <span className="block text-[11px] text-foreground/80">
+                      <span className="block text-[0.6875rem] text-foreground/80">
                         {t("settings.mcp.oauthAuth", "OAuth Authorization")}
                       </span>
-                      <p className="text-[10px] text-muted-foreground leading-snug">
+                      <p className="text-[0.625rem] text-muted-foreground leading-snug">
                         {t(
                           "settings.mcp.oauthAuthHint",
                           "Uses MCP OAuth 2.1 to obtain and refresh tokens. Credentials are stored separately and not written to settings. Only API agents and the personal assistant use it; external CLI agents do not.",

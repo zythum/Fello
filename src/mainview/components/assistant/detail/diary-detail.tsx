@@ -60,7 +60,7 @@ function DiaryMeta({
 }) {
   return (
     <div className="not-prose mb-4 flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground/70">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.6875rem] text-muted-foreground/70">
         <span className="inline-flex items-center gap-1">
           <Clock className="size-3" />
           {period}
@@ -80,7 +80,7 @@ function DiaryMeta({
           {tags.map((tag) => (
             <span
               key={tag}
-              className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground/80"
+              className="rounded bg-muted px-1.5 py-0.5 text-[0.625rem] text-muted-foreground/80"
             >
               {tag}
             </span>
@@ -144,7 +144,7 @@ export function DiaryDetail({
               <DiaryMeta period={period} tags={parsed.tags} model={parsed.model} />
               <StreamMarkdown>{parsed.body}</StreamMarkdown>
               {entry?.truncated && (
-                <p className="mt-4 text-[10px] text-muted-foreground/60">
+                <p className="mt-4 text-[0.625rem] text-muted-foreground/60">
                   {t("assistant.calendar.diaryTruncated", "Entry truncated")}
                 </p>
               )}

@@ -35,7 +35,7 @@ export function SpeechCommonFields({ onProviderChange }: SpeechCommonFieldsProps
         control={control}
         render={({ field, fieldState }) => (
           <Field data-invalid={fieldState.invalid}>
-            <FieldLabel htmlFor="speech-name" className="text-[11px] text-muted-foreground">
+            <FieldLabel htmlFor="speech-name" className="text-[0.6875rem] text-muted-foreground">
               {t("settings.speech.form.name", "Name")}
             </FieldLabel>
             <Input
@@ -43,7 +43,7 @@ export function SpeechCommonFields({ onProviderChange }: SpeechCommonFieldsProps
               id="speech-name"
               placeholder="e.g. Qwen"
               aria-invalid={fieldState.invalid}
-              className="h-8 text-[11px]! text-foreground/70 focus-visible:ring-0.5"
+              className="h-8 text-[0.6875rem]! text-foreground/70 focus-visible:ring-0.5"
             />
             {fieldState.error?.message ? (
               <FieldError
@@ -58,7 +58,10 @@ export function SpeechCommonFields({ onProviderChange }: SpeechCommonFieldsProps
         control={control}
         render={({ field }) => (
           <Field>
-            <FieldLabel htmlFor="speech-provider" className="text-[11px] text-muted-foreground">
+            <FieldLabel
+              htmlFor="speech-provider"
+              className="text-[0.6875rem] text-muted-foreground"
+            >
               {t("settings.speech.form.provider", "Provider")}
             </FieldLabel>
             <Select
@@ -70,7 +73,7 @@ export function SpeechCommonFields({ onProviderChange }: SpeechCommonFieldsProps
                 onProviderChange(provider, getValues("name"));
               }}
             >
-              <SelectTrigger id="speech-provider" className="w-full text-[11px]! font-mono">
+              <SelectTrigger id="speech-provider" className="w-full text-[0.6875rem]! font-mono">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

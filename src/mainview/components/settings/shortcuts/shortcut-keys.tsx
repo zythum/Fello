@@ -43,7 +43,7 @@ export function ShortcutKeys({ shortcut, isMac, className }: ShortcutKeysProps) 
       {parts.map((part, index) => (
         <kbd
           key={`${part}-${index}`}
-          className="inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-border bg-muted/60 px-1.5 text-[11px] font-medium text-foreground/80 shadow-xs"
+          className="inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-border bg-muted/60 px-1.5 text-[0.6875rem] font-medium text-foreground/80 shadow-xs"
         >
           <ShortcutPart part={part} isMac={isMac} />
         </kbd>

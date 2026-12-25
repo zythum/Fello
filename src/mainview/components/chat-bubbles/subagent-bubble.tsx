@@ -32,17 +32,17 @@ const statusIcons: Record<SubagentStatus, React.ReactNode> = {
 const typographyClasses = cn(
   "w-full max-w-none wrap-anywhere whitespace-pre-wrap",
   "prose dark:prose-invert",
-  "prose-p:text-[11px] prose-p:leading-normal prose-p:text-muted-foreground/70 prose-p:m-0 prose-p:mb-1.5",
+  "prose-p:text-[0.6875rem] prose-p:leading-normal prose-p:text-muted-foreground/70 prose-p:m-0 prose-p:mb-1.5",
   "prose-headings:text-muted-foreground/70 prose-headings:font-medium prose-headings:mt-1.5 prose-headings:mb-1",
-  "prose-h1:text-[13px] prose-h2:text-[12px] prose-h3:text-[11px] prose-h4:text-[11px] prose-h5:text-[11px] prose-h6:text-[11px]",
+  "prose-h1:text-[0.8125rem] prose-h2:text-[0.75rem] prose-h3:text-[0.6875rem] prose-h4:text-[0.6875rem] prose-h5:text-[0.6875rem] prose-h6:text-[0.6875rem]",
   "prose-strong:text-muted-foreground/70 prose-strong:font-medium",
   "prose-a:text-blue-500/70 dark:prose-a:text-blue-400/70 prose-a:underline-offset-4",
-  "prose-code:text-muted-foreground/70 prose-code:bg-muted/30 prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:font-normal prose-code:text-[11px]!",
+  "prose-code:text-muted-foreground/70 prose-code:bg-muted/30 prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:font-normal prose-code:text-[0.6875rem]!",
   "prose-pre:bg-transparent prose-pre:p-0 prose-pre:m-0",
-  "prose-li:marker:text-muted-foreground/70 prose-li:text-[11px] prose-li:text-muted-foreground/70 prose-li:py-px",
+  "prose-li:marker:text-muted-foreground/70 prose-li:text-[0.6875rem] prose-li:text-muted-foreground/70 prose-li:py-px",
   "prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-ul:pl-1 prose-ol:pl-1",
   "prose-table:my-2 prose-th:border-border prose-td:border-border",
-  "prose-blockquote:border-l-border prose-blockquote:text-muted-foreground/60 prose-blockquote:text-[11px]",
+  "prose-blockquote:border-l-border prose-blockquote:text-muted-foreground/60 prose-blockquote:text-[0.6875rem]",
   "prose-hr:my-4",
 );
 
@@ -152,7 +152,7 @@ export const SubagentBubble = memo(function SubagentBubble({
                 );
               })}
               {isActive && (
-                <div className="text-[11px] text-muted-foreground/50 -mt-2 mb-2 uppercase tracking-widest">
+                <div className="text-[0.6875rem] text-muted-foreground/50 -mt-2 mb-2 uppercase tracking-widest">
                   <span className="animate-shimmer-text">
                     {isWaitingForTask
                       ? t("subagentBubble.waitingForTask", "Waiting for task...")

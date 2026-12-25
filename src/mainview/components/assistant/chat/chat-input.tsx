@@ -302,7 +302,7 @@ export function AssistantChatInput({
 
   return (
     <div
-      className={`-mt-6 relative p-6 transition-opacity duration-300 [&:has([data-chat-selectors-below])]:pb-3 ${hasActiveAskUser ? "opacity-30 pointer-events-none" : ""}`}
+      className={`-mt-6 relative px-4 py-6 transition-opacity duration-300 md:px-6 [&:has([data-chat-selectors-below])]:pb-3 ${hasActiveAskUser ? "opacity-30 pointer-events-none" : ""}`}
     >
       <div className="mx-auto max-w-5xl">
         <ChatTextarea

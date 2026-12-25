@@ -332,7 +332,7 @@ export function SettingsAssistant() {
                                       {type.name || type.id}
                                     </span>
                                   </div>
-                                  <span className="truncate text-[10px] text-muted-foreground/60">
+                                  <span className="truncate text-[0.625rem] text-muted-foreground/60">
                                     {type.description ||
                                       type.agentId ||
                                       t(
@@ -377,7 +377,7 @@ export function SettingsAssistant() {
                 </SortableContext>
               </DndContext>
             )}
-            <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground/70">
+            <p className="mt-2 flex items-start gap-1.5 text-[0.6875rem] leading-relaxed text-muted-foreground/70">
               <Info className="mt-0.5 size-3 shrink-0" />
               <span>
                 {t(

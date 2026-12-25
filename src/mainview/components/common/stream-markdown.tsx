@@ -143,15 +143,15 @@ const baseClasses = "max-w-none wrap-anywhere whitespace-pre-wrap";
 const typographyClasses = cn(
   baseClasses,
   "prose prose-sm dark:prose-invert",
-  "prose-p:leading-normal prose-p:text-foreground/90 prose-p:my-2 prose-p:text-[13px]",
+  "prose-p:leading-normal prose-p:text-foreground/90 prose-p:my-2 prose-p:text-[0.8125rem]",
   "prose-headings:text-foreground prose-headings:font-medium prose-headings:mt-2.5 prose-headings:mb-1",
-  "prose-h1:text-[15px] prose-h2:text-[14px] prose-h3:text-[13px] prose-h4:text-[12px] prose-h5:text-[12px] prose-h6:text-[11px]",
+  "prose-h1:text-[0.9375rem] prose-h2:text-[0.875rem] prose-h3:text-[0.8125rem] prose-h4:text-[0.75rem] prose-h5:text-[0.75rem] prose-h6:text-[0.6875rem]",
   "prose-strong:text-foreground prose-strong:font-medium",
-  "prose-a:text-blue-500 dark:prose-a:text-blue-400 prose-a:no-underline prose-a:underline-offset-4 prose-a:text-[13px]",
-  "prose-code:text-foreground/80 prose-code:bg-muted prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded-md prose-code:font-normal prose-code:text-[12px]!",
+  "prose-a:text-blue-500 dark:prose-a:text-blue-400 prose-a:no-underline prose-a:underline-offset-4 prose-a:text-[0.8125rem]",
+  "prose-code:text-foreground/80 prose-code:bg-muted prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded-md prose-code:font-normal prose-code:text-[0.75rem]!",
   "prose-pre:bg-transparent prose-pre:p-0 prose-pre:m-0",
-  "prose-li:marker:text-muted-foreground/70 prose-li:text-[13px]",
-  "prose-blockquote:border-l-primary/50 prose-blockquote:text-muted-foreground prose-blockquote:not-italic prose-blockquote:text-[13px]",
+  "prose-li:marker:text-muted-foreground/70 prose-li:text-[0.8125rem]",
+  "prose-blockquote:border-l-primary/50 prose-blockquote:text-muted-foreground prose-blockquote:not-italic prose-blockquote:text-[0.8125rem]",
   "prose-table:my-2 prose-th:border-border prose-td:border-border",
 );
 

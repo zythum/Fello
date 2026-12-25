@@ -59,7 +59,7 @@ export function SpeechDashscopeForm({
               <Field data-invalid={fieldState.invalid}>
                 <FieldLabel
                   htmlFor="speech-ds-apikey"
-                  className="text-[11px] text-muted-foreground"
+                  className="text-[0.6875rem] text-muted-foreground"
                 >
                   {t("settings.speech.form.apiKey", "API Key")}
                 </FieldLabel>
@@ -69,7 +69,7 @@ export function SpeechDashscopeForm({
                   type="password"
                   placeholder="sk-..."
                   aria-invalid={fieldState.invalid}
-                  className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
                 {renderError(fieldState.error?.message)}
               </Field>
@@ -82,7 +82,7 @@ export function SpeechDashscopeForm({
               render={({ field }) => (
                 <Field>
                   <OptionalLabel htmlFor="speech-ds-workspace-id">Workspace ID</OptionalLabel>
-                  <Input {...field} id="speech-ds-workspace-id" className="h-8 text-[11px]!" />
+                  <Input {...field} id="speech-ds-workspace-id" className="h-8 text-[0.6875rem]!" />
                 </Field>
               )}
             />
@@ -97,7 +97,7 @@ export function SpeechDashscopeForm({
                     id="speech-ds-region"
                     placeholder="cn-beijing"
                     aria-invalid={fieldState.invalid}
-                    className="h-8 text-[11px]! font-mono"
+                    className="h-8 text-[0.6875rem]! font-mono"
                   />
                   {renderError(fieldState.error?.message)}
                 </Field>
@@ -110,7 +110,11 @@ export function SpeechDashscopeForm({
             render={({ field }) => (
               <Field>
                 <OptionalLabel htmlFor="speech-ds-workspace">Workspace</OptionalLabel>
-                <Input {...field} id="speech-ds-workspace" className="h-8 text-[11px]! font-mono" />
+                <Input
+                  {...field}
+                  id="speech-ds-workspace"
+                  className="h-8 text-[0.6875rem]! font-mono"
+                />
               </Field>
             )}
           />
@@ -125,7 +129,7 @@ export function SpeechDashscopeForm({
                 <Input
                   {...field}
                   id="speech-ds-language"
-                  className="h-8 text-[11px]! text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! text-foreground/70 focus-visible:ring-0.5"
                 />
               </Field>
             )}
@@ -151,7 +155,7 @@ export function SpeechDashscopeForm({
                     {...asrField}
                     id="speech-ds-asr-model"
                     placeholder={DASHSCOPE_ASR_MODEL}
-                    className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                   />
                 </Field>
               )}
@@ -175,7 +179,7 @@ export function SpeechDashscopeForm({
                     {...modelField}
                     id="speech-ds-tts-model"
                     placeholder="qwen-audio-3.0-tts-flash"
-                    className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                   />
                 </Field>
               )}
@@ -192,7 +196,7 @@ export function SpeechDashscopeForm({
                     {...voiceField}
                     id="speech-ds-voice"
                     placeholder={DASHSCOPE_TTS_VOICE}
-                    className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                   />
                 </Field>
               )}

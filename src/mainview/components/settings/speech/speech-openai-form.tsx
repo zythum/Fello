@@ -56,7 +56,7 @@ export function SpeechOpenaiForm({
               <Field data-invalid={fieldState.invalid}>
                 <FieldLabel
                   htmlFor="speech-oi-apikey"
-                  className="text-[11px] text-muted-foreground"
+                  className="text-[0.6875rem] text-muted-foreground"
                 >
                   {t("settings.speech.form.apiKey", "API Key")}
                 </FieldLabel>
@@ -66,7 +66,7 @@ export function SpeechOpenaiForm({
                   type="password"
                   placeholder="sk-..."
                   aria-invalid={fieldState.invalid}
-                  className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
                 {renderError(fieldState.error?.message)}
               </Field>
@@ -82,7 +82,7 @@ export function SpeechOpenaiForm({
                   {...field}
                   id="speech-oi-baseurl"
                   placeholder="https://api.openai.com"
-                  className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
               </Field>
             )}
@@ -98,7 +98,7 @@ export function SpeechOpenaiForm({
                 <Input
                   {...field}
                   id="speech-oi-language"
-                  className="h-8 text-[11px]! text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! text-foreground/70 focus-visible:ring-0.5"
                 />
               </Field>
             )}
@@ -124,7 +124,7 @@ export function SpeechOpenaiForm({
                     {...asrField}
                     id="speech-oi-asr-model"
                     placeholder={OPENAI_ASR_MODEL}
-                    className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                   />
                 </Field>
               )}
@@ -148,7 +148,7 @@ export function SpeechOpenaiForm({
                     {...modelField}
                     id="speech-oi-tts-model"
                     placeholder="gpt-4o-mini-tts"
-                    className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                   />
                 </Field>
               )}
@@ -165,7 +165,7 @@ export function SpeechOpenaiForm({
                     {...voiceField}
                     id="speech-oi-voice"
                     placeholder={OPENAI_TTS_VOICE}
-                    className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                   />
                 </Field>
               )}

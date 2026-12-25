@@ -75,7 +75,7 @@ export const CompactionBubble = memo(function CompactionBubble({
         <CollapsibleContent className="border-t border-border overflow-hidden bg-secondary/50">
           {hasError ? (
             <ScrollArea viewportClassName="max-h-[70vh]">
-              <pre className="p-2 m-0 text-[11px] leading-relaxed text-destructive/80 whitespace-pre-wrap">
+              <pre className="p-2 m-0 text-[0.6875rem] leading-relaxed text-destructive/80 whitespace-pre-wrap">
                 <code>{error}</code>
               </pre>
             </ScrollArea>

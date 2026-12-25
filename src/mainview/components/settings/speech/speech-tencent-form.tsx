@@ -57,14 +57,17 @@ export function SpeechTencentForm({
             control={form.control}
             render={({ field, fieldState }) => (
               <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor="speech-tx-appid" className="text-[11px] text-muted-foreground">
+                <FieldLabel
+                  htmlFor="speech-tx-appid"
+                  className="text-[0.6875rem] text-muted-foreground"
+                >
                   {t("settings.speech.form.appId", "App ID")}
                 </FieldLabel>
                 <Input
                   {...field}
                   id="speech-tx-appid"
                   aria-invalid={fieldState.invalid}
-                  className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
                 {renderError(fieldState.error?.message)}
               </Field>
@@ -77,7 +80,7 @@ export function SpeechTencentForm({
               <Field data-invalid={fieldState.invalid}>
                 <FieldLabel
                   htmlFor="speech-tx-apikey"
-                  className="text-[11px] text-muted-foreground"
+                  className="text-[0.6875rem] text-muted-foreground"
                 >
                   {t("settings.speech.form.secretId", "SecretId")}
                 </FieldLabel>
@@ -85,7 +88,7 @@ export function SpeechTencentForm({
                   {...field}
                   id="speech-tx-apikey"
                   aria-invalid={fieldState.invalid}
-                  className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
                 {renderError(fieldState.error?.message)}
               </Field>
@@ -98,7 +101,7 @@ export function SpeechTencentForm({
               <Field data-invalid={fieldState.invalid}>
                 <FieldLabel
                   htmlFor="speech-tx-api-secret"
-                  className="text-[11px] text-muted-foreground"
+                  className="text-[0.6875rem] text-muted-foreground"
                 >
                   {t("settings.speech.form.secretKey", "SecretKey")}
                 </FieldLabel>
@@ -107,7 +110,7 @@ export function SpeechTencentForm({
                   id="speech-tx-api-secret"
                   type="password"
                   aria-invalid={fieldState.invalid}
-                  className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
                 {renderError(fieldState.error?.message)}
               </Field>
@@ -123,7 +126,7 @@ export function SpeechTencentForm({
                   {...field}
                   id="speech-tx-baseurl"
                   placeholder="wss://..."
-                  className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
               </Field>
             )}
@@ -139,7 +142,7 @@ export function SpeechTencentForm({
                 <Input
                   {...field}
                   id="speech-tx-language"
-                  className="h-8 text-[11px]! text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! text-foreground/70 focus-visible:ring-0.5"
                 />
               </Field>
             )}
@@ -165,7 +168,7 @@ export function SpeechTencentForm({
                     {...engineField}
                     id="speech-tx-engine"
                     placeholder={TENCENT_ASR_ENGINE}
-                    className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                   />
                 </Field>
               )}
@@ -191,7 +194,7 @@ export function SpeechTencentForm({
                     {...voiceField}
                     id="speech-tx-voice"
                     placeholder={TENCENT_TTS_VOICE}
-                    className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                   />
                 </Field>
               )}

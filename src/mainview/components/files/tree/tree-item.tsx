@@ -218,7 +218,7 @@ export function TreeItem({
               {statusText && (
                 <span
                   className={cn(
-                    "mx-1 shrink-0 text-[10px] font-medium tracking-tighter",
+                    "mx-1 shrink-0 text-[0.625rem] font-medium tracking-tighter",
                     statusColor,
                   )}
                 >

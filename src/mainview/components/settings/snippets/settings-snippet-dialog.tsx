@@ -82,7 +82,10 @@ export function SettingsSnippetDialog({
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="snippet-title" className="text-[11px] text-muted-foreground">
+                  <FieldLabel
+                    htmlFor="snippet-title"
+                    className="text-[0.6875rem] text-muted-foreground"
+                  >
                     {t("settings.snippets.titleLabel", "Title")}
                   </FieldLabel>
                   <Input
@@ -115,7 +118,7 @@ export function SettingsSnippetDialog({
                 <Field data-invalid={fieldState.invalid}>
                   <FieldLabel
                     htmlFor="snippet-content"
-                    className="text-[11px] text-muted-foreground"
+                    className="text-[0.6875rem] text-muted-foreground"
                   >
                     {t("settings.snippets.contentLabel", "Content")}
                   </FieldLabel>
@@ -124,7 +127,7 @@ export function SettingsSnippetDialog({
                     id="snippet-content"
                     placeholder={t("settings.snippets.contentPlaceholder", "Content")}
                     aria-invalid={fieldState.invalid}
-                    className="text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5 min-h-24 break-all max-w-full"
+                    className="text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5 min-h-24 break-all max-w-full"
                     rows={5}
                   />
                   {fieldState.invalid && (

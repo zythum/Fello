@@ -214,7 +214,7 @@ function renderContentItem(content: ToolCallContent, index: number, cwd: string)
       <div key={index} className="px-2 text-foreground/80">
         {content.content.type === "text" ? (
           <ScrollArea className="-mx-2" viewportClassName="max-h-[70vh]">
-            <pre className="m-0 p-2 text-[11px]">
+            <pre className="m-0 p-2 text-[0.6875rem]">
               <code>
                 {stripAnsi(
                   // CodeBuddy may wrap the result as a JSON array of content
@@ -417,7 +417,7 @@ export function ToolItem({ session, message, readOnly }: ToolItemProps) {
             ) : (
               <Square className="size-2.5 fill-current" />
             )}
-            <span className="text-[10px]">
+            <span className="text-[0.625rem]">
               {stopping ? t("toolBubble.stopping") : t("toolBubble.stop")}
             </span>
           </Button>
@@ -430,7 +430,7 @@ export function ToolItem({ session, message, readOnly }: ToolItemProps) {
             viewportClassName="max-h-[70vh]"
             className="border-b border-border last:border-0"
           >
-            <pre className="p-2 m-0 text-[11px] leading-relaxed text-foreground/80">
+            <pre className="p-2 m-0 text-[0.6875rem] leading-relaxed text-foreground/80">
               <code>
                 {typeof message.rawInput === "string"
                   ? message.rawInput
@@ -614,23 +614,33 @@ function ShareToUserBubble({
   if (mediaKind) {
     return (
       <div className="border border-border bg-secondary/40 rounded-md overflow-hidden pointer-events-auto my-4">
-        <Item variant="muted" size="xs" className="border-0 rounded-none">
-          <ItemMedia className="size-4 shrink-0 overflow-hidden rounded-sm flex items-center justify-center bg-muted/30">
-            {mediaKind === "audio" ? (
-              <Music className="size-5 text-emerald-500" />
-            ) : (
-              <Video className="size-5 text-fuchsia-500" />
-            )}
-          </ItemMedia>
-          <ItemContent>
-            <ItemTitle className="text-xs">{name}</ItemTitle>
-          </ItemContent>
-          <ItemActions className="gap-0">
-            <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground mr-2">
+        <Item
+          variant="muted"
+          size="xs"
+          className="border-0 rounded-none max-md:flex-col max-md:items-stretch max-md:gap-2"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2 max-md:w-full">
+            <ItemMedia className="size-4 shrink-0 overflow-hidden rounded-sm flex items-center justify-center bg-muted/30">
+              {mediaKind === "audio" ? (
+                <Music className="size-5 text-emerald-500" />
+              ) : (
+                <Video className="size-5 text-fuchsia-500" />
+              )}
+            </ItemMedia>
+            <ItemContent className="min-w-0">
+              <ItemTitle className="max-w-full text-xs">
+                <span className="min-w-0 truncate">{name}</span>
+              </ItemTitle>
+            </ItemContent>
+          </div>
+          <ItemActions className="gap-0 max-md:w-full max-md:justify-between">
+            <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[0.625rem] font-normal text-muted-foreground mr-2 max-md:mr-0">
               {t("constant.feature.shareToUser")}
             </span>
-            {previewButton}
-            {menuActions}
+            <span className="flex items-center gap-0">
+              {previewButton}
+              {menuActions}
+            </span>
           </ItemActions>
         </Item>
         <div className="flex items-center justify-center bg-muted/10">
@@ -664,19 +674,29 @@ function ShareToUserBubble({
   if (isImage) {
     return (
       <div className="border border-border bg-secondary/40 rounded-md overflow-hidden pointer-events-auto my-4">
-        <Item variant="muted" size="xs" className="border-0 rounded-none">
-          <ItemMedia className="size-4 shrink-0 overflow-hidden rounded-sm flex items-center justify-center bg-muted/30">
-            <ImageIcon className="size-5 text-sky-500" />
-          </ItemMedia>
-          <ItemContent>
-            <ItemTitle className="text-xs">{name}</ItemTitle>
-          </ItemContent>
-          <ItemActions className="gap-0">
-            <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground mr-2">
+        <Item
+          variant="muted"
+          size="xs"
+          className="border-0 rounded-none max-md:flex-col max-md:items-stretch max-md:gap-2"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2 max-md:w-full">
+            <ItemMedia className="size-4 shrink-0 overflow-hidden rounded-sm flex items-center justify-center bg-muted/30">
+              <ImageIcon className="size-5 text-sky-500" />
+            </ItemMedia>
+            <ItemContent className="min-w-0">
+              <ItemTitle className="max-w-full text-xs">
+                <span className="min-w-0 truncate">{name}</span>
+              </ItemTitle>
+            </ItemContent>
+          </div>
+          <ItemActions className="gap-0 max-md:w-full max-md:justify-between">
+            <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[0.625rem] font-normal text-muted-foreground mr-2 max-md:mr-0">
               {t("constant.feature.shareToUser")}
             </span>
-            {previewButton}
-            {menuActions}
+            <span className="flex items-center gap-0">
+              {previewButton}
+              {menuActions}
+            </span>
           </ItemActions>
         </Item>
         <div className="flex items-center justify-center bg-muted/10 min-h-32">
@@ -698,20 +718,30 @@ function ShareToUserBubble({
   }
 
   return (
-    <Item variant="outline" size="sm" className="pointer-events-auto my-4">
-      <ItemMedia className="size-10 shrink-0 overflow-hidden rounded-sm flex items-center justify-center bg-muted/30">
-        <FileTypeIcon name={name} className="size-7" />
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle>{name}</ItemTitle>
-        {mimeType && <ItemDescription className="text-xs">{mimeType}</ItemDescription>}
-      </ItemContent>
-      <ItemActions className="gap-0">
-        <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground mr-2">
+    <Item
+      variant="outline"
+      size="sm"
+      className="pointer-events-auto my-4 max-md:flex-col max-md:items-stretch max-md:gap-2"
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-2.5 max-md:w-full">
+        <ItemMedia className="size-10 shrink-0 overflow-hidden rounded-sm flex items-center justify-center bg-muted/30">
+          <FileTypeIcon name={name} className="size-7" />
+        </ItemMedia>
+        <ItemContent className="min-w-0">
+          <ItemTitle className="max-w-full">
+            <span className="min-w-0 truncate">{name}</span>
+          </ItemTitle>
+          {mimeType && <ItemDescription className="text-xs">{mimeType}</ItemDescription>}
+        </ItemContent>
+      </div>
+      <ItemActions className="gap-0 max-md:w-full max-md:justify-between">
+        <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[0.625rem] font-normal text-muted-foreground mr-2 max-md:mr-0">
           {t("constant.feature.shareToUser")}
         </span>
-        {previewButton}
-        {menuActions}
+        <span className="flex items-center gap-0">
+          {previewButton}
+          {menuActions}
+        </span>
       </ItemActions>
     </Item>
   );
@@ -782,14 +812,14 @@ function ImageGenerationBubble({
                 <ImageIcon className="size-4 text-violet-500" />
                 <ItemTitle className="text-xs">
                   {img.name}
-                  <span className="text-[10px] text-muted-foreground font-normal">
+                  <span className="text-[0.625rem] text-muted-foreground font-normal">
                     {model}
                     {size ? ` · ${size}` : ""}
                   </span>
                 </ItemTitle>
               </div>
               <ItemActions className="gap-0">
-                <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground mr-2">
+                <span className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[0.625rem] font-normal text-muted-foreground mr-2">
                   {t("constant.feature.imageGeneration")}
                 </span>
                 <DropdownMenu>
@@ -820,7 +850,7 @@ function ImageGenerationBubble({
               </ItemActions>
             </ItemHeader>
             <ItemFooter>
-              <ItemDescription className="text-[10px]!">{prompt}</ItemDescription>
+              <ItemDescription className="text-[0.625rem]!">{prompt}</ItemDescription>
             </ItemFooter>
           </Item>
           <div className="flex items-center justify-center bg-muted/10 min-h-32">

@@ -48,7 +48,7 @@ export function UsageButton({
                       {t("chatHeader.contextWindow")}
                     </span>
                     {usage.size > 1 ? (
-                      <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                      <span className="font-mono text-[0.6875rem] text-muted-foreground tabular-nums">
                         {usage.used.toLocaleString()} / {usage.size.toLocaleString()}
                       </span>
                     ) : null}
@@ -59,7 +59,7 @@ export function UsageButton({
                       style={{ width: `${Math.min(pct, 100)}%` }}
                     />
                   </div>
-                  <div className="mt-1 flex justify-between text-[11px] text-muted-foreground/60">
+                  <div className="mt-1 flex justify-between text-[0.6875rem] text-muted-foreground/60">
                     <span>{t("chatHeader.percentUsed", { pct: pct.toFixed(2) })}</span>
                     {usage.size > 1 ? (
                       <span>
@@ -70,7 +70,7 @@ export function UsageButton({
                     ) : null}
                   </div>
                   {usage.cost && (
-                    <div className="mt-2 flex justify-between text-[11px]">
+                    <div className="mt-2 flex justify-between text-[0.6875rem]">
                       <span className="text-muted-foreground">{t("chatHeader.cost")}</span>
                       <span className="font-mono tabular-nums text-foreground/80">
                         {usage.cost.amount} {usage.cost.currency}
@@ -87,7 +87,7 @@ export function UsageButton({
                     <div className="font-semibold text-foreground/80 mb-2">
                       {t("chatHeader.lastTurn")}
                     </div>
-                    <div className="space-y-1 text-[11px]">
+                    <div className="space-y-1 text-[0.6875rem]">
                       <Row label={t("chatHeader.input")} value={lastTurnUsage.inputTokens} />
                       <Row label={t("chatHeader.output")} value={lastTurnUsage.outputTokens} />
                       <Row label={t("chatHeader.total")} value={lastTurnUsage.totalTokens} bold />

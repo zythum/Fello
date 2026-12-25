@@ -48,7 +48,7 @@ function renderSlashSuggestion(
     <div className="flex items-center gap-1">
       <span className="text-xs text-foreground">/{suggestion.id}</span>
       {command?.description && (
-        <span className="ml-1 text-[10px] text-muted-foreground/50 truncate">
+        <span className="ml-1 text-[0.625rem] text-muted-foreground/50 truncate">
           {command.description}
         </span>
       )}
@@ -518,7 +518,7 @@ function ChatInputImpl({ session }: { session: SessionInfo }) {
               className={cn(
                 "max-w-48 shrink gap-2 overflow-hidden text-muted-foreground hover:text-foreground",
                 text
-                  ? "h-6 min-w-0 gap-1 px-0.5 text-[11px] font-normal hover:bg-transparent"
+                  ? "h-6 min-w-0 gap-1 px-0.5 text-[0.6875rem] font-normal hover:bg-transparent"
                   : "h-7 min-w-16 text-xs",
               )}
             />
@@ -549,7 +549,7 @@ function ChatInputImpl({ session }: { session: SessionInfo }) {
               <div className="flex min-w-0 flex-col gap-0.5 pr-3">
                 <span>{mode.name}</span>
                 {mode.description && (
-                  <span className="text-[10px] text-muted-foreground/60 line-clamp-2">
+                  <span className="text-[0.625rem] text-muted-foreground/60 line-clamp-2">
                     {mode.description}
                   </span>
                 )}
@@ -619,7 +619,7 @@ function ChatInputImpl({ session }: { session: SessionInfo }) {
 
   return (
     <div
-      className={`p-6 -mt-6 relative transition-opacity duration-300 [&:has([data-chat-selectors-below])]:pb-3 ${hasActiveAskUser ? "opacity-30 pointer-events-none" : ""}`}
+      className={`-mt-6 relative px-4 py-6 transition-opacity duration-300 md:px-6 [&:has([data-chat-selectors-below])]:pb-3 ${hasActiveAskUser ? "opacity-30 pointer-events-none" : ""}`}
     >
       <div className="mx-auto max-w-5xl">
         <ChatTextarea

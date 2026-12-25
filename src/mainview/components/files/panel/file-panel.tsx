@@ -1671,7 +1671,7 @@ export const FilePanel = memo(function FilePanel({
             <span className="truncate">{gitStatus.branch}</span>
           </div>
           {hasChanges && (
-            <div className="ml-2 mr-1 flex shrink-0 gap-1.5 text-[10px] font-normal">
+            <div className="ml-2 mr-1 flex shrink-0 gap-1.5 text-[0.625rem] font-normal">
               {GIT_SUMMARY_BADGES.map(({ key, color }) =>
                 counts[key] > 0 ? (
                   <span key={key} className={cn(color, "font-medium")}>
@@ -1750,7 +1750,7 @@ export const FilePanel = memo(function FilePanel({
                         </span>
                         <span
                           className={cn(
-                            "ml-2 shrink-0 text-[10px] font-medium tracking-tighter",
+                            "ml-2 shrink-0 text-[0.625rem] font-medium tracking-tighter",
                             statusColor,
                           )}
                         >

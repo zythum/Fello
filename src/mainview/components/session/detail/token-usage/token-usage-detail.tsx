@@ -92,7 +92,7 @@ export function TokenUsageDetail({ session }: TokenUsageDetailProps) {
             {t("tokenUsage.title", "Token Usage Breakdown")}
           </span>
           {displayRecords.length > 0 && (
-            <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums">
+            <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[0.625rem] font-medium text-muted-foreground tabular-nums">
               {t("tokenUsage.promptCount", "{{count}} prompts", {
                 count: displayRecords.length,
               })}
@@ -165,37 +165,37 @@ function PromptUsageItem({
         <MessageSquare className="size-3 shrink-0 text-muted-foreground ml-0.5" />
         <div className="min-w-0 flex flex-1 ml-2 truncate">
           <div className="flex items-center gap-2 mr-1">
-            <span className="text-[11px] font-semibold">
+            <span className="text-[0.6875rem] font-semibold">
               {t("tokenUsage.promptLabel", "Prompt #{{count}}", { count: promptNumber })}
             </span>
-            <span className="text-[10px] text-muted-foreground/60 tabular-nums mo">
+            <span className="text-[0.625rem] text-muted-foreground/60 tabular-nums mo">
               {formatTimestamp(record.timestamp)}
             </span>
           </div>
-          <div className="flex items-center gap-3 text-[10px] text-muted-foreground ml-2">
+          <div className="flex items-center gap-3 text-[0.625rem] text-muted-foreground ml-2">
             <div className="flex items-baseline shrink-0 gap-1">
-              <span className="font-mono text-[10px] font-semibold tabular-nums text-foreground/85">
+              <span className="font-mono text-[0.625rem] font-semibold tabular-nums text-foreground/85">
                 {stepCount}
               </span>
-              <span className="text-[10px] text-muted-foreground/60">
+              <span className="text-[0.625rem] text-muted-foreground/60">
                 {t("tokenUsage.steps", "steps")}
               </span>
             </div>
             <div className="flex items-baseline shrink-0 gap-1">
-              <span className="font-mono text-[10px] font-semibold tabular-nums text-foreground/85">
+              <span className="font-mono text-[0.625rem] font-semibold tabular-nums text-foreground/85">
                 {toolCount}
               </span>
-              <span className="text-[10px] text-muted-foreground/60">
+              <span className="text-[0.625rem] text-muted-foreground/60">
                 {t("tokenUsage.toolCalls", "tool calls")}
               </span>
             </div>
           </div>
         </div>
         <div className="flex items-baseline shrink-0 ml-2 gap-1">
-          <span className="font-mono text-[10px] font-semibold tabular-nums text-foreground/85">
+          <span className="font-mono text-[0.625rem] font-semibold tabular-nums text-foreground/85">
             {record.usage.totalTokens.toLocaleString()}
           </span>
-          <span className="text-[10px] text-muted-foreground/60">
+          <span className="text-[0.625rem] text-muted-foreground/60">
             {t("tokenUsage.tokens", "tokens")}
           </span>
         </div>
@@ -213,7 +213,7 @@ function PromptUsageItem({
               <PerformanceSection performance={breakdown.performance} steps={breakdown.steps} />
             </>
           ) : (
-            <div className="rounded-md border border-border/60 bg-muted/30 px-2.5 py-2 text-[11px] text-muted-foreground">
+            <div className="rounded-md border border-border/60 bg-muted/30 px-2.5 py-2 text-[0.6875rem] text-muted-foreground">
               {t("tokenUsage.noBreakdown", "No detailed breakdown available for this prompt")}
             </div>
           )}
@@ -349,7 +349,7 @@ function InputCompositionSection({ composition }: { composition: SessionTokenInp
             ),
         )}
       </div>
-      <div className="my-3 grid grid-cols-2 gap-x-4 gap-y-1 text-[10px]">
+      <div className="my-3 grid grid-cols-2 gap-x-4 gap-y-1 text-[0.625rem]">
         {parts.map((part) => (
           <div key={part.label} className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -363,7 +363,7 @@ function InputCompositionSection({ composition }: { composition: SessionTokenInp
         ))}
       </div>
       {composition.delta !== 0 && (
-        <div className="mt-1.5 text-[10px] text-muted-foreground/60">
+        <div className="mt-1.5 text-[0.625rem] text-muted-foreground/60">
           {t("tokenUsage.delta", "Estimation delta")}: {composition.delta > 0 ? "+" : ""}
           {composition.delta.toLocaleString()} {t("tokenUsage.tokens", "tokens")}
         </div>
@@ -381,7 +381,7 @@ function UserMessageSection({ text }: { text: string }) {
     <section className="border-t border-border/50 pt-3">
       <SectionHeader icon={MessageSquare} title={t("tokenUsage.userMessage", "User Message")} />
       <ScrollArea viewportClassName="mt-2 max-h-40 rounded-md border border-border/60 bg-muted/30">
-        <pre className="whitespace-pre-wrap wrap-break-word px-2 py-1.5 text-[10px] leading-relaxed text-foreground/70 font-mono">
+        <pre className="whitespace-pre-wrap wrap-break-word px-2 py-1.5 text-[0.625rem] leading-relaxed text-foreground/70 font-mono">
           {text}
         </pre>
       </ScrollArea>
@@ -412,7 +412,7 @@ function ToolsBreakdownSection({ tools }: { tools: SessionTokenToolsDefinition }
           tokens: tools.total.toLocaleString(),
         })}
       />
-      <div className="mt-2 space-y-1 text-[10px]">
+      <div className="mt-2 space-y-1 text-[0.625rem]">
         {topTools.map((tool) => (
           <div
             key={tool.name}
@@ -494,19 +494,19 @@ function StepsSection({ steps }: { steps: SessionTokenStep[] }) {
                   )}
                 </div>
                 <div className="flex gap-2 items-center ml-0.5">
-                  <span className="flex items-center justify-center text-[11px] font-semibold text-muted-foreground shrink-0">
+                  <span className="flex items-center justify-center text-[0.6875rem] font-semibold text-muted-foreground shrink-0">
                     #{step.stepNumber}
                   </span>
                   <span
                     className={cn(
-                      "rounded-full px-1.5 py-0.5 text-[10px] font-medium uppercase truncate",
+                      "rounded-full px-1.5 py-0.5 text-[0.625rem] font-medium uppercase truncate",
                       finishReasonBadge(step.finishReason),
                     )}
                   >
                     {step.finishReason}
                   </span>
                 </div>
-                <div className="flex gap-4 ml-auto font-mono text-[10px] tabular-nums text-muted-foreground shrink-0">
+                <div className="flex gap-4 ml-auto font-mono text-[0.625rem] tabular-nums text-muted-foreground shrink-0">
                   {step.toolCalls.length > 0 && (
                     <div className="flex items-baseline shrink-0 gap-1">
                       <span>{step.toolCalls.length}</span>
@@ -554,7 +554,7 @@ function StepDetails({ step }: { step: SessionTokenStep }) {
           value={step.outputTokens.toLocaleString()}
         />
       </div>
-      <div className="text-[10px] space-y-1">
+      <div className="text-[0.625rem] space-y-1">
         {inputDetails.cacheReadTokens != null && inputDetails.cacheReadTokens > 0 && (
           <MetricRow
             label={t("tokenUsage.cacheRead", "Cache Read")}
@@ -613,10 +613,10 @@ function ToolCallRow({ toolCall }: { toolCall: SessionTokenToolCall }) {
     <div className="py-4 border-t border-border/40 first:border-transparent -mt-px">
       <div className="flex items-center gap-1.5 min-w-0">
         <Wrench className="size-3 shrink-0 text-foreground/80" />
-        <span className="font-mono text-[10px] font-medium text-foreground/80 truncate">
+        <span className="font-mono text-[0.625rem] font-medium text-foreground/80 truncate">
           {shortToolName(toolCall.toolName)}
         </span>
-        <span className="ml-auto max-w-[45%] truncate text-[10px] text-muted-foreground/50 font-mono">
+        <span className="ml-auto max-w-[45%] truncate text-[0.625rem] text-muted-foreground/50 font-mono">
           {toolCall.toolName}
         </span>
       </div>
@@ -636,11 +636,11 @@ function ToolCallRow({ toolCall }: { toolCall: SessionTokenToolCall }) {
       </div>
       {toolCall.args && (
         <div className="mt-2">
-          <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground/70 mb-1">
+          <div className="text-[0.625rem] font-medium uppercase tracking-wide text-muted-foreground/70 mb-1">
             {t("tokenUsage.arguments", "Arguments")}
           </div>
           <ScrollArea viewportClassName="max-h-32 rounded-md border border-border/60 bg-muted/30">
-            <pre className="whitespace-pre-wrap wrap-break-word px-2 py-1.5 text-[10px] leading-relaxed text-foreground/70 font-mono">
+            <pre className="whitespace-pre-wrap wrap-break-word px-2 py-1.5 text-[0.625rem] leading-relaxed text-foreground/70 font-mono">
               {formatToolArgs(toolCall.args)}
             </pre>
           </ScrollArea>
@@ -687,7 +687,7 @@ function PerformanceSection({
 function MetricCard({ label, value }: { label: string; value: string }) {
   return (
     <div className="py-2">
-      <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground/70">
+      <div className="text-[0.625rem] font-medium uppercase tracking-wide text-muted-foreground/70">
         {label}
       </div>
       <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-foreground/70 truncate">
@@ -700,7 +700,7 @@ function MetricCard({ label, value }: { label: string; value: string }) {
 function DetailMetric({ label, value }: { label: string; value: string }) {
   return (
     <div className="py-2">
-      <div className="text-[10px] font-medium uppercase tracking-wide truncate text-muted-foreground/70">
+      <div className="text-[0.625rem] font-medium uppercase tracking-wide truncate text-muted-foreground/70">
         {label}
       </div>
       <div className="mt-1.5 font-mono text-xs font-medium tabular-nums text-foreground/70 truncate">
@@ -723,7 +723,7 @@ function SectionHeader({
     <div className="flex items-center gap-1.5">
       <Icon className="size-3 text-muted-foreground" />
       <span className="text-xs font-semibold text-foreground/80">{title}</span>
-      {badge && <span className="text-[10px] text-muted-foreground/60 ml-auto">{badge}</span>}
+      {badge && <span className="text-[0.625rem] text-muted-foreground/60 ml-auto">{badge}</span>}
     </div>
   );
 }

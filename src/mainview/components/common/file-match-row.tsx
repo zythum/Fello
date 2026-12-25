@@ -97,7 +97,7 @@ export function FileMatchRow({
       </span>
       <span
         className={cn(
-          "min-w-0 flex-1 truncate text-[10px] text-muted-foreground/50",
+          "min-w-0 flex-1 truncate text-[0.625rem] text-muted-foreground/50",
           pathClassName,
         )}
       >

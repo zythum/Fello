@@ -56,7 +56,7 @@ export function SpeechVolcengineForm({
               <Field data-invalid={fieldState.invalid}>
                 <FieldLabel
                   htmlFor="speech-vol-apikey"
-                  className="text-[11px] text-muted-foreground"
+                  className="text-[0.6875rem] text-muted-foreground"
                 >
                   {t("settings.speech.form.apiKey", "API Key")}
                 </FieldLabel>
@@ -66,7 +66,7 @@ export function SpeechVolcengineForm({
                   type="password"
                   placeholder="sk-..."
                   aria-invalid={fieldState.invalid}
-                  className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
                 {renderError(fieldState.error?.message)}
               </Field>
@@ -80,7 +80,11 @@ export function SpeechVolcengineForm({
                 <OptionalLabel htmlFor="speech-vol-appid">
                   {t("settings.speech.form.appId", "App ID")}
                 </OptionalLabel>
-                <Input {...field} id="speech-vol-appid" className="h-8 text-[11px]! font-mono" />
+                <Input
+                  {...field}
+                  id="speech-vol-appid"
+                  className="h-8 text-[0.6875rem]! font-mono"
+                />
               </Field>
             )}
           />
@@ -94,7 +98,7 @@ export function SpeechVolcengineForm({
                   {...field}
                   id="speech-vol-baseurl"
                   placeholder="wss://..."
-                  className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                 />
               </Field>
             )}
@@ -110,7 +114,7 @@ export function SpeechVolcengineForm({
                 <Input
                   {...field}
                   id="speech-vol-language"
-                  className="h-8 text-[11px]! text-foreground/70 focus-visible:ring-0.5"
+                  className="h-8 text-[0.6875rem]! text-foreground/70 focus-visible:ring-0.5"
                 />
               </Field>
             )}
@@ -136,7 +140,7 @@ export function SpeechVolcengineForm({
                     {...resourceField}
                     id="speech-vol-resource-id"
                     placeholder="volc.seedasr.sauc.duration"
-                    className="h-8 text-[11px]! font-mono"
+                    className="h-8 text-[0.6875rem]! font-mono"
                   />
                 </Field>
               )}
@@ -162,7 +166,7 @@ export function SpeechVolcengineForm({
                     {...voiceField}
                     id="speech-vol-voice"
                     placeholder={VOLC_TTS_VOICE}
-                    className="h-8 text-[11px]! font-mono text-foreground/70 focus-visible:ring-0.5"
+                    className="h-8 text-[0.6875rem]! font-mono text-foreground/70 focus-visible:ring-0.5"
                   />
                 </Field>
               )}

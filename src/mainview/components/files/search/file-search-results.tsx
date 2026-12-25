@@ -106,7 +106,10 @@ export function FileSearchResults({
             : { text: "", color: "" };
           const statusBadge = statusText ? (
             <span
-              className={cn("mx-1 shrink-0 text-[10px] font-medium tracking-tighter", statusColor)}
+              className={cn(
+                "mx-1 shrink-0 text-[0.625rem] font-medium tracking-tighter",
+                statusColor,
+              )}
             >
               {statusText}
             </span>
