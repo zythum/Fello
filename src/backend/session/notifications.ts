@@ -262,17 +262,43 @@ export function createNotificationHandler(ctx: BackendContext, deps: { ilink: Il
     sendEvent("session-update", { sessionId, notification: enrichedNotification });
   }
 
+  /**
+   * 历史回放用的通知压缩：
+   * - 合并相邻的同类纯文本流式 chunk（`agent_message_chunk` / `agent_thought_chunk`）：
+   *   文本按顺序拼接，保留首个 chunk 的 `_meta.fello`（`displayId` / `receivedAt`）；
+   * - 合并同一 `toolCallId` 的 `tool_call_update`。
+   *
+   * `skipLatestUserGroup`：最后一个 user group 原样返回、不合并。渲染层加载历史期间收到的
+   * 实时通知（pending）都落在这一组，它们与历史快照的重叠要靠 `displayId` 去重；中间 chunk
+   * 的 `displayId` 一旦被合并掉，去重就会失效（会重复显示一小段文本）。
+   */
   function mergeNotifications(
     notifications: SessionNotificationFelloExt[],
+    { skipLatestUserGroup = false }: { skipLatestUserGroup?: boolean } = {},
   ): SessionNotificationFelloExt[] {
     const result: SessionNotificationFelloExt[] = [];
 
-    for (const notification of notifications) {
+    let coalesceBefore = notifications.length;
+    if (skipLatestUserGroup) {
+      let lastUserMessageIndex = -1;
+      for (let index = 0; index < notifications.length; index++) {
+        if (notifications[index].update.sessionUpdate === "user_message_chunk") {
+          lastUserMessageIndex = index;
+        }
+      }
+      // 没有 user_message_chunk 时整段都按「最新组」处理，不合并。
+      coalesceBefore = lastUserMessageIndex === -1 ? 0 : lastUserMessageIndex + 1;
+    }
+
+    for (let index = 0; index < notifications.length; index++) {
+      const notification = notifications[index];
       const sessionId = notification.sessionId;
       const update = notification.update;
       const type = update.sessionUpdate;
+      const coalescable = index < coalesceBefore;
 
       if (
+        coalescable &&
         (type === "agent_message_chunk" || type === "agent_thought_chunk") &&
         update.content.type === "text"
       ) {
@@ -288,7 +314,7 @@ export function createNotificationHandler(ctx: BackendContext, deps: { ilink: Il
         }
       }
 
-      if (type === "tool_call_update") {
+      if (coalescable && type === "tool_call_update") {
         const toolCallId = update.toolCallId;
         const prev = result.find((n) => {
           return (

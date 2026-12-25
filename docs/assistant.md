@@ -335,6 +335,7 @@ Worker 是助理驱动的普通 ACP 会话，不是 Fello 的 session 记录，�
 - `session/history.jsonl`：模型可见的 `ModelMessage`，Dream 之后只保留最近两轮的纯文本。
 - `chat/messages*.jsonl`：UI 通知流，Dream 不清空。segment 0 为 `messages.jsonl`，后续为 `messages-000001.jsonl` 递增。
 - 助理的 `chat` 分段规则与普通会话一致：每个 segment 最多 20 个完整 user group 或 16 MiB；打开最新 segment 时若不足 20 个 user group 且存在前驱，会合并前驱，避免首屏过短。
+- 历史响应会合并相邻的同类纯文本流式 chunk（`agent_message_chunk` / `agent_thought_chunk`，保留首个 chunk 的 `_meta`、文本按序拼接），落盘格式不变：只有首次加载（不带 `segmentId`）跳过最后一个 user group 的合并，保留各 chunk 的 `displayId`，让加载期间的实时通知仍能与历史快照去重；翻页加载更早分段全部合并。worker 历史（`readHistorySegment`）不走这条合并。
 
 `config.json` 与 `state.json` 使用临时文件 + rename 原子写入；Dream 的日记 / 记忆 / 历史 / 状态 / 笔记通过 `session/dream-txn/` 日志事务提交（见「事务提交」）；`history.jsonl` 与 `chat` 为追加写。
 

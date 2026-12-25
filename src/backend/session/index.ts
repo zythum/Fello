@@ -883,15 +883,23 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     sessionId: string;
     segmentId?: number;
   }) {
+    // 首次加载（不带 segmentId）可能赶上会话正在流式输出：最新一个 user group 不合并，
+    // 保留每个 chunk 的 displayId，渲染层才能把加载期间收到的实时通知与历史快照去重。
+    // 往更早分段的翻页（带 segmentId）不会有这条重叠路径，全部合并。
+    const mergeOptions = { skipLatestUserGroup: segmentId === undefined };
     if (assistant.isAssistantSession(sessionId)) {
-      return assistant.getHistorySegment(sessionId, { segmentId });
+      const segment = await assistant.getHistorySegment(sessionId, { segmentId });
+      return {
+        ...segment,
+        messages: notif.mergeNotifications(segment.messages, mergeOptions),
+      };
     }
     const session = storage.getSession(sessionId);
     if (!session) throw new Error("Session does not exist");
     const segment = storage.readSessionMessageSegment(sessionId, segmentId);
     return {
       ...segment,
-      messages: notif.mergeNotifications(segment.messages),
+      messages: notif.mergeNotifications(segment.messages, mergeOptions),
     };
   }
 
