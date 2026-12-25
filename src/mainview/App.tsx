@@ -14,6 +14,7 @@ import { ThemeProvider } from "./components/providers/theme";
 
 import { GlobalTextContextMenu } from "./components/global/global-text-context-menu";
 import { ErrorBoundary } from "./components/global/error-boundary";
+import { WebUIConnectionLost } from "./components/global/webui-connection-lost";
 import {
   McpOAuthCallbackDialog,
   type McpOAuthCallbackTarget,
@@ -239,7 +240,10 @@ function AppContent() {
           console.warn("[mcp-oauth] Failed to load pending authorization flows:", error);
         });
     }
-    void loadData();
+    void loadData().catch((error: unknown) => {
+      // WebUI 首连失败时这里会 reject：连接态已由 backend.ts 标记，由断线遮罩提示。
+      console.error("[app] Failed to load initial data:", error);
+    });
     return () => {
       cancelled = true;
     };
@@ -846,6 +850,8 @@ function App() {
               </FocusTargetProvider>
             </HashRouter>
           </MessageProvider>
+          {/* WebUI 断线遮罩：盖住整个应用（含首屏未就绪时的空白页），只影响浏览器形态。 */}
+          <WebUIConnectionLost />
         </ThemeProvider>
         {/*
           iOS 26+ Home Screen PWA 顶部 scroll edge 模糊：WebKit 需要顶部中心附近有一个

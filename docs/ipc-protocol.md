@@ -299,6 +299,12 @@ Renderer (Browser)
                   └─ WebSocket.send({ type: "response", id, response })
 ```
 
+### WebUI 心跳与断线
+
+- 服务端每 25s 发协议层 `ping`（浏览器自动回 `pong`），收不到 `pong` 就 `terminate()`，同时给隧道 / 代理保活。
+- 渲染层每 20s 发应用层 `{ type: "ping" }`，服务端回 `{ type: "pong" }`；10s 没回、或回到前台后 5s 内没回即判定断线；首次握手 10s 超时。
+- 断线（`onclose` 非 4001 / 首连失败 / 心跳超时）后：立即 reject 所有挂起请求与握手等待者（避免请求永挂、session-lifecycle 锁不释放），1.5s 宽限后显示整页遮罩。点「重新连接」先用临时 WS 探测，可达则整页 `location.reload()` 重新初始化，token 失效（4001）转鉴权错误页。
+
 ### 事件推送（两种模式一致）
 
 ```

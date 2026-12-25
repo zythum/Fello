@@ -1465,6 +1465,11 @@
   },
   "webUI": {
     "authErrorTitle": "访问链接无效或已过期",
-    "authErrorBody": "此 Fello WebUI 访问链接无效或已过期。请在 Fello 的「设置 → WebUI」中重新扫码，或复制最新的访问地址后打开。"
+    "authErrorBody": "此 Fello WebUI 访问链接无效或已过期。请在 Fello 的「设置 → WebUI」中重新扫码，或复制最新的访问地址后打开。",
+    "connectionLostTitle": "与 Fello 的连接已断开",
+    "connectionLostBody": "请确认 Fello 正在运行、网络或隧道可用，然后重新连接。",
+    "connectionLostUnreachable": "仍无法连接到 Fello。请确认 Fello 正在运行、网络或隧道可用后再试。",
+    "connectionLostReconnect": "重新连接",
+    "connectionLostReconnecting": "正在重连…"
   }
 }

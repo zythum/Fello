@@ -1469,6 +1469,11 @@
   },
   "webUI": {
     "authErrorTitle": "Access link is invalid or expired",
-    "authErrorBody": "This Fello WebUI link is invalid or has expired. Scan the QR code again or copy the latest WebUI address from Fello (Settings → WebUI)."
+    "authErrorBody": "This Fello WebUI link is invalid or has expired. Scan the QR code again or copy the latest WebUI address from Fello (Settings → WebUI).",
+    "connectionLostTitle": "Connection to Fello was lost",
+    "connectionLostBody": "Make sure Fello is running and the network or tunnel is available, then reconnect.",
+    "connectionLostUnreachable": "Still unable to reach Fello. Make sure Fello is running and the network or tunnel is available, then try again.",
+    "connectionLostReconnect": "Reconnect",
+    "connectionLostReconnecting": "Reconnecting…"
   }
 }

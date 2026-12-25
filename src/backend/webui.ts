@@ -38,6 +38,13 @@ const IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable";
 const REVALIDATE_CACHE_CONTROL = "no-cache";
 
 /**
+ * WebSocket 心跳间隔：定期发协议层 ping（浏览器自动回 pong）。
+ * 既用来清掉已经死掉的连接（触发浏览器 onclose，由前端提示重新连接），
+ * 也给隧道 / 代理持续的保活流量，减少空闲超时把连接掐掉。
+ */
+const WS_HEARTBEAT_INTERVAL_MS = 25_000;
+
+/**
  * `index.html` 里只有 WebUI 需要的 `<head>` 内容的占位符。桌面端用 `loadFile` 直接读这个
  * 文件，占位符只是一条注释；经本服务提供时才替换成下面的标记。
  */
@@ -481,9 +488,34 @@ export function createWebUIModule(): WebUIModule {
 
       connectedClients.add(ws);
 
+      // 心跳：间隔内没有收到 pong 就判死并终止连接（浏览器会收到 onclose，前端据此提示）。
+      let alive = true;
+      const heartbeat = setInterval(() => {
+        if (!alive) {
+          clearInterval(heartbeat);
+          ws.terminate();
+          return;
+        }
+        alive = false;
+        try {
+          ws.ping();
+        } catch {
+          clearInterval(heartbeat);
+          ws.terminate();
+        }
+      }, WS_HEARTBEAT_INTERVAL_MS);
+      ws.on("pong", () => {
+        alive = true;
+      });
+
       ws.on("message", async (data) => {
         try {
           const msg = JSON.parse(data.toString());
+          if (msg.type === "ping") {
+            // 前端应用层心跳：确认这条连接还能双向往返（协议层 ping 浏览器不可见）。
+            ws.send(JSON.stringify({ type: "pong" }));
+            return;
+          }
           if (msg.type === "request") {
             const { id, channel, params } = msg;
             try {
@@ -510,6 +542,7 @@ export function createWebUIModule(): WebUIModule {
       });
 
       ws.on("close", () => {
+        clearInterval(heartbeat);
         connectedClients.delete(ws);
         const clientId = clientIdsBySocket.get(ws);
         if (clientId) {
