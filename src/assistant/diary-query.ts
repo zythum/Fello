@@ -2,6 +2,7 @@ import { readdir, readFile } from "fs/promises";
 import { join } from "path";
 import { generateText, isStepCount, tool, type LanguageModel, type ToolSet } from "ai";
 import { z } from "zod";
+import { buildStepLimitNotice, emptyReplyError } from "../shared/node/agent-utils";
 import type { ToolUpdateSender } from "./tool-updates";
 
 /** Diary files are named by their period: `<start>--<end>.md`, written by Dream. */
@@ -12,7 +13,9 @@ const MAX_GREP_RESULTS = 50;
 const MAX_LINE_CHARS = 300;
 const MAX_READ_CHARS = 12_000;
 const MAX_ANSWER_CHARS = 4_000;
-const SUB_AGENT_MAX_STEPS = 8;
+const SUB_AGENT_MAX_STEPS = 64;
+/** From this many remaining steps on, every step tells the sub-agent to wrap up; the last one disables tools. */
+const SUB_AGENT_STEP_LIMIT_WARNING_STEPS = 8;
 
 type DiaryEntry = {
   file: string;
@@ -221,10 +224,32 @@ export async function runDiaryQuery({
     prompt: `Question: ${question}`,
     tools: createDiaryTools(diaryDir),
     stopWhen: isStepCount(SUB_AGENT_MAX_STEPS),
-    maxOutputTokens: 2_000,
+    prepareStep: ({ stepNumber, messages }) => {
+      // Near the step limit the sub-agent is told to wrap up, and tools are disabled on the
+      // last step so it writes the answer instead of the call ending after a tool use.
+      const limit = buildStepLimitNotice({
+        stepNumber,
+        maxSteps: SUB_AGENT_MAX_STEPS,
+        warningSteps: SUB_AGENT_STEP_LIMIT_WARNING_STEPS,
+        audience: "caller",
+      });
+      if (!limit) return undefined;
+      return {
+        messages: [...messages, { role: "user" as const, content: limit.notice }],
+        ...(limit.lastStep ? { toolChoice: "none" as const } : {}),
+      };
+    },
+    maxOutputTokens: 4_000,
     abortSignal,
   });
-  return result.text.trim().slice(0, MAX_ANSWER_CHARS);
+  const answer = result.text.trim();
+  const emptyError = emptyReplyError(result.finishReason, answer);
+  if (emptyError) throw emptyError;
+  // result.text only holds the final step's text: when the loop stops right after a tool
+  // call it is empty, and the main assistant must not take that as a successful answer.
+  if (!answer)
+    throw new Error("The diary search ended without an answer. Try a narrower question.");
+  return answer.slice(0, MAX_ANSWER_CHARS);
 }
 
 /** The `diary_query` tool exposed to the main assistant. */

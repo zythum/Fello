@@ -96,7 +96,7 @@
 | 工具 | 作用 |
 | :--- | :--- |
 | `current_time` | 当前时间，可指定 IANA 时区 |
-| `diary_query` | 由一个只读子代理检索日记（`list_diaries` / `grep_diaries` / `read_diary`）并回答 |
+| `diary_query` | 由一个只读子代理检索日记（`list_diaries` / `grep_diaries` / `read_diary`）并回答。子代理最多 64 步，剩余 8 步起逐步提示收尾、最后一步禁用工具，保证以一段回答结束；没有回答（输出超限或仍为空）时按工具失败返回，不会把空内容当成成功结果 |
 | `note_add` / `note_list` / `note_delete` | 随手记笔记，详见「笔记」一节。`note_add` 返回 `{ id, createdAt }`，`note_delete` 返回 `{ deleted }`；修改笔记用「删除再新增」，没有 update |
 | `reminder_create` / `reminder_list` / `reminder_occurrences` / `reminder_update` / `reminder_delete` | 用户提醒；也供助理给自己设置「等一会儿再回来看」的提醒（见「提醒」） |
 | `fs_list` / `fs_stat` / `fs_read` / `fs_write` / `fs_edit` / `fs_move` / `fs_delete` | 文件列出、查看状态、读写、编辑、移动、删除。`fs_read` / `fs_write` / `fs_edit` / `fs_move` / `fs_delete` 带可选参数 `purpose`（一句话说明为什么调用），聊天标题显示为 `Read: <purpose>` 等，只用于展示，取首行并截断到 80 字符 |
