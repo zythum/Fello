@@ -553,8 +553,9 @@ function ChatAreaViewImpl({
                     }
                   }}
                 />
+                {/* 窄屏不吸顶：用户消息随内容滚动，把顶部空间留给回答；桌面端保持吸顶 */}
                 {group.userMessage && (
-                  <div className="message-header sticky z-5 top-0 pt-4 pb-14 -mb-5 bg-linear-to-b from-background via-background/95 via-65% to-background/0">
+                  <div className="message-header sticky z-5 top-0 pt-4 pb-14 -mb-5 bg-linear-to-b from-background via-background/95 via-65% to-background/0 max-md:static">
                     <div
                       className="chat-message"
                       data-role={group.userMessage.role}

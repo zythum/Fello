@@ -615,14 +615,15 @@ export function ChatTextarea({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const compact = variant === "compact";
   const isCoarsePointer = useIsCoarsePointer();
-  // 触屏 / 移动端输入区字号抬到 16px，避免 iOS 聚焦时缩放页面（control 与 textarea 同步）
+  // 触屏 / 移动端输入区：字号抬到 16px（避免 iOS 聚焦缩放），聊天输入框默认高度改矮一档
   const mentionsInputStyle = useMemo(
     () =>
-      withMobileInputFontSize(
+      withMobileInputStyle(
         variant === "compact" ? compactMentionsInputStyle : chatMentionsInputStyle,
         isCoarsePointer,
+        compact,
       ),
-    [variant, isCoarsePointer],
+    [variant, isCoarsePointer, compact],
   );
   const session = useSessionById(sessionId);
   const effectiveProjectId = session?.projectId ?? projectId;
@@ -1459,17 +1460,24 @@ const compactMentionsInputStyle: MentionsInputStyle = {
 };
 
 /**
- * 移动端（coarse pointer）下把 react-mentions 的 control 与 textarea 字号统一抬到 16px：
- * 两者字号必须一致，否则高亮层（highlighter）与 textarea 排版会错位；
- * 同时避免 iOS Safari / WKWebView 聚焦时自动缩放页面。
+ * 移动端（coarse pointer）下的输入区样式调整：
+ * - 把 react-mentions 的 control 与 textarea 字号统一抬到 16px：两者字号必须一致，否则
+ *   高亮层（highlighter）与 textarea 排版会错位；同时避免 iOS Safari / WKWebView 聚焦缩放。
+ * - 普通聊天输入框的默认最小高度改矮一档（76 → 56），给消息区多留可视化空间；
+ *   compact（ask-user）保持原高度不动。
  */
-function withMobileInputFontSize(style: MentionsInputStyle, mobile: boolean): MentionsInputStyle {
+function withMobileInputStyle(
+  style: MentionsInputStyle,
+  mobile: boolean,
+  compact: boolean,
+): MentionsInputStyle {
   if (!mobile) return style;
   const controlFontSize = typeof style.control?.fontSize === "number" ? style.control.fontSize : 13;
   const inputSize =
     typeof style["&multiLine"]?.input?.fontSize === "number"
       ? style["&multiLine"].input.fontSize
       : 13;
+  const multiLineControl = style["&multiLine"]?.control;
   return {
     ...style,
     control: {
@@ -1478,6 +1486,10 @@ function withMobileInputFontSize(style: MentionsInputStyle, mobile: boolean): Me
     },
     "&multiLine": {
       ...style["&multiLine"],
+      control: {
+        ...(typeof multiLineControl === "object" ? multiLineControl : {}),
+        ...(compact ? {} : { minHeight: 56 }),
+      },
       input: {
         ...style["&multiLine"]?.input,
         fontSize: inputFontSize(inputSize, mobile),

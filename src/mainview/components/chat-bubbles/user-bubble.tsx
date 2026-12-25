@@ -162,12 +162,13 @@ export const UserBubble = memo(function UserBubble({
     <div className="flex flex-col">
       <div className="flex justify-end items-start group/user-bubble">
         {hasText && (
-          <div className="pl-2 pr-5 -mr-3.5 mt-2 opacity-0 transition-opacity group-hover/user-bubble:opacity-100 pointer-events-auto flex items-baseline">
+          <div className="pl-2 pr-5 -mr-3.5 mt-2 opacity-0 transition-opacity group-hover/user-bubble:opacity-100 pointer-events-auto flex items-baseline max-md:opacity-100">
             <Button
               variant="ghost"
               size="icon-xs"
               className={cn(
-                "size-6 shrink-0 bg-transparent hover:bg-transparent text-muted-foreground/60 hover:text-muted-foreground/80",
+                // 窄屏隐藏定位箭头，只保留复制按钮（常显示）
+                "size-6 shrink-0 max-md:hidden bg-transparent hover:bg-transparent text-muted-foreground/60 hover:text-muted-foreground/80",
               )}
               onClick={handleLocate}
               title={t("userBubble.locate", "Locate")}
