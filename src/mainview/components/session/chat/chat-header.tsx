@@ -1,4 +1,4 @@
-import { memo, useCallback, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { useAppStore } from "../../../store";
@@ -24,6 +24,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { useMessage } from "../../providers/message";
 import { SessionConfigFields } from "@/components/common/session-config";
 import { CopyableRow } from "../../common/copyable-row";
@@ -77,6 +78,23 @@ function ChatHeaderImpl({ session }: ChatHeaderProps) {
   // Local state: only used while the popover is open, synced from session on open
   const [localMcpServers, setLocalMcpServers] = useState<string[]>([]);
   const [localFeatures, setLocalFeatures] = useState<Feature[]>([]);
+  // 设置 Popover 内容底部还有未滚出的内容时，在底部操作区上方显示分割线
+  const [configOpen, setConfigOpen] = useState(false);
+  const [configScrolled, setConfigScrolled] = useState(false);
+  const [configViewportEl, setConfigViewportEl] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (!configOpen || !configViewportEl) return;
+    const el = configViewportEl;
+    const update = () => {
+      setConfigScrolled(el.scrollHeight - el.scrollTop - el.clientHeight > 1);
+    };
+    update();
+    // 内容高度（如 MCP 列表）或视口高度变化时也要重新判断
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    if (el.firstElementChild instanceof HTMLElement) observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
+  }, [configOpen, configViewportEl]);
   const [isRestarting, setIsRestarting] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -220,7 +238,9 @@ function ChatHeaderImpl({ session }: ChatHeaderProps) {
         <TtsMenuButton />
         <UsageButton session={session} />
         <PopoverPrimitive.Root
+          open={configOpen}
           onOpenChange={(open) => {
+            setConfigOpen(open);
             if (open) {
               // Sync local state from session whenever popover opens
               setLocalMcpServers(session.mcpServers);
@@ -233,52 +253,69 @@ function ChatHeaderImpl({ session }: ChatHeaderProps) {
           </PopoverPrimitive.Trigger>
           <PopoverPrimitive.Portal>
             <PopoverPrimitive.Positioner side="bottom" align="end" sideOffset={4}>
-              <PopoverPrimitive.Popup className="z-10 w-110 max-w-[calc(100vw-1rem)] max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-popover text-popover-foreground shadow-lg outline-none p-1.5 origin-(--transform-origin) data-ending-style:scale-90 data-starting-style:scale-90 data-ending-style:opacity-0 data-starting-style:opacity-0 transition-[transform,opacity] duration-100">
-                <div className="space-y-px py-1">
-                  {/* Session */}
-                  <div className="px-2">
-                    <CopyableRow
-                      label={t("chatHeader.sessionId", "Session")}
-                      value={session.id}
-                      openFolderTitle={t("chatHeader.openSessionFolder", "Open Session Folder")}
-                      onOpenFolder={async () => {
-                        const dirPath = await request.getSessionDataSystemPath({
-                          sessionId: session.id,
-                        });
-                        if (dirPath) electron.revealInFinder(dirPath);
-                      }}
+              <PopoverPrimitive.Popup className="z-10 flex w-110 max-w-[calc(100vw-1rem)] max-h-[70vh] flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg outline-none origin-(--transform-origin) data-ending-style:scale-90 data-starting-style:scale-90 data-ending-style:opacity-0 data-starting-style:opacity-0 transition-[transform,opacity] duration-100">
+                <ScrollArea
+                  className="min-h-0 shrink"
+                  viewportClassName="h-auto max-h-[calc(70vh-4rem)] overflow-x-hidden!"
+                  viewportRef={setConfigViewportEl}
+                  onViewportScroll={(event) => {
+                    const el = event.currentTarget;
+                    setConfigScrolled(el.scrollHeight - el.scrollTop - el.clientHeight > 1);
+                  }}
+                >
+                  <div className="px-1.5 pt-1.5 pb-1.5">
+                    <div className="space-y-px py-1">
+                      {/* Session */}
+                      <div className="px-2">
+                        <CopyableRow
+                          label={t("chatHeader.sessionId", "Session")}
+                          value={session.id}
+                          openFolderTitle={t("chatHeader.openSessionFolder", "Open Session Folder")}
+                          onOpenFolder={async () => {
+                            const dirPath = await request.getSessionDataSystemPath({
+                              sessionId: session.id,
+                            });
+                            if (dirPath) electron.revealInFinder(dirPath);
+                          }}
+                        />
+                      </div>
+
+                      {/* Project */}
+                      <div className="px-2">
+                        <CopyableRow
+                          label={t("chatHeader.projectId", "Project")}
+                          value={currentProjectInfo?.cwd ?? session.projectTitle}
+                          openFolderTitle={t("chatHeader.openProjectFolder", "Open Project Folder")}
+                          onOpenFolder={async () => {
+                            const dirPath = currentProjectInfo?.cwd;
+                            if (dirPath) electron.revealInFinder(dirPath);
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Divider */}
+                    <div className="border-t border-border/50 my-1" />
+
+                    {/* 权限 / features / MCP servers（与加载失败页共用同一实现） */}
+                    <SessionConfigFields
+                      variant="popover"
+                      permissionMode={session.permissionMode}
+                      onPermissionModeChange={(mode) => void handlePermissionChange(mode)}
+                      features={localFeatures}
+                      onFeaturesChange={setLocalFeatures}
+                      mcpServers={localMcpServers}
+                      onMcpServersChange={setLocalMcpServers}
                     />
                   </div>
+                </ScrollArea>
 
-                  {/* Project */}
-                  <div className="px-2">
-                    <CopyableRow
-                      label={t("chatHeader.projectId", "Project")}
-                      value={currentProjectInfo?.cwd ?? session.projectTitle}
-                      openFolderTitle={t("chatHeader.openProjectFolder", "Open Project Folder")}
-                      onOpenFolder={async () => {
-                        const dirPath = currentProjectInfo?.cwd;
-                        if (dirPath) electron.revealInFinder(dirPath);
-                      }}
-                    />
-                  </div>
-                </div>
-
-                {/* Divider */}
-                <div className="border-t border-border/50 my-1" />
-
-                {/* 权限 / features / MCP servers（与加载失败页共用同一实现） */}
-                <SessionConfigFields
-                  variant="popover"
-                  permissionMode={session.permissionMode}
-                  onPermissionModeChange={(mode) => void handlePermissionChange(mode)}
-                  features={localFeatures}
-                  onFeaturesChange={setLocalFeatures}
-                  mcpServers={localMcpServers}
-                  onMcpServersChange={setLocalMcpServers}
-                />
-
-                <div className="mt-1 flex gap-1">
+                <div
+                  className={cn(
+                    "flex gap-1 px-2.5 pt-2 pb-2 transition-shadow",
+                    configScrolled && "shadow-[0_-1px_0_0_var(--border)]",
+                  )}
+                >
                   <Button
                     size="xs"
                     variant="destructive"

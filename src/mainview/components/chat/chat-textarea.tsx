@@ -1275,7 +1275,7 @@ function ChatTextareaVoicePanelView({
                 {VOICE_PANEL_WAVEFORM_BARS.map((scale, index) => (
                   <span
                     key={index}
-                    className="rounded-full border-l bg-amber-300 transition-[height] duration-75"
+                    className="rounded-full border-l bg-amber-500 dark:bg-amber-300 transition-[height] duration-75"
                     style={{
                       height: `${Math.max(2, Math.round(2 + panel.audioLevel * 16 * scale))}px`,
                     }}

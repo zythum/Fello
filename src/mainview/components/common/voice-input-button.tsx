@@ -396,7 +396,7 @@ export function VoiceInputButton({
         <Button
           variant="default"
           size="sm"
-          className="h-full w-full rounded-lg bg-muted hover:bg-input border border-input text-amber-300/50 hover:text-amber-200"
+          className="h-full w-full rounded-lg bg-muted hover:bg-input border border-input text-amber-600/70 hover:text-amber-600 dark:text-amber-300/50 dark:hover:text-amber-200"
           onClick={() => void handleStop()}
           aria-label={t("chatInput.stopVoiceInput", "Stop voice input")}
           aria-pressed="true"
@@ -410,7 +410,7 @@ export function VoiceInputButton({
             {ASR_WAVEFORM_BARS.map((scale, index) => (
               <span
                 key={index}
-                className="border-l rounded-full bg-amber-300 transition-[height] duration-75"
+                className="border-l rounded-full bg-amber-500 dark:bg-amber-300 transition-[height] duration-75"
                 style={{
                   height: `${Math.max(2, Math.round(2 + asr.audioLevel * 16 * scale))}px`,
                 }}
@@ -432,7 +432,7 @@ export function VoiceInputButton({
           <div className="flex h-full items-stretch">
             <Button
               size="sm"
-              className="h-full w-8 rounded-r-none border-r-0 bg-muted hover:bg-input border border-input text-amber-300/50 hover:text-amber-200"
+              className="h-full w-8 rounded-r-none border-r-0 bg-muted hover:bg-input border border-input text-amber-600/70 hover:text-amber-600 dark:text-amber-300/50 dark:hover:text-amber-200"
               onClick={() => void handleMicClick()}
               disabled={disabled || !asr.configured || starting}
               aria-busy={starting}
@@ -459,7 +459,7 @@ export function VoiceInputButton({
               render={
                 <Button
                   size="icon"
-                  className="h-full w-4.5 rounded-l-none bg-muted hover:bg-input border border-input border-l-0 px-0 text-amber-300/50 hover:text-amber-200"
+                  className="h-full w-4.5 rounded-l-none bg-muted hover:bg-input border border-input border-l-0 px-0 text-amber-600/70 hover:text-amber-600 dark:text-amber-300/50 dark:hover:text-amber-200"
                   disabled={disabled || !asr.configured || starting}
                   aria-label={t("chatInput.selectVoiceInputDevice", "Select microphone")}
                   title={t("chatInput.selectVoiceInputDevice", "Select microphone")}

@@ -711,17 +711,21 @@ function ChatAreaViewImpl({
         </div>
       </ScrollArea>
 
-      {!isAtBottom && (
-        <Button
-          variant="secondary"
-          size="icon-sm"
-          className="absolute z-5 bottom-4 left-1/2 -translate-x-1/2 rounded-full shadow-xl border border-primary/30 bg-secondary hover:bg-secondary hover:border-primary"
-          onClick={scrollToBottomManual}
-          aria-label={t("chatArea.scrollToBottom", "Scroll to bottom")}
-        >
-          <ArrowDown className="size-4" />
-        </Button>
-      )}
+      <Button
+        variant="secondary"
+        size="icon-sm"
+        aria-label={t("chatArea.scrollToBottom", "Scroll to bottom")}
+        aria-hidden={isAtBottom}
+        tabIndex={isAtBottom ? -1 : 0}
+        className={cn(
+          "absolute z-5 bottom-4 left-1/2 -translate-x-1/2 rounded-full shadow-xl border border-primary/30 bg-secondary hover:bg-secondary hover:border-primary transition-opacity ease-out",
+          // 出现快、消失慢一点（只做淡出，不做位移）
+          isAtBottom ? "pointer-events-none opacity-0 duration-300" : "opacity-100 duration-150",
+        )}
+        onClick={scrollToBottomManual}
+      >
+        <ArrowDown className="size-4" />
+      </Button>
 
       <div className="pointer-events-none absolute -top-px left-0 right-0 h-px bg-linear-to-r from-ring/30 from-10% via-ring/80 via-30% to-ring/30 animate-out fill-mode-both fade-out ease-out duration-1500 hidden group-has-[.chat-area:focus-visible]/chat-area:block"></div>
     </div>

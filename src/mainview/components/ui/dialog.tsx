@@ -29,7 +29,7 @@ function DialogOverlay({
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 isolate z-50 bg-black/70 duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-0 isolate z-50 bg-black/70 transition-none duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
         className
       )}
       {...props}
@@ -62,12 +62,14 @@ function DialogContent({
         data-slot="dialog-content"
         className={cn(
           // 窄屏（< md）统一全屏；桌面端（≥ md）居中卡片
-          "fixed z-50 flex w-full flex-col overflow-hidden bg-popover text-sm text-popover-foreground ring-1 ring-foreground/10 outline-none shadow-lg duration-100",
+          "fixed z-50 flex w-full flex-col overflow-hidden bg-popover text-sm text-popover-foreground ring-1 ring-foreground/10 outline-none shadow-lg transition-none duration-100",
           // 窄屏全屏用 visualViewport 高度，软键盘弹出时 footer 会跟着上移不被挡住
           "max-md:inset-x-0 max-md:top-[var(--fello-vv-top,0px)] max-md:h-[var(--fello-vv-height,100dvh)] max-md:max-h-none max-md:max-w-none max-md:rounded-none",
           "md:top-1/2 md:left-1/2 md:max-h-[calc(100dvh-2rem)] md:max-w-sm md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-xl",
-          "data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
-          "max-md:data-open:slide-in-from-bottom max-md:data-closed:slide-out-to-bottom md:data-open:zoom-in-95 md:data-closed:zoom-out-95",
+          // 窄屏全屏只从底部滑入/滑出（不做整体淡入淡出，避免半透明时透出背后的列表显得“闪”）；桌面端保留淡入 + 缩放
+          "data-open:animate-in data-closed:animate-out",
+          "max-md:data-open:slide-in-from-bottom max-md:data-closed:slide-out-to-bottom",
+          "md:data-open:fade-in-0 md:data-closed:fade-out-0 md:data-open:zoom-in-95 md:data-closed:zoom-out-95",
           className
         )}
         {...props}

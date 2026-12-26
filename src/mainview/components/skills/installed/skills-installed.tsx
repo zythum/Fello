@@ -68,7 +68,11 @@ export function SkillsInstalled() {
     setSkillContent("");
     setIsModalOpen(true);
     try {
-      const content = await request.readSkillFile({ skillId: skill.id });
+      // 等弹窗滑入动画（100ms）跑完再渲染大段 markdown，避免内容渲染阻塞主线程导致动画掉帧闪烁
+      const [content] = await Promise.all([
+        request.readSkillFile({ skillId: skill.id }),
+        new Promise((resolve) => setTimeout(resolve, 150)),
+      ]);
       setSkillContent(content);
     } catch (err: any) {
       setSkillContent(t("skills.installed.loadContentFailed", { message: err.message }));
@@ -120,7 +124,7 @@ export function SkillsInstalled() {
   return (
     <div className="flex-1 flex flex-col h-full">
       <ScrollArea className="flex-1 overflow-hidden">
-        <div className="space-y-6 px-5 py-4 w-full max-w-4xl mx-auto">
+        <div className="space-y-6 px-3 py-4 w-full max-w-4xl mx-auto md:px-5">
           {Object.entries(groups).map(([groupName, groupSkills]) => {
             if (groupSkills.length === 0) return null;
             return (

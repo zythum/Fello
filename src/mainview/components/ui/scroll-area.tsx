@@ -1,5 +1,5 @@
 import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area"
-import type { Ref } from "react"
+import type { Ref, UIEventHandler } from "react"
 
 import { cn } from "@/lib/utils"
 
@@ -7,6 +7,8 @@ type ScrollAreaProps = ScrollAreaPrimitive.Root.Props & {
   viewportClassName?: string;
   /** 转交给 Viewport（滚动元素）的 ref，供需要直接操作滚动的 hook 使用。 */
   viewportRef?: Ref<HTMLDivElement>;
+  /** Viewport 滚动时回调（如根据 scrollTop 切换吸顶分隔线）。 */
+  onViewportScroll?: UIEventHandler<HTMLDivElement>;
   hideScrollBar?: boolean
 }
 
@@ -14,6 +16,7 @@ function ScrollArea({
   className,
   viewportClassName,
   viewportRef,
+  onViewportScroll,
   children,
   hideScrollBar,
   ...props
@@ -28,6 +31,7 @@ function ScrollArea({
           Chromium scrolls the focused viewport on its own, so no key handler is needed. */}
       <ScrollAreaPrimitive.Viewport
         ref={viewportRef}
+        onScroll={onViewportScroll}
         data-slot="scroll-area-viewport"
         className={cn("size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:outline-1", viewportClassName)}
         style={{ overflowAnchor: "auto" }}
