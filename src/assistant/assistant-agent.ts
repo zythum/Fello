@@ -1078,7 +1078,11 @@ export class AssistantAgent {
         userMessage,
         ...trimUnfinishedTurnTail(responseMessages),
       ]);
-      session.contextUsedTokens = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
+      // 上下文窗口占用按最后一个 step 的 input + output 估算（与 api-agent 一致）。
+      // result.usage 是所有 step 的合计，多步工具调用会被重复累加，不能用作当前占用。
+      const finalStepUsage = finalStep.usage;
+      session.contextUsedTokens =
+        (finalStepUsage.inputTokens ?? 0) + (finalStepUsage.outputTokens ?? 0);
       await this.persistSession(session);
       await this.usageUpdate({ used: session.contextUsedTokens, size: this.contextWindowTokens });
       const responseUsage: Usage = {
