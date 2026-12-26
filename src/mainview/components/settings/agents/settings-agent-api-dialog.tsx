@@ -144,13 +144,13 @@ export function SettingsAgentApiDialog({
               ? t("settings.agents.editApiAgent", "Edit API Agent")
               : t("settings.agents.addApiAgent", "Add via API Key")}
           </DialogTitle>
-          <DialogDescription>
-            {t(
-              "settings.agents.apiDialogDesc",
-              "Configure provider, endpoint and authentication for API agent.",
-            )}
-          </DialogDescription>
         </DialogHeader>
+        <DialogDescription>
+          {t(
+            "settings.agents.apiDialogDesc",
+            "Configure provider, endpoint and authentication for API agent.",
+          )}
+        </DialogDescription>
 
         <form id="form-api-agent" onSubmit={form.handleSubmit(onSubmit)}>
           <div className="grid grid-cols-1 gap-4 py-2 md:grid-cols-2 md:gap-5">

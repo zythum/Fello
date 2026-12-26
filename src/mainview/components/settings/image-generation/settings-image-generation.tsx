@@ -177,13 +177,13 @@ function ImageGenerationDialog({
               ? t("settings.imageGeneration.editProvider", "Edit Provider")
               : t("settings.imageGeneration.addProvider", "Add Provider")}
           </DialogTitle>
-          <DialogDescription>
-            {t(
-              "settings.imageGeneration.dialogDesc",
-              "Configure the image generation provider with an OpenAI-compatible API.",
-            )}
-          </DialogDescription>
         </DialogHeader>
+        <DialogDescription>
+          {t(
+            "settings.imageGeneration.dialogDesc",
+            "Configure the image generation provider with an OpenAI-compatible API.",
+          )}
+        </DialogDescription>
 
         <form id="form-image-generation" onSubmit={form.handleSubmit(onSubmit)}>
           <FieldGroup className="py-2">

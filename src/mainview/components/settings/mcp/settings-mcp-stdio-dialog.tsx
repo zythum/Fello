@@ -102,13 +102,13 @@ export function SettingsMcpStdioDialog({
               ? t("settings.mcp.editMcp", "Edit MCP Server")
               : t("settings.mcp.addStdioMcp", "Add Stdio MCP Server")}
           </DialogTitle>
-          <DialogDescription>
-            {t(
-              "settings.mcp.dialogDesc",
-              "Configure the MCP server ID, command, arguments and environment variables.",
-            )}
-          </DialogDescription>
         </DialogHeader>
+        <DialogDescription>
+          {t(
+            "settings.mcp.dialogDesc",
+            "Configure the MCP server ID, command, arguments and environment variables.",
+          )}
+        </DialogDescription>
 
         <form id="form-mcp-stdio" onSubmit={form.handleSubmit(onSubmit)}>
           <FieldGroup className="py-2">

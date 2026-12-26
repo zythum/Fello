@@ -70,10 +70,10 @@ export function SettingsSnippetDialog({
               ? t("settings.snippets.edit", "Edit Snippet")
               : t("settings.snippets.add", "Add Snippet")}
           </DialogTitle>
-          <DialogDescription>
-            {t("settings.snippets.dialogDesc", "Configure the snippet title and content.")}
-          </DialogDescription>
         </DialogHeader>
+        <DialogDescription>
+          {t("settings.snippets.dialogDesc", "Configure the snippet title and content.")}
+        </DialogDescription>
 
         <form id="form-snippet" onSubmit={form.handleSubmit(onSubmit)}>
           <FieldGroup className="py-2">

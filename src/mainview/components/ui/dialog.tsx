@@ -4,6 +4,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
+import { useAppStore } from "../../store"
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
@@ -100,6 +101,8 @@ function DialogContent({
                 variant="ghost"
                 className="absolute top-2 right-2 z-20"
                 size="icon-sm"
+                // 与 Sheet 关闭按钮一致：靠近窗口顶部拖拽区，必须显式排除在拖拽区外
+                style={{ WebkitAppRegion: "no-drag" }}
               />
             }
           >
@@ -114,12 +117,18 @@ function DialogContent({
 }
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
+  const isMacApp = useAppStore((s) => s.isMacApp)
+  const isFullScreen = useAppStore((s) => s.isFullScreen)
+  // 窄屏下弹窗铺满整个窗口：macOS 窗口化时标题要让开左上角的红绿灯
+  const reserveMacTrafficLightSpace = isMacApp && !isFullScreen
   return (
-    // 头部固定在弹窗顶部（-mx-4 -mt-4 抵消 body 的 p-4，滚动内容从它下面穿过）
+    // 头部固定在弹窗顶部（-mx-4 -mt-4 抵消 body 的 p-4，滚动内容从它下面穿过）。
+    // 吸顶区只放标题：描述等介绍性内容放到 DialogHeader 外，随正文一起滚动。
     <div
       data-slot="dialog-header"
       className={cn(
         "sticky -top-4 z-10 -mx-4 -mt-4 flex shrink-0 flex-col gap-2 bg-popover px-4 pt-4 max-md:pt-[max(1rem,env(safe-area-inset-top))] max-md:pb-3",
+        reserveMacTrafficLightSpace && "max-md:pl-22",
         className
       )}
       {...props}
@@ -175,7 +184,8 @@ function DialogDescription({
     <DialogPrimitive.Description
       data-slot="dialog-description"
       className={cn(
-        "text-sm text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
+        // 窄屏全屏时描述紧跟标题栏：用负 margin 吃掉一部分 dialog-body 的 gap-4
+        "text-sm text-muted-foreground max-md:-mt-3 *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
         className
       )}
       {...props}

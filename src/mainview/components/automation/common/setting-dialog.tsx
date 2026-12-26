@@ -200,10 +200,10 @@ export function SettingDialog({ schedule, open, onOpenChange, onSuccess }: Props
               ? t("automation.editSchedule", "Edit Schedule")
               : t("automation.newSchedule", "New Schedule")}
           </DialogTitle>
-          <DialogDescription>
-            {t("automation.dialogDesc", "Configure the automated task schedule and prompt.")}
-          </DialogDescription>
         </DialogHeader>
+        <DialogDescription>
+          {t("automation.dialogDesc", "Configure the automated task schedule and prompt.")}
+        </DialogDescription>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
           {/* Left: Name, Agent, Model, Prompt */}

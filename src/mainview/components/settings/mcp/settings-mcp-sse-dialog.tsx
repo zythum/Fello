@@ -103,13 +103,13 @@ export function SettingsMcpSseDialog({
               ? t("settings.mcp.editMcp", "Edit MCP Server")
               : t("settings.mcp.addSseMcp", "Add SSE MCP Server")}
           </DialogTitle>
-          <DialogDescription>
-            {t(
-              "settings.mcp.sseDialogDesc",
-              "Configure the MCP server ID, SSE endpoint URL and request headers.",
-            )}
-          </DialogDescription>
         </DialogHeader>
+        <DialogDescription>
+          {t(
+            "settings.mcp.sseDialogDesc",
+            "Configure the MCP server ID, SSE endpoint URL and request headers.",
+          )}
+        </DialogDescription>
 
         <form id="form-mcp-sse" onSubmit={form.handleSubmit(onSubmit)}>
           <FieldGroup className="py-2">

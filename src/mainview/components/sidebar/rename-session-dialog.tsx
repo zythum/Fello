@@ -44,11 +44,11 @@ export function RenameSessionDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="md:max-w-105" bodyClassName="gap-3">
+      <DialogContent className="md:max-w-105">
         <DialogHeader>
           <DialogTitle>{t("sidebar.renameSession")}</DialogTitle>
-          <DialogDescription>{t("sidebar.enterNewSessionName")}</DialogDescription>
         </DialogHeader>
+        <DialogDescription>{t("sidebar.enterNewSessionName")}</DialogDescription>
         <div>
           <Input
             autoFocus

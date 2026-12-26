@@ -151,13 +151,13 @@ export function SettingsAssistantWorkerDialog({
               ? t("settings.assistant.workerType.editTitle", "Edit worker config")
               : t("settings.assistant.workerType.add", "Add worker config")}
           </DialogTitle>
-          <DialogDescription>
-            {t(
-              "settings.assistant.workerType.dialogDesc",
-              "Describe when the assistant should use this config, then choose its agent, features and MCP servers.",
-            )}
-          </DialogDescription>
         </DialogHeader>
+        <DialogDescription>
+          {t(
+            "settings.assistant.workerType.dialogDesc",
+            "Describe when the assistant should use this config, then choose its agent, features and MCP servers.",
+          )}
+        </DialogDescription>
 
         <div className="py-1 pr-1">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

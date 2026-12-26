@@ -99,13 +99,13 @@ export function McpOAuthCallbackDialog({ target, onClose }: McpOAuthCallbackDial
                   serverId: serverId ?? "",
                 })}
               </DialogTitle>
-              <DialogDescription>
-                {t(
-                  "mcpOAuth.promptDescription",
-                  "Fello will open the authorization page in your browser. After signing in, copy the callback URL from the page back into this dialog.",
-                )}
-              </DialogDescription>
             </DialogHeader>
+            <DialogDescription>
+              {t(
+                "mcpOAuth.promptDescription",
+                "Fello will open the authorization page in your browser. After signing in, copy the callback URL from the page back into this dialog.",
+              )}
+            </DialogDescription>
             <DialogFooter>
               <Button size="sm" variant="outline" className="h-7 text-xs" onClick={handleCancel}>
                 {t("mcpOAuth.cancel", "Cancel")}
@@ -119,13 +119,13 @@ export function McpOAuthCallbackDialog({ target, onClose }: McpOAuthCallbackDial
           <>
             <DialogHeader>
               <DialogTitle>{t("mcpOAuth.title", "Complete MCP Authorization")}</DialogTitle>
-              <DialogDescription>
-                {t(
-                  "mcpOAuth.description",
-                  "Finish signing in in the browser, copy the callback URL from the authorization page, then paste it here.",
-                )}
-              </DialogDescription>
             </DialogHeader>
+            <DialogDescription>
+              {t(
+                "mcpOAuth.description",
+                "Finish signing in in the browser, copy the callback URL from the authorization page, then paste it here.",
+              )}
+            </DialogDescription>
             <div className="space-y-2">
               <Textarea
                 autoFocus

@@ -137,13 +137,13 @@ function QrCodeButton({ url }: { url: string }) {
         <DialogContent className="md:max-w-xs">
           <DialogHeader>
             <DialogTitle>{t("settings.webui.qrCodeTitle", "Scan to open")}</DialogTitle>
-            <DialogDescription>
-              {t(
-                "settings.webui.qrCodeDesc",
-                "Scan this QR code with your phone camera to open the WebUI.",
-              )}
-            </DialogDescription>
           </DialogHeader>
+          <DialogDescription>
+            {t(
+              "settings.webui.qrCodeDesc",
+              "Scan this QR code with your phone camera to open the WebUI.",
+            )}
+          </DialogDescription>
           <div className="flex h-56 items-center justify-center rounded-lg bg-white p-2">
             {error ? (
               <p className="px-2 text-center text-xs text-destructive">{error}</p>

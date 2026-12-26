@@ -310,21 +310,21 @@ export const MessageProvider = ({ children }: { children: ReactNode }) => {
       <Toaster />
 
       <Dialog open={isOpen} onOpenChange={handleClose} disablePointerDismissal>
-        <DialogContent showCloseButton={false} className="md:max-w-105" bodyClassName="gap-1.5">
+        <DialogContent showCloseButton={false} className="md:max-w-105">
           {activeDialog?.title && (
             <DialogHeader>
               <DialogTitle className="flex items-center">
                 {activeDialog.icon && <span className="shrink-0 size-4">{activeDialog.icon}</span>}
                 {activeDialog.title}
               </DialogTitle>
-              {activeDialog?.content && (
-                <DialogDescription>
-                  <span className="text-xs! not-last:text-foreground/50 pt-1 whitespace-pre-line">
-                    {activeDialog.content}
-                  </span>
-                </DialogDescription>
-              )}
             </DialogHeader>
+          )}
+          {activeDialog?.title && activeDialog?.content && (
+            <DialogDescription>
+              <span className="text-xs! not-last:text-foreground/50 pt-1 whitespace-pre-line">
+                {activeDialog.content}
+              </span>
+            </DialogDescription>
           )}
 
           <div className={activeDialog?.title ? "" : "mb-2"}>

@@ -103,13 +103,13 @@ export function SettingsMcpHttpDialog({
               ? t("settings.mcp.editMcp", "Edit MCP Server")
               : t("settings.mcp.addHttpMcp", "Add HTTP MCP Server")}
           </DialogTitle>
-          <DialogDescription>
-            {t(
-              "settings.mcp.httpDialogDesc",
-              "Configure the MCP server ID, HTTP URL and request headers.",
-            )}
-          </DialogDescription>
         </DialogHeader>
+        <DialogDescription>
+          {t(
+            "settings.mcp.httpDialogDesc",
+            "Configure the MCP server ID, HTTP URL and request headers.",
+          )}
+        </DialogDescription>
 
         <form id="form-mcp-http" onSubmit={form.handleSubmit(onSubmit)}>
           <FieldGroup className="py-2">

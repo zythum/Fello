@@ -80,13 +80,13 @@ function SettingsSpeechDialog({
               ? t("settings.speech.editProvider", "Edit Provider")
               : t("settings.speech.addProvider", "Add Provider")}
           </DialogTitle>
-          <DialogDescription>
-            {t(
-              "settings.speech.dialogDesc",
-              "Configure one provider for speech recognition and/or speech synthesis.",
-            )}
-          </DialogDescription>
         </DialogHeader>
+        <DialogDescription>
+          {t(
+            "settings.speech.dialogDesc",
+            "Configure one provider for speech recognition and/or speech synthesis.",
+          )}
+        </DialogDescription>
 
         {provider === "dashscope" && (
           <SpeechDashscopeForm

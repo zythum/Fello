@@ -166,13 +166,13 @@ export function SettingsAgentStdioDialog({
               ? t("settings.agents.editStdioAgent", "Edit ACP Agent")
               : t("settings.agents.addStdioAgent", "Add via ACP Agent")}
           </DialogTitle>
-          <DialogDescription>
-            {t(
-              "settings.agents.dialogDesc",
-              "Configure the agent ID, command, arguments and environment variables.",
-            )}
-          </DialogDescription>
         </DialogHeader>
+        <DialogDescription>
+          {t(
+            "settings.agents.dialogDesc",
+            "Configure the agent ID, command, arguments and environment variables.",
+          )}
+        </DialogDescription>
 
         <form id="form-stdio-agent" onSubmit={form.handleSubmit(onSubmit)}>
           <FieldGroup className="py-2">
