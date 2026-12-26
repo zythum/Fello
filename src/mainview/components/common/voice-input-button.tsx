@@ -98,6 +98,8 @@ export function VoiceInputButton({
   const asrApplyingRef = useRef(false);
   const asrSegmentsRef = useRef(new Map<string, { start: number; length: number }>());
   const asrTailRef = useRef(0);
+  /** `asrTailRef` 当前对应哪一段：只有这一段往后长时才推进尾指针（见 applyAsrTranscript）。 */
+  const asrTailKeyRef = useRef<string | null>(null);
   const asrCurrentKeyRef = useRef<string | null>(null);
   const asrSequenceRef = useRef(0);
   const lastAltTapAtRef = useRef<number | null>(null);
@@ -105,6 +107,7 @@ export function VoiceInputButton({
 
   const freezeAsrSegments = useCallback(() => {
     asrSegmentsRef.current.clear();
+    asrTailKeyRef.current = null;
     asrCurrentKeyRef.current = null;
     const textarea = inputRef.current;
     if (!textarea) return;
@@ -118,15 +121,20 @@ export function VoiceInputButton({
       const textarea = inputRef.current;
       if (!textarea) return;
 
+      // 段 key = ASR 会话 + 句标识。服务商的 id / index 只在会话内唯一，而「停止后
+      // 才补发的尾句 final」是异步到达的：不带会话前缀既会和上一会话的同名段相撞，
+      // 也会让迟到的 final 认不回它原来那段 —— 被当成新句子追加，整段内容就重复了。
+      const scope = transcript.asrSessionId ?? "session";
       const key = transcript.id
-        ? `id:${transcript.id}`
+        ? `${scope}:id:${transcript.id}`
         : transcript.index !== undefined
-          ? `index:${transcript.index}`
-          : (asrCurrentKeyRef.current ?? `stream:${asrSequenceRef.current++}`);
+          ? `${scope}:index:${transcript.index}`
+          : (asrCurrentKeyRef.current ?? `${scope}:stream:${asrSequenceRef.current++}`);
       let segment = asrSegmentsRef.current.get(key);
       if (!segment) {
         segment = { start: asrTailRef.current, length: 0 };
         asrSegmentsRef.current.set(key, segment);
+        asrTailKeyRef.current = key;
         asrCurrentKeyRef.current = key;
       }
 
@@ -145,11 +153,16 @@ export function VoiceInputButton({
         textarea.ownerDocument.dispatchEvent(new Event("selectionchange"));
       }
       segment.length = transcript.text.length;
-      asrTailRef.current = segment.start + segment.length;
+      // 只推进「当前正在往后写」的那一段的尾指针：旧会话迟到的 final、或旧句的补发
+      // 定稿命中旧段时，尾指针必须留在新会话的插入点上，否则后面的句子会被插回旧位置。
+      if (asrTailKeyRef.current === key) {
+        asrTailRef.current = segment.start + segment.length;
+      }
 
       if (transcript.isFinal) {
         asrSegmentsRef.current.delete(key);
-        asrCurrentKeyRef.current = null;
+        if (asrTailKeyRef.current === key) asrTailKeyRef.current = null;
+        if (asrCurrentKeyRef.current === key) asrCurrentKeyRef.current = null;
       }
     },
     [inputRef, isCoarsePointer],
@@ -162,14 +175,17 @@ export function VoiceInputButton({
           owner: instanceId,
           stop: () => stopAsrRef.current(),
         };
-      } else {
-        freezeAsrSegments();
-        if (activeVoiceRecording?.owner === instanceId) {
-          activeVoiceRecording = null;
-        }
+        return;
+      }
+      // 停止时**不能**清段映射（即不能 freezeAsrSegments）：停音频后还要关会话
+      // （finish-task），服务商补发的尾句 final 是在那之后才到的；映射一清，这条 final
+      // 就认不回原来那段、被当成新句子追加到末尾 —— 整段内容重复一次。
+      // 段 key 带 ASR 会话前缀，跨会话天然不会串，无需在这里清空。
+      if (activeVoiceRecording?.owner === instanceId) {
+        activeVoiceRecording = null;
       }
     },
-    [freezeAsrSegments, instanceId],
+    [instanceId],
   );
 
   const asr = useRealtimeAsr({
@@ -225,8 +241,11 @@ export function VoiceInputButton({
             cursorPosition = getInputCursor(textarea);
           }
         }
-        asrSegmentsRef.current.clear();
+        // 同样不清段映射：上一会话的尾句 final 可能就在 `startAsr` 等待上一次收尾链时
+        // 到达，清掉它就只能被追加到新光标处（重复一遍）。段 key 带会话前缀，留着旧段
+        // 只会让那条 final 原地替换回它自己那段，不会被本次新会话当成新句子。
         asrCurrentKeyRef.current = null;
+        asrTailKeyRef.current = null;
         asrTailRef.current = cursorPosition;
         await startAsr(deviceId);
       });
