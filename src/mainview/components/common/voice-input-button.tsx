@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { useIsCoarsePointer } from "../../lib/viewport";
 import { useAppStore } from "../../store";
 import { useMessage } from "../providers/message";
 import { useRealtimeAsr, type RealtimeAsrTranscript } from "./use-realtime-asr";
@@ -38,6 +39,33 @@ let voiceRecordingStartChain = Promise.resolve();
 
 function getInputCursor(input: HTMLInputElement | HTMLTextAreaElement): number {
   return input.selectionStart ?? input.value.length;
+}
+
+/**
+ * 触屏设备且输入框当前未聚焦时，输入语音转写不应抢焦点（否则会呼出软键盘）。
+ * 已聚焦（键盘本来就开着）或桌面端沿用原来的聚焦 + execCommand 路径。
+ */
+function shouldAvoidFocus(
+  input: HTMLInputElement | HTMLTextAreaElement | null,
+  coarsePointer: boolean,
+): boolean {
+  return !!input && coarsePointer && document.activeElement !== input;
+}
+
+/** 不聚焦输入框，按起始位置与长度替换文本并通知 React（原生 value setter + input 事件） */
+function replaceRangeWithoutFocus(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  start: number,
+  length: number,
+  text: string,
+) {
+  const nextValue = input.value.slice(0, start) + text + input.value.slice(start + length);
+  const setter =
+    input instanceof HTMLTextAreaElement
+      ? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set
+      : Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  setter?.call(input, nextValue);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 export interface VoiceInputButtonRef {
@@ -63,6 +91,7 @@ export function VoiceInputButton({
 }: VoiceInputButtonProps) {
   const { t } = useTranslation();
   const { toast } = useMessage();
+  const isCoarsePointer = useIsCoarsePointer();
   const altDoublePressEnabled = useAppStore((state) => state.voiceInput.altDoublePress);
   const [instanceId] = useState(() => Symbol("VoiceInputButton"));
   const stopAsrRef = useRef<() => Promise<void>>(() => Promise.resolve());
@@ -78,8 +107,11 @@ export function VoiceInputButton({
     asrSegmentsRef.current.clear();
     asrCurrentKeyRef.current = null;
     const textarea = inputRef.current;
-    if (textarea) asrTailRef.current = getInputCursor(textarea);
-  }, [inputRef]);
+    if (!textarea) return;
+    asrTailRef.current = shouldAvoidFocus(textarea, isCoarsePointer)
+      ? textarea.value.length
+      : getInputCursor(textarea);
+  }, [inputRef, isCoarsePointer]);
 
   const applyAsrTranscript = useCallback(
     (transcript: RealtimeAsrTranscript) => {
@@ -98,15 +130,20 @@ export function VoiceInputButton({
         asrCurrentKeyRef.current = key;
       }
 
-      textarea.focus();
-      textarea.setSelectionRange(segment.start, segment.start + segment.length);
-      asrApplyingRef.current = true;
-      try {
-        document.execCommand("insertText", false, transcript.text);
-      } finally {
-        asrApplyingRef.current = false;
+      if (shouldAvoidFocus(textarea, isCoarsePointer)) {
+        // 触屏且输入框未聚焦：直接改值，不抢焦点，避免每段转写都把软键盘弹出来
+        replaceRangeWithoutFocus(textarea, segment.start, segment.length, transcript.text);
+      } else {
+        textarea.focus();
+        textarea.setSelectionRange(segment.start, segment.start + segment.length);
+        asrApplyingRef.current = true;
+        try {
+          document.execCommand("insertText", false, transcript.text);
+        } finally {
+          asrApplyingRef.current = false;
+        }
+        textarea.ownerDocument.dispatchEvent(new Event("selectionchange"));
       }
-      textarea.ownerDocument.dispatchEvent(new Event("selectionchange"));
       segment.length = transcript.text.length;
       asrTailRef.current = segment.start + segment.length;
 
@@ -115,7 +152,7 @@ export function VoiceInputButton({
         asrCurrentKeyRef.current = null;
       }
     },
-    [inputRef],
+    [inputRef, isCoarsePointer],
   );
 
   const handleRecordingChange = useCallback(
@@ -166,26 +203,37 @@ export function VoiceInputButton({
         const textarea = inputRef.current;
         if (!textarea) return;
 
-        textarea.focus();
-        const cursorPosition = getInputCursor(textarea);
-        const before = textarea.value.slice(0, cursorPosition);
-        if (before.length > 0 && !/\s$/.test(before)) {
-          asrApplyingRef.current = true;
-          try {
-            document.execCommand("insertText", false, " ");
-          } finally {
-            asrApplyingRef.current = false;
+        let cursorPosition: number;
+        if (shouldAvoidFocus(textarea, isCoarsePointer)) {
+          // 触屏且输入框未聚焦：追加到末尾并补分隔空格，全程不抢焦点（不呼出软键盘）
+          cursorPosition = textarea.value.length;
+          if (cursorPosition > 0 && !/\s$/.test(textarea.value)) {
+            replaceRangeWithoutFocus(textarea, cursorPosition, 0, " ");
+            cursorPosition += 1;
+          }
+        } else {
+          textarea.focus();
+          cursorPosition = getInputCursor(textarea);
+          const before = textarea.value.slice(0, cursorPosition);
+          if (before.length > 0 && !/\s$/.test(before)) {
+            asrApplyingRef.current = true;
+            try {
+              document.execCommand("insertText", false, " ");
+            } finally {
+              asrApplyingRef.current = false;
+            }
+            cursorPosition = getInputCursor(textarea);
           }
         }
         asrSegmentsRef.current.clear();
         asrCurrentKeyRef.current = null;
-        asrTailRef.current = getInputCursor(textarea);
+        asrTailRef.current = cursorPosition;
         await startAsr(deviceId);
       });
       voiceRecordingStartChain = startOperation.catch(() => undefined);
       await startOperation;
     },
-    [startAsr, inputRef],
+    [startAsr, inputRef, isCoarsePointer],
   );
 
   const [savedDeviceId, setSavedDeviceId] = useState<string | null>(() => {
@@ -410,7 +458,7 @@ export function VoiceInputButton({
             {ASR_WAVEFORM_BARS.map((scale, index) => (
               <span
                 key={index}
-                className="border-l rounded-full bg-amber-500 dark:bg-amber-300 transition-[height] duration-75"
+                className="border-l rounded-full border-amber-600/70 bg-amber-600/70 dark:border-amber-300/50 dark:bg-amber-300/50 transition-[height] duration-75"
                 style={{
                   height: `${Math.max(2, Math.round(2 + asr.audioLevel * 16 * scale))}px`,
                 }}

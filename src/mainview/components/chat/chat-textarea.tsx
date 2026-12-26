@@ -680,6 +680,8 @@ export function ChatTextarea({
     panelSubmittedRef.current = false;
     panelToInputRef.current = false;
     if (submitted) return;
+    // 触屏设备上取消语音面板不要把焦点抢回输入框（会呼出软键盘）；「转成文字」才聚焦
+    if (isCoarsePointer && !toInput) return;
     const frame = requestAnimationFrame(() => {
       const textarea = inputRef.current;
       if (!textarea) return;
@@ -691,7 +693,7 @@ export function ChatTextarea({
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [voicePanel, inputRef]);
+  }, [voicePanel, inputRef, isCoarsePointer]);
 
   const handleVoicePanelSend = () => {
     if (!voicePanel) return;
@@ -1275,7 +1277,7 @@ function ChatTextareaVoicePanelView({
                 {VOICE_PANEL_WAVEFORM_BARS.map((scale, index) => (
                   <span
                     key={index}
-                    className="rounded-full border-l bg-amber-500 dark:bg-amber-300 transition-[height] duration-75"
+                    className="rounded-full border-l border-amber-600/70 bg-amber-600/70 dark:border-amber-300/50 dark:bg-amber-300/50 transition-[height] duration-75"
                     style={{
                       height: `${Math.max(2, Math.round(2 + panel.audioLevel * 16 * scale))}px`,
                     }}
