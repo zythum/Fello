@@ -40,6 +40,24 @@ function appendMcpOAuthTarget(
   return [...previous, target];
 }
 
+/**
+ * 音效只在「正在看着这个会话 / 助理」时播：当前路由匹配、页面可见、窗口聚焦。
+ * 与 Electron 原生通知的跳过条件（isNotificationTargetInView）保持一致，
+ * 避免 tick 音效和通知的系统提示音同时响。
+ */
+function isSessionSoundTargetInView(sessionId: string): boolean {
+  if (document.hidden || !document.hasFocus()) return false;
+  const hash = window.location.hash.replace(/^#/, "");
+  const pathname = hash.split(/[?#]/, 1)[0];
+  const match = /^\/(?:session-view|assistant)\/([^/]+)/.exec(pathname);
+  if (!match) return false;
+  try {
+    return decodeURIComponent(match[1]) === sessionId;
+  } catch {
+    return false;
+  }
+}
+
 function AppContent() {
   // 逐项按需订阅，避免用无 selector 的 useAppStore() 全量订阅整个 store：
   // 流式期间每个 token 都会写入 sessionStates，全量订阅会让 AppContent 每帧重渲染，
@@ -431,7 +449,7 @@ function AppContent() {
         useAppStore.getState().resetSessionState(sid);
       }
       useAppStore.getState().addAskUserRequest(sid, detail);
-      tiks.pop();
+      if (isSessionSoundTargetInView(sid)) tiks.pop();
     };
 
     const handleAskUserResponse = (detail: BackendEvents["ask-user-response"]) => {
@@ -527,10 +545,12 @@ function AppContent() {
         completedAt: detail.error ? null : Date.now(),
         completedStatus: detail.error ? null : isSuccess ? "success" : "error",
       }));
-      if (isSuccess) {
-        tiks.success();
-      } else {
-        tiks.error();
+      if (isSessionSoundTargetInView(detail.sessionId)) {
+        if (isSuccess) {
+          tiks.success();
+        } else {
+          tiks.error();
+        }
       }
     };
 
