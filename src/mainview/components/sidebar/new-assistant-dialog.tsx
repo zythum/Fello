@@ -1,7 +1,8 @@
-import { forwardRef, useImperativeHandle, useMemo, useState } from "react";
+import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LoaderCircle } from "lucide-react";
 import { request } from "../../backend";
+import { markPendingChatInputFocus } from "../../lib/session-lifecycle";
 import { useAppStore } from "../../store";
 import { Button } from "@/components/ui/button";
 import {
@@ -54,6 +55,11 @@ export const NewAssistantDialog = forwardRef<NewAssistantDialogHandle, NewAssist
     );
 
     const [open, setOpen] = useState(false);
+    /**
+     * 创建成功后关闭弹层时不要把焦点还回侧边栏按钮：对话框要等关闭动画跑完才卸载并还焦点，
+     * 会把输入框刚接住的焦点抢走。取消 / 失败时保持默认的焦点归还。
+     */
+    const skipReturnFocusRef = useRef(false);
     const [name, setName] = useState("");
     /**
      * 打开弹窗时冻结的默认名称序号：创建成功后列表会先多出一项（广播早于 IPC 返回），
@@ -72,6 +78,7 @@ export const NewAssistantDialog = forwardRef<NewAssistantDialogHandle, NewAssist
             onNeedAgent();
             return;
           }
+          skipReturnFocusRef.current = false;
           setName("");
           setNamePlaceholderIndex(assistants.length + 1);
           setAgentId(assistantSourceAgents[0]?.id ?? "");
@@ -97,6 +104,8 @@ export const NewAssistantDialog = forwardRef<NewAssistantDialogHandle, NewAssist
         });
         const next = await request.listAssistants();
         setAssistants(next ?? []);
+        markPendingChatInputFocus(assistant.id);
+        skipReturnFocusRef.current = true;
         setOpen(false);
         onCreated(assistant.id);
       } catch (err) {
@@ -113,7 +122,11 @@ export const NewAssistantDialog = forwardRef<NewAssistantDialogHandle, NewAssist
 
     return (
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="md:max-w-lg">
+        <DialogContent
+          className="md:max-w-lg"
+          // 创建成功后不要让弹层关闭时把焦点还回侧边栏：它会覆盖输入框的聚焦。
+          finalFocus={() => !skipReturnFocusRef.current}
+        >
           <DialogHeader>
             <DialogTitle>{t("sidebar.newAssistantDialog.title", "Create assistant")}</DialogTitle>
           </DialogHeader>

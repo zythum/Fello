@@ -18,6 +18,7 @@ import { ChatTextarea, type ChatTextareaSubmitValue } from "../../chat/chat-text
 import { PickerMenu } from "../../chat/picker-menu";
 import { PendingSubmitBar } from "../../chat/pending-submit";
 import { usePendingSubmit } from "../../../lib/use-pending-submit";
+import { usePendingChatInputFocus } from "../../../lib/use-pending-chat-input-focus";
 import type { VoiceInputButtonRef } from "../../common/voice-input-button";
 import { Button } from "@/components/ui/button";
 import { useMessage } from "../../providers/message";
@@ -86,6 +87,15 @@ export function AssistantChatInput({
   const voiceInputRef = useRef<VoiceInputButtonRef>(null);
   /** 已发出但状态尚未回流（isStreaming 可能还是 false）的窗口内，仍按忙碌处理。 */
   const activeSendRef = useRef(false);
+
+  const focusInput = useCallback(() => {
+    const textarea = inputRef.current;
+    if (!textarea || textarea.disabled) return false;
+    textarea.focus({ preventScroll: true });
+    return document.activeElement === textarea;
+  }, []);
+  // 新建个人助理后自动聚焦输入框（触屏设备不聚焦，详见 hook）。
+  usePendingChatInputFocus(assistantId, focusInput);
 
   // 最新输入值：卸载时就地读取，避免 cleanup 闭包捕获旧值（同 session 的 chat-input）。
   const inputValueRef = useRef(input);

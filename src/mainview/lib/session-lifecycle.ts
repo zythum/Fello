@@ -319,8 +319,32 @@ export interface NewSessionOptions {
   permissionMode?: "ask" | "allow-all";
 }
 
+/**
+ * 新建会话 / 个人助理后让聊天输入框自动聚焦（仅非触屏设备）。
+ * 只记一次性标记：ChatInput 挂载 / 切到该页面时消费并清掉，
+ * 打开已有会话、刷新页面都不会抢焦点。
+ */
+let pendingChatInputFocusTargetId: string | null = null;
+
+/** 记录「这个会话 / 助理是刚新建的」，进入页面时自动聚焦输入框一次。 */
+export function markPendingChatInputFocus(targetId: string): void {
+  pendingChatInputFocusTargetId = targetId;
+}
+
+/** 只查询不消费：StrictMode 下 effect 会跑两遍，等 rAF 真正执行时再消费。 */
+export function hasPendingChatInputFocus(targetId: string): boolean {
+  return pendingChatInputFocusTargetId === targetId;
+}
+
+export function takePendingChatInputFocus(targetId: string): boolean {
+  if (pendingChatInputFocusTargetId !== targetId) return false;
+  pendingChatInputFocusTargetId = null;
+  return true;
+}
+
 export async function newSession(options: NewSessionOptions): Promise<string> {
   const result = await request.newSession(options);
+  markPendingChatInputFocus(result.sessionId);
   useAppStore.getState().updateSessionState(result.sessionId, () => ({
     isLoading: false,
     loadedAt: Date.now(),

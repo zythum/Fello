@@ -13,6 +13,7 @@ import { useAppStore, type StagedAttachmentInfo, type SessionState } from "../..
 import type { ChatMessage } from "../../../lib/chat-message";
 import { request } from "../../../backend";
 import { reduceFlushStreaming } from "../../../lib/session-state-reducer";
+import { usePendingChatInputFocus } from "../../../lib/use-pending-chat-input-focus";
 import * as tiks from "@rexa-developer/tiks";
 import { Button } from "@/components/ui/button";
 import { ArrowUp, Square, ChevronDown, Check, Astroid, Gauge, Eclipse } from "lucide-react";
@@ -201,6 +202,9 @@ function ChatInputImpl({ session }: { session: SessionInfo }) {
     return document.activeElement === textarea;
   }, [getTextarea]);
   useFocusTarget("chat-input", focusInput);
+
+  // 新建会话后自动聚焦输入框（触屏设备不聚焦，详见 hook）。
+  usePendingChatInputFocus(session.id, focusInput);
 
   // ---- 本地输入状态（轻量，不经过 store，保证打字流畅） ----
   // 放在 appendMentionsToInput 之前声明：引用了尚未初始化的 useState 会被 react(immutability) 判为不合法

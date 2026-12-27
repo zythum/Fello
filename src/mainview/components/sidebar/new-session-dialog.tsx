@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useMemo, useState } from "react";
+import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LoaderCircle } from "lucide-react";
 import type { Feature } from "../../../shared/schema";
@@ -57,6 +57,11 @@ export const NewSessionDialog = forwardRef<NewSessionDialogHandle, NewSessionDia
     );
 
     const [open, setOpen] = useState(false);
+    /**
+     * 创建成功后关闭弹层时不要把焦点还回侧边栏按钮：对话框要等关闭动画跑完才卸载并还焦点，
+     * 会把 ChatInput 刚接住的焦点抢走。取消 / 失败时保持默认的焦点归还。
+     */
+    const skipReturnFocusRef = useRef(false);
     const [projectId, setProjectId] = useState<string | null>(null);
     const [agentId, setAgentId] = useState("");
     const [mcpIds, setMcpIds] = useState<Set<string>>(new Set());
@@ -71,6 +76,7 @@ export const NewSessionDialog = forwardRef<NewSessionDialogHandle, NewSessionDia
             onNeedAgent();
             return;
           }
+          skipReturnFocusRef.current = false;
           setProjectId(nextProjectId);
           setAgentId(enabledAgents[0]?.id ?? "");
           setMcpIds(new Set(configuredMcpServers.filter((s) => !s.disabled).map((s) => s.id)));
@@ -94,6 +100,7 @@ export const NewSessionDialog = forwardRef<NewSessionDialogHandle, NewSessionDia
           permissionMode,
         });
         await onCreated(projectId, sessionId);
+        skipReturnFocusRef.current = true;
         setOpen(false);
       } catch (err) {
         console.error("Failed to create new session:", err);
@@ -107,7 +114,11 @@ export const NewSessionDialog = forwardRef<NewSessionDialogHandle, NewSessionDia
 
     return (
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="md:max-w-lg">
+        <DialogContent
+          className="md:max-w-lg"
+          // 创建成功后不要让弹层关闭时把焦点还回侧边栏：它会覆盖 ChatInput 的聚焦。
+          finalFocus={() => !skipReturnFocusRef.current}
+        >
           <DialogHeader>
             <DialogTitle>
               {t("sidebar.newSessionDialog.title", { defaultValue: "Create session" })}
