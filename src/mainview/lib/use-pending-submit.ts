@@ -2,6 +2,7 @@ import { useCallback, useEffect } from "react";
 import type { ContentBlock } from "@agentclientprotocol/sdk";
 import { request } from "../backend";
 import { useAppStore } from "../store";
+import { useWebUIConnectionEpoch } from "./webui-connection";
 import { useSessionPendingAutoSend, useSessionPendingSubmits } from "./session-selectors";
 import type { PendingPromptsState } from "../../shared/schema";
 
@@ -27,7 +28,8 @@ export function usePendingSubmit(sessionId: string | null) {
     }));
   }, []);
 
-  // 窗口重开 / 切换到会话时，从 backend 重新拉一份（事件只在变更时广播）。
+  // 窗口重开 / 切换到会话 / WebUI 断线重连后，从 backend 重新拉一份（事件只在变更时广播）。
+  const connectionEpoch = useWebUIConnectionEpoch();
   useEffect(() => {
     if (!sessionId) return;
     let active = true;
@@ -42,7 +44,7 @@ export function usePendingSubmit(sessionId: string | null) {
     return () => {
       active = false;
     };
-  }, [sessionId, apply]);
+  }, [sessionId, apply, connectionEpoch]);
 
   const enqueue = useCallback(
     async (contents: ContentBlock[]) => {

@@ -6,7 +6,8 @@ import type { AssistantConfig, SessionInfo } from "../shared/schema";
 import i18n from "./i18n";
 import { request, subscribe, BackendEvents, isWebUI } from "./backend";
 import { reduceSessionNotification } from "./lib/session-state-reducer";
-import { isSessionLifecycleBusy } from "./lib/session-lifecycle";
+import { isSessionLifecycleBusy, resyncSession } from "./lib/session-lifecycle";
+import { useWebUIConnectionEpoch } from "./lib/webui-connection";
 import { isIOSDevice } from "./lib/viewport";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { MessageProvider, useMessage } from "./components/providers/message";
@@ -58,39 +59,229 @@ function isSessionSoundTargetInView(sessionId: string): boolean {
   }
 }
 
+/** 当前打开的路由对应的会话 / 助理 id；重连后优先原地重同步正在看的那个。 */
+function currentRouteSessionId(): string | null {
+  const hash = window.location.hash.replace(/^#/, "");
+  const pathname = hash.split(/[?#]/, 1)[0];
+  const match = /^\/(?:session-view|assistant)\/([^/]+)/.exec(pathname);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 重连后把会话桶对齐到最新进程状态：
+ * - 已不存在的会话桶直接清掉（断线期间可能被其他端删除）；
+ * - 已加载过历史（或加载失败留下 connectionError）的会话：正在看的返回给调用方原地重拉，
+ *   其余重置为「未加载」态（草稿 / 待发队列由 resetSessionState 保留），下次打开重读。
+ */
+function reconcileSessionStatesAfterReconnect(): string[] {
+  const liveIds = liveSessionIds(useAppStore.getState());
+  const activeId = currentRouteSessionId();
+  const toResync: string[] = [];
+
+  for (const [sessionId, state] of [...useAppStore.getState().sessionStates]) {
+    if (!liveIds.has(sessionId)) {
+      useAppStore.getState().disposeSessionState(sessionId);
+      continue;
+    }
+    // 没加载过历史、也没报连接错的会话不用管；连接失败的（断线时加载失败）要重试。
+    const hasHistory = state.loadedAt !== null || state.messages.length > 0;
+    if (!hasHistory && state.connectionError === null) continue;
+    if (sessionId === activeId) {
+      toResync.push(sessionId);
+    } else {
+      useAppStore.getState().resetSessionState(sessionId);
+    }
+  }
+  return toResync;
+}
+
+/**
+ * pending 的 askUser 请求只是「补状态」，不属于首屏必需内容。
+ * 以前逐个 await 串行拉取（N 个会话 = N 次往返）：WebUI 走 devtunnel 这类高 RTT 链路时，
+ * 几十个会话就要多等十几秒才能出首屏。现在改成并发拉取，并且放到首屏就绪之后启动。
+ */
+async function restorePendingState(
+  sessions: SessionInfo[],
+  assistants: AssistantConfig[],
+  isCancelled: () => boolean,
+): Promise<void> {
+  await Promise.all(
+    sessions.map(async (session) => {
+      try {
+        const pending = await request.getPendingAskUserRequests({ sessionId: session.id });
+        if (isCancelled()) return;
+        for (const req of pending) {
+          useAppStore.getState().addAskUserRequest(session.id, req);
+        }
+      } catch {
+        // ignore
+      }
+    }),
+  );
+
+  // 个人助理是伪会话，不在 sessions 列表里，逐个恢复状态与 pending 请求。
+  await Promise.all(
+    assistants.map(async (assistant) => {
+      try {
+        const status = await request.getAssistantStatus({ assistantId: assistant.id });
+        if (isCancelled()) return;
+        useAppStore.getState().setAssistantStatus(assistant.id, status);
+      } catch {
+        // ignore
+      }
+      try {
+        const pending = await request.getPendingAskUserRequests({
+          sessionId: assistant.id,
+        });
+        if (isCancelled()) return;
+        if (pending.length > 0) {
+          if (!useAppStore.getState().sessionStates.has(assistant.id)) {
+            useAppStore.getState().resetSessionState(assistant.id);
+          }
+          for (const req of pending) {
+            useAppStore.getState().addAskUserRequest(assistant.id, req);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }),
+  );
+}
+
+/** 音效引擎只初始化一次：首连失败后由重连重同步补首屏时也要做，不能只看 initial。 */
+let soundEngineInitialized = false;
+
+interface SyncAppDataOptions {
+  isCancelled: () => boolean;
+  setReady: (ready: boolean) => void;
+  setMcpOAuthTargets: (
+    updater: (previous: McpOAuthCallbackTarget[]) => McpOAuthCallbackTarget[],
+  ) => void;
+  /** true = 挂载时的首屏加载（做一次性初始化）；false = 重连后的原地重同步。 */
+  initial: boolean;
+}
+
+/**
+ * 首屏加载与 WebUI 断线重连后的原地重同步共用：把全局数据重新拉一遍写进 store。
+ * 断线期间错过的 session-update 事件不补发，直接由服务端当前状态覆盖（见 resyncSession）。
+ */
+async function syncAppData({
+  isCancelled,
+  setReady,
+  setMcpOAuthTargets,
+  initial,
+}: SyncAppDataOptions): Promise<void> {
+  const [projects, sessions, settings, webUIStatus, ilinkStatus, ilinkActive, assistants] =
+    await Promise.all([
+      request.listProjects(),
+      request.listSessions(),
+      request.getSettings(),
+      request.getWebUIStatus(),
+      request.getIlinkStatus(),
+      request.getActiveIlinkSession(),
+      request.listAssistants(),
+    ]);
+  if (isCancelled()) return;
+
+  const store = useAppStore.getState();
+  store.setProjects(projects ?? []);
+  store.setSessions(sessions ?? []);
+  store.setAssistants(assistants ?? []);
+  store.setConfiguredAgents(settings.agents);
+  store.setConfiguredMcpServers(settings.mcpServers);
+  store.setFeatures(settings.features);
+  store.setWebUIStatus(webUIStatus);
+  store.setIlinkStatus(ilinkStatus);
+  store.setActiveIlinkSessionId(ilinkActive.sessionId);
+  if (settings.theme) store.setTheme(settings.theme);
+  if (settings.i18n) {
+    store.setI18n(settings.i18n);
+    // 用模块单例而不是 useTranslation() 返回的实例：后者在语言变化时会换成新的
+    // Proxy（react-i18next v18），会污染依赖数组。
+    i18n.changeLanguage(settings.i18n.language);
+  }
+  if (settings.proxy) store.setProxy(settings.proxy);
+  if (settings.assistant) store.setAssistant(settings.assistant);
+  if (settings.editor) store.setEditor(settings.editor);
+  if (settings.snippets) store.setSnippets(settings.snippets);
+  if (settings.imageGeneration) store.setImageGeneration(settings.imageGeneration);
+  if (settings.speechProviders) store.setSpeechProviders(settings.speechProviders);
+  if (settings.voiceInput) store.setVoiceInput(settings.voiceInput);
+  if (settings.notification) store.setNotification(settings.notification);
+  if (settings.shortcuts) store.setShortcuts(settings.shortcuts);
+  if (settings.peripherals) store.setPeripherals(settings.peripherals);
+
+  if (!soundEngineInitialized) {
+    soundEngineInitialized = true;
+    tiks.init();
+    if (settings.sound.muted) {
+      tiks.mute();
+    } else {
+      tiks.unmute();
+    }
+    tiks.setVolume(settings.sound.volume / 100);
+    tiks.setTheme(settings.sound.theme);
+  }
+  setReady(true);
+
+  // 重连后：断线期间丢掉的 session-update 已无法逐条补齐，先把会话桶对齐到当前状态。
+  let sessionsToResync: string[] = [];
+  if (!initial) {
+    sessionsToResync = reconcileSessionStatesAfterReconnect();
+    // askUser 请求整批重拉：断线期间可能在别的端已经回答，也可能新弹出。
+    for (const sessionId of [...useAppStore.getState().sessionStates.keys()]) {
+      useAppStore.getState().setAskUserRequest(sessionId, null);
+    }
+  }
+
+  // 首屏已就绪，再补齐 pending 状态。
+  void restorePendingState(sessions ?? [], assistants ?? [], isCancelled);
+
+  if (sessionsToResync.length > 0) {
+    void Promise.all(
+      sessionsToResync.map((sessionId) =>
+        resyncSession(sessionId).catch((error: unknown) => {
+          console.warn("[app] Failed to resync session", sessionId, error);
+        }),
+      ),
+    );
+  }
+
+  // 恢复「粘贴回调」对话框：后端还保留着进行中的授权流程。
+  // 恢复时直接进入粘贴步骤（用户此前已经点过「打开授权页」）。
+  void request
+    .getPendingMcpOAuthFlows()
+    .then((flows) => {
+      if (isCancelled() || !flows?.length) return;
+      setMcpOAuthTargets((previous) =>
+        flows.reduce(
+          (next, flow) => appendMcpOAuthTarget(next, { ...flow, resumeAtPaste: true }),
+          previous,
+        ),
+      );
+    })
+    .catch((error) => {
+      console.warn("[mcp-oauth] Failed to load pending authorization flows:", error);
+    });
+}
+
 function AppContent() {
   // 逐项按需订阅，避免用无 selector 的 useAppStore() 全量订阅整个 store：
   // 流式期间每个 token 都会写入 sessionStates，全量订阅会让 AppContent 每帧重渲染，
   // 并带着整棵 AppRouter/Sidebar 树一起重渲染，导致点击会话 / 切换路由明显延迟。
-  // 下面这些 setter 都是稳定引用，用 selector 取不会引起额外重渲染。
+  // 少量用到的稳定引用（setter / 布尔）用 selector 取，不会引起额外重渲染。
   const isMacApp = useAppStore((s) => s.isMacApp);
-  const setSessions = useAppStore((s) => s.setSessions);
-  const setProjects = useAppStore((s) => s.setProjects);
-  const setConfiguredAgents = useAppStore((s) => s.setConfiguredAgents);
-  const setConfiguredMcpServers = useAppStore((s) => s.setConfiguredMcpServers);
-  const setFeatures = useAppStore((s) => s.setFeatures);
-  const setWebUIStatus = useAppStore((s) => s.setWebUIStatus);
-  const setTheme = useAppStore((s) => s.setTheme);
-  const setI18n = useAppStore((s) => s.setI18n);
-  const setEditor = useAppStore((s) => s.setEditor);
-  const setSnippets = useAppStore((s) => s.setSnippets);
-  const setImageGeneration = useAppStore((s) => s.setImageGeneration);
-  const setSpeechProviders = useAppStore((s) => s.setSpeechProviders);
-  const setVoiceInput = useAppStore((s) => s.setVoiceInput);
-  const setNotification = useAppStore((s) => s.setNotification);
-  const setShortcuts = useAppStore((s) => s.setShortcuts);
-  const setPeripherals = useAppStore((s) => s.setPeripherals);
   const setUpdaterEvent = useAppStore((s) => s.setUpdaterEvent);
-  const setProxy = useAppStore((s) => s.setProxy);
-  const setAssistant = useAppStore((s) => s.setAssistant);
-  const setAssistants = useAppStore((s) => s.setAssistants);
-  const setAssistantStatus = useAppStore((s) => s.setAssistantStatus);
   const setIsFullScreen = useAppStore((s) => s.setIsFullScreen);
-  const setIlinkStatus = useAppStore((s) => s.setIlinkStatus);
-  const setActiveIlinkSessionId = useAppStore((s) => s.setActiveIlinkSessionId);
   const shortcuts = useAppStore((state) => state.shortcuts);
   const { resolvedTheme } = useTheme();
-  // 只取 t；i18n 用模块单例（见 loadData 里的说明，不能依赖 useTranslation 返回的实例）
+  // 只取 t；i18n 用模块单例（见 syncAppData 里的说明，不能依赖 useTranslation 返回的实例）
   const { t } = useTranslation();
   const { toast } = useMessage();
   const location = useLocation();
@@ -113,6 +304,18 @@ function AppContent() {
   }, [toast]);
   const navigate = useNavigate();
   const [isReady, setIsReady] = useState(false);
+  /** 组件卸载后，进行中的首屏加载 / 重连重同步不再写 store。 */
+  const unmountedRef = useRef(false);
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
+  // WebUI 断线重连成功后 epoch 自增（Electron 模式下恒为 0）。
+  const connectionEpoch = useWebUIConnectionEpoch();
+  /** 已处理到哪个重连 epoch。初始取首帧值，避免把首屏加载误当成一次重连。 */
+  const handledEpochRef = useRef(connectionEpoch);
   // MCP OAuth 等待用户粘贴回调的队列：一次授权一个对话框，按顺序处理。
   const [mcpOAuthTargets, setMcpOAuthTargets] = useState<McpOAuthCallbackTarget[]>([]);
   /** 事件回调里需要知道当前有没有这个 server 的对话框（避免在 setState updater 里做副作用）。 */
@@ -138,159 +341,40 @@ function AppContent() {
   }, [resolvedTheme]);
 
   useEffect(() => {
-    let cancelled = false;
-
-    /**
-     * pending 的 askUser 请求只是「补状态」，不属于首屏必需内容。
-     * 以前在这里逐个 await 串行拉取（N 个会话 = N 次往返）：WebUI 走 devtunnel 这类
-     * 高 RTT 链路时，几十个会话就要多等十几秒才能出首屏。现在改成并发拉取，
-     * 并且放到 isReady 之后启动，不再计入首屏耗时。
-     */
-    async function restorePendingState(sessions: SessionInfo[], assistants: AssistantConfig[]) {
-      await Promise.all(
-        sessions.map(async (session) => {
-          try {
-            const pending = await request.getPendingAskUserRequests({ sessionId: session.id });
-            if (cancelled) return;
-            for (const req of pending) {
-              useAppStore.getState().addAskUserRequest(session.id, req);
-            }
-          } catch {
-            // ignore
-          }
-        }),
-      );
-
-      // 个人助理是伪会话，不在 sessions 列表里，逐个恢复状态与 pending 请求。
-      await Promise.all(
-        assistants.map(async (assistant) => {
-          try {
-            const status = await request.getAssistantStatus({ assistantId: assistant.id });
-            if (cancelled) return;
-            setAssistantStatus(assistant.id, status);
-          } catch {
-            // ignore
-          }
-          try {
-            const pending = await request.getPendingAskUserRequests({
-              sessionId: assistant.id,
-            });
-            if (cancelled) return;
-            if (pending.length > 0) {
-              if (!useAppStore.getState().sessionStates.has(assistant.id)) {
-                useAppStore.getState().resetSessionState(assistant.id);
-              }
-              for (const req of pending) {
-                useAppStore.getState().addAskUserRequest(assistant.id, req);
-              }
-            }
-          } catch {
-            // ignore
-          }
-        }),
-      );
-    }
-
-    async function loadData() {
-      const [projects, sessions, settings, webUIStatus, ilinkStatus, ilinkActive, assistants] =
-        await Promise.all([
-          request.listProjects(),
-          request.listSessions(),
-          request.getSettings(),
-          request.getWebUIStatus(),
-          request.getIlinkStatus(),
-          request.getActiveIlinkSession(),
-          request.listAssistants(),
-        ]);
-      if (cancelled) return;
-      setProjects(projects ?? []);
-      setSessions(sessions ?? []);
-      setAssistants(assistants ?? []);
-      setConfiguredAgents(settings.agents);
-      setConfiguredMcpServers(settings.mcpServers);
-      setFeatures(settings.features);
-      setWebUIStatus(webUIStatus);
-      setIlinkStatus(ilinkStatus);
-      setActiveIlinkSessionId(ilinkActive.sessionId);
-      if (settings.theme) setTheme(settings.theme);
-      if (settings.i18n) {
-        setI18n(settings.i18n);
-        // 用模块单例而不是 useTranslation() 返回的实例：后者在语言变化时会换成新的
-        // Proxy（react-i18next v18），会污染本 effect 的依赖数组。
-        i18n.changeLanguage(settings.i18n.language);
-      }
-      if (settings.proxy) setProxy(settings.proxy);
-      if (settings.assistant) setAssistant(settings.assistant);
-      if (settings.editor) setEditor(settings.editor);
-      if (settings.snippets) setSnippets(settings.snippets);
-      if (settings.imageGeneration) setImageGeneration(settings.imageGeneration);
-      if (settings.speechProviders) setSpeechProviders(settings.speechProviders);
-      if (settings.voiceInput) setVoiceInput(settings.voiceInput);
-      if (settings.notification) setNotification(settings.notification);
-      if (settings.shortcuts) setShortcuts(settings.shortcuts);
-      if (settings.peripherals) setPeripherals(settings.peripherals);
-
-      tiks.init();
-      if (settings.sound.muted) {
-        tiks.mute();
-      } else {
-        tiks.unmute();
-      }
-      tiks.setVolume(settings.sound.volume / 100);
-      tiks.setTheme(settings.sound.theme);
-      setIsReady(true);
-      // 首屏已就绪，再补齐 pending 状态。
-      void restorePendingState(sessions ?? [], assistants ?? []);
-      // 页面重载 / WebUI 刷新后恢复「粘贴回调」对话框：后端还保留着进行中的授权流程。
-      // 恢复时直接进入粘贴步骤（用户此前已经点过「打开授权页」）。
-      void request
-        .getPendingMcpOAuthFlows()
-        .then((flows) => {
-          if (cancelled || !flows?.length) return;
-          setMcpOAuthTargets((previous) =>
-            flows.reduce(
-              (next, flow) => appendMcpOAuthTarget(next, { ...flow, resumeAtPaste: true }),
-              previous,
-            ),
-          );
-        })
-        .catch((error) => {
-          console.warn("[mcp-oauth] Failed to load pending authorization flows:", error);
-        });
-    }
-    void loadData().catch((error: unknown) => {
-      // WebUI 首连失败时这里会 reject：连接态已由 backend.ts 标记，由断线遮罩提示。
+    void syncAppData({
+      isCancelled: () => unmountedRef.current,
+      setReady: setIsReady,
+      setMcpOAuthTargets,
+      initial: true,
+    }).catch((error: unknown) => {
+      // WebUI 首连失败时这里会 reject：连接态已由 backend.ts 标记，由断线遮罩提示，
+      // 首次建连成功后会自动重走一遍重同步把首屏补上。
       console.error("[app] Failed to load initial data:", error);
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    setProjects,
-    setSessions,
-    setConfiguredAgents,
-    setConfiguredMcpServers,
-    setFeatures,
-    setWebUIStatus,
-    setTheme,
-    setI18n,
-    // 不要把 i18n 放进依赖：react-i18next v18 在语言变化时返回新的 Proxy 实例，
-    // 而 loadData 里会调用 changeLanguage()，放依赖会让整套初始化重跑一遍。
-    setEditor,
-    setSnippets,
-    setImageGeneration,
-    setSpeechProviders,
-    setVoiceInput,
-    setNotification,
-    setShortcuts,
-    setPeripherals,
-    setProxy,
-    setAssistant,
-    setAssistants,
-    setAssistantStatus,
-    setIlinkStatus,
-    setActiveIlinkSessionId,
-  ]);
+  }, [setMcpOAuthTargets]);
+
+  // WebUI 断线后自动重连成功：原地重同步（不刷新页面），草稿 / 路由 / 面板状态都保留。
+  useEffect(() => {
+    if (connectionEpoch === handledEpochRef.current) return;
+    handledEpochRef.current = connectionEpoch;
+    void syncAppData({
+      isCancelled: () => unmountedRef.current,
+      setReady: setIsReady,
+      setMcpOAuthTargets,
+      initial: false,
+    })
+      .then(() => {
+        if (unmountedRef.current) return;
+        // 断线期间正在看的会话 / 助理可能已被删除：和 sessions-changed 事件一样退回首页。
+        const activeId = currentRouteSessionId();
+        if (activeId && !liveSessionIds(useAppStore.getState()).has(activeId)) {
+          navigate("/", { replace: true });
+        }
+      })
+      .catch((error: unknown) => {
+        console.error("[app] Failed to resync after reconnect:", error);
+      });
+  }, [connectionEpoch, navigate, setMcpOAuthTargets]);
 
   useEffect(() => {
     if (!isReady) return;
@@ -334,6 +418,13 @@ function AppContent() {
             return {
               pendingNotifications: [...currentState.pendingNotifications, ...notifications],
             };
+          }
+
+          // 队列里的通知可能是在会话被重置（重连重同步）之前排进来的：历史未加载的桶同样丢弃，
+          // 打开会话时会从历史快照补齐。
+          if (currentState.loadedAt === null && currentState.messages.length === 0) {
+            processedCount = notifications.length;
+            return {};
           }
 
           let state = currentState;
@@ -425,6 +516,13 @@ function AppContent() {
         store.updateSessionState(sid, (s) => ({
           pendingNotifications: [...s.pendingNotifications, notification],
         }));
+        return;
+      }
+
+      // 还没加载过历史的会话桶（重连后重置待重读 / 只补过 askUser 状态）：实时通知先丢弃，
+      // 等用户真正打开时从历史快照一次补齐（服务端每条通知都已落盘）。否则桶里只攒到最新
+      // 一截消息，messages 非空会让下次打开跳过历史加载。
+      if (sessionState && sessionState.loadedAt === null && sessionState.messages.length === 0) {
         return;
       }
 

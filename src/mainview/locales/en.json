@@ -1375,6 +1375,7 @@
     "noTasksDesc": "No runs yet. Click \"Trigger now\" to start the first run.",
     "prompt": "Prompt",
     "promptPlaceholder": "What should the agent do?",
+    "refresh": "Refresh",
     "remainingRuns": "Run Limit",
     "remainingRunsCount": "{{count}} runs left",
     "remainingRunsCount_one": "{{count}} run left",
@@ -1486,9 +1487,9 @@
     "authErrorTitle": "Access link is invalid or expired",
     "authErrorBody": "This Fello WebUI link is invalid or has expired. Scan the QR code again or copy the latest WebUI address from Fello (Settings → WebUI).",
     "connectionLostTitle": "Connection to Fello was lost",
-    "connectionLostBody": "Make sure Fello is running and the network or tunnel is available, then reconnect.",
-    "connectionLostUnreachable": "Still unable to reach Fello. Make sure Fello is running and the network or tunnel is available, then try again.",
-    "connectionLostReconnect": "Reconnect",
+    "connectionLostBody": "Trying to reconnect automatically. No need to refresh this page.",
+    "connectionLostUnreachable": "Still unable to reach Fello. Make sure Fello is running and the network or tunnel is available. We will keep retrying automatically.",
+    "connectionLostReconnect": "Reconnect now",
     "connectionLostReconnecting": "Reconnecting…"
   }
 }

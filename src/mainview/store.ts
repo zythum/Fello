@@ -461,7 +461,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     })),
   addAskUserRequest: (sessionId, req) =>
     get().updateSessionState(sessionId, (s) => ({
-      askUserRequests: [...s.askUserRequests, req],
+      // 重连重同步会整批重拉 pending 请求：同一个 askUserId 重复到达时只保留一份。
+      askUserRequests: s.askUserRequests.some((r) => r.askUserId === req.askUserId)
+        ? s.askUserRequests
+        : [...s.askUserRequests, req],
     })),
   removeAskUserRequest: (sessionId, askUserId) =>
     get().updateSessionState(sessionId, (s) => ({

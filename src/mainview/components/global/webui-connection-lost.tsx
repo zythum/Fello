@@ -2,19 +2,23 @@ import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, RotateCw, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { isWebUI, probeWebUIConnection } from "../../backend";
-import { showWebUIAuthErrorPage } from "../../lib/webui-auth-error";
-import { getWebUIConnectionState, subscribeWebUIConnection } from "../../lib/webui-connection";
-
-/** 断线后先宽限一小段时间再显示提示，避免网络抖动闪一下遮罩。 */
-const DISCONNECT_GRACE_MS = 1500;
+import { isWebUI, requestReconnectNow } from "../../backend";
+import { subscribeWebUIConnection, getWebUIConnectionState } from "../../lib/webui-connection";
 
 /**
- * WebUI 断线提示：整页遮罩，提示连接已断开并让用户手动触发「重新初始化」。
+ * 断线后先宽限一段时间再显示提示：短暂抖动由后台自动重连消化，不打扰用户。
+ * 超过这个时长还没连上才盖遮罩。
+ */
+const DISCONNECT_OVERLAY_DELAY_MS = 4000;
+/** 自动重连连续失败到这个次数后（约退避 1s/2s/4s 都失败），文案改成排查提示。 */
+const UNREACHABLE_ATTEMPT_THRESHOLD = 4;
+
+/**
+ * WebUI 断线提示：整页遮罩，仅在自动重连一段时间仍未恢复时出现。
  *
- * 检测在 backend.ts（onclose / 心跳超时 / 首次连接失败）。点击「重新连接」先探测后端
- * 是否可达，可达再整页 reload（重建 WS、清空内存状态、重跑首屏数据拉取）；后端仍不可用
- * 时留在遮罩上提示，避免浏览器直接跳到自带的离线页。
+ * 检测与自动重连都在 backend.ts（onclose / 心跳超时 / 首连失败 → 指数退避重试）。
+ * 这里的按钮只是「不等退避，立刻再试一次」；重连成功后由 App 做原地数据重同步，
+ * 不再整页 reload（草稿、路由、滚动位置都保留）。
  */
 export function WebUIConnectionLost() {
   const connection = useSyncExternalStore(
@@ -22,41 +26,42 @@ export function WebUIConnectionLost() {
     getWebUIConnectionState,
     getWebUIConnectionState,
   );
-  if (!isWebUI || connection.status !== "disconnected") return null;
+  if (!isWebUI || connection.status !== "reconnecting") return null;
   return <WebUIDisconnectedOverlay />;
 }
 
-/** 只在断线期间挂载：宽限期与探测状态都随重新连上挂载卸载自然复位。 */
+/** 只在断线期间挂载：宽限期与重试状态都随重新连上挂载卸载自然复位。 */
 function WebUIDisconnectedOverlay() {
   const { t } = useTranslation();
   const titleId = useId();
+  const connection = useSyncExternalStore(
+    subscribeWebUIConnection,
+    getWebUIConnectionState,
+    getWebUIConnectionState,
+  );
+  const since = connection.since;
   const [visible, setVisible] = useState(false);
-  const [probing, setProbing] = useState(false);
-  const [unreachable, setUnreachable] = useState(false);
+  // 点下「立即重连」时记住当时的失败次数：失败一轮（attempt 增加）后 spinner 自然消失，
+  // 不需要再用 effect 去重置状态。
+  const [retryFromAttempt, setRetryFromAttempt] = useState<number | null>(null);
+  const retrying = retryFromAttempt === connection.attempt;
 
+  // 从上一次失败开始计时（不是组件挂载），避免遮罩把宽限期重新算一遍。
   useEffect(() => {
-    const timer = window.setTimeout(() => setVisible(true), DISCONNECT_GRACE_MS);
+    if (since === null) return;
+    const remaining = Math.max(0, since + DISCONNECT_OVERLAY_DELAY_MS - Date.now());
+    const timer = window.setTimeout(() => setVisible(true), remaining);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [since]);
 
   if (!visible) return null;
 
-  const handleReconnect = async () => {
-    if (probing) return;
-    setProbing(true);
-    setUnreachable(false);
-    const result = await probeWebUIConnection();
-    if (result === "ok") {
-      // 探测通过：整页 reload 完成重新初始化（新 WS + 清空 store + 重拉初始数据）。
-      window.location.reload();
-      return;
-    }
-    if (result === "unauthorized") {
-      showWebUIAuthErrorPage();
-      return;
-    }
-    setProbing(false);
-    setUnreachable(true);
+  const unreachable = connection.attempt >= UNREACHABLE_ATTEMPT_THRESHOLD;
+
+  const handleReconnect = () => {
+    if (retrying) return;
+    setRetryFromAttempt(connection.attempt);
+    requestReconnectNow();
   };
 
   return (
@@ -75,27 +80,22 @@ function WebUIDisconnectedOverlay() {
           {unreachable
             ? t(
                 "webUI.connectionLostUnreachable",
-                "Still unable to reach Fello. Make sure Fello is running and the network or tunnel is available, then try again.",
+                "Still unable to reach Fello. Make sure Fello is running and the network or tunnel is available. We will keep retrying automatically.",
               )
             : t(
                 "webUI.connectionLostBody",
-                "Make sure Fello is running and the network or tunnel is available, then reconnect.",
+                "Trying to reconnect automatically. No need to refresh this page.",
               )}
         </p>
-        <Button
-          size="sm"
-          className="mt-1"
-          onClick={() => void handleReconnect()}
-          disabled={probing}
-        >
-          {probing ? (
+        <Button size="sm" className="mt-1" onClick={handleReconnect} disabled={retrying}>
+          {retrying ? (
             <Loader2 className="mr-1.5 size-3.5 animate-spin" />
           ) : (
             <RotateCw className="mr-1.5 size-3.5" />
           )}
-          {probing
+          {retrying
             ? t("webUI.connectionLostReconnecting", "Reconnecting…")
-            : t("webUI.connectionLostReconnect", "Reconnect")}
+            : t("webUI.connectionLostReconnect", "Reconnect now")}
         </Button>
       </div>
     </div>

@@ -305,7 +305,10 @@ Renderer (Browser)
 
 - 服务端每 25s 发协议层 `ping`（浏览器自动回 `pong`），收不到 `pong` 就 `terminate()`，同时给隧道 / 代理保活。
 - 渲染层每 20s 发应用层 `{ type: "ping" }`，服务端回 `{ type: "pong" }`；10s 没回、或回到前台后 5s 内没回即判定断线；首次握手 10s 超时。
-- 断线（`onclose` 非 4001 / 首连失败 / 心跳超时）后：立即 reject 所有挂起请求与握手等待者（避免请求永挂、session-lifecycle 锁不释放），1.5s 宽限后显示整页遮罩。点「重新连接」先用临时 WS 探测，可达则整页 `location.reload()` 重新初始化，token 失效（4001）转鉴权错误页。
+- 断线（`onclose` 非 4001 / 首连失败 / 心跳超时）后：立即 reject 所有挂起请求与握手等待者（避免请求永挂、session-lifecycle 锁不释放），然后**自动重连**：指数退避（1s 起、每次翻倍、封顶 15s，±25% 抖动），`online` / `visibilitychange` / `pageshow` 以及用户点「重新连接」时跳过退避立即试一次。token 失效（4001）不重连，直接转鉴权错误页。
+- 重连成功后做**原地数据重同步**（不刷新页面）：重拉 projects / sessions / settings / assistants 等全局数据，正在看的会话重读最新历史快照（`resyncSession`，服务端流式通知逐条落盘，快照即全量），其余已加载会话重置为未加载态待下次打开重读；草稿、附件、待发队列保留。事件协议本身没有序号与重放缓冲，断线期间错过的事件不补发，靠快照覆盖。
+- 连接态（`src/mainview/lib/webui-connection.ts`）：`connected | reconnecting`，记录脱网起点 `since`、连续失败次数 `attempt` 与恢复计数 `epoch`。断线超过 4s 才显示整页遮罩；`epoch` 自增即「断线后重新连上」，App 据此触发上面的重同步。
+- WS 建连时把 `clientId` 放进 query（`/ws?token=...&clientId=...`），服务端建连即可识别客户端。断线后终端不立刻杀：按 clientId 延迟 15 分钟回收（用户切走再回来、移动端页面被后台挂起都要留够时间），宽限期内同一 clientId 重连则取消（终端的 `terminal-output` 事件在断线期间丢失，重连后不补发）。
 
 ### 事件推送（两种模式一致）
 

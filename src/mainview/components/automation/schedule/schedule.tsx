@@ -24,6 +24,7 @@ import {
   MailCheck,
   Minus,
   Play,
+  RefreshCw,
   Settings2,
   Trash2,
   X,
@@ -33,6 +34,7 @@ import { cn } from "@/lib/utils";
 import { useAppStore } from "../../../store";
 import { useSidebarInlineOpen } from "../../../lib/sidebar-layout";
 import { useIsNarrowViewport } from "../../../lib/viewport";
+import { useWebUIConnectionEpoch } from "../../../lib/webui-connection";
 
 /** 列表/全选共用的小复选框（只做展示，点击由外层负责） */
 function SelectionCheckbox({
@@ -76,6 +78,8 @@ export function Schedule() {
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
+  /** 静默刷新中（手动 / 事件 / 重连）：只在刷新按钮上转圈，不切整页 loading。 */
+  const [refreshing, setRefreshing] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [timezone, setTimezone] = useState("");
   const [selectionMode, setSelectionMode] = useState(false);
@@ -90,6 +94,7 @@ export function Schedule() {
 
   const loadData = useCallback(async () => {
     if (!scheduleId) return;
+    setRefreshing(true);
     try {
       const [scheduleData, tasksData] = await Promise.all([
         request.listSchedules().then((list) => list.find((s: Schedule) => s.id === scheduleId)),
@@ -99,14 +104,19 @@ export function Schedule() {
       setTasks(tasksData ?? []);
     } catch {
     } finally {
+      setRefreshing(false);
       setLoading(false);
     }
   }, [scheduleId]);
 
+  // WebUI 断线重连恢复后重新拉取：断线期间漏掉的 schedules-changed / task-update /
+  // tasks-changed 事件不会补发，靠这里的原地刷新覆盖。
+  const connectionEpoch = useWebUIConnectionEpoch();
+
   useEffect(() => {
     // eslint-disable-next-line react/set-state-in-effect
     void loadData();
-  }, [loadData]);
+  }, [loadData, connectionEpoch]);
   useEffect(() => {
     const h = () => void loadData();
     subscribe.on("schedules-changed", h);
@@ -422,6 +432,19 @@ export function Schedule() {
     </Button>
   );
 
+  const refreshButton = (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="size-6 text-muted-foreground hover:text-foreground"
+      disabled={refreshing}
+      onClick={() => void loadData()}
+      title={t("automation.refresh", "Refresh")}
+    >
+      <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} />
+    </Button>
+  );
+
   if (loading) {
     return (
       <main className="flex min-w-0 flex-1 flex-col relative overflow-hidden">
@@ -557,7 +580,8 @@ export function Schedule() {
                 {t("automation.unreadCount", "{{count}} unread", { count: unreadCount })}
               </span>
             )}
-            <div className="ml-auto">
+            <div className="ml-auto flex items-center gap-0.5">
+              {refreshButton}
               <Button
                 variant="ghost"
                 size="icon"

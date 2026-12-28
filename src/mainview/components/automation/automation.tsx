@@ -23,11 +23,12 @@ import {
   ContextMenuSeparator,
 } from "@/components/ui/context-menu";
 import { SettingDialog } from "./common/setting-dialog";
-import { Play, Settings2, Trash2, LoaderCircle, Plus, ClockCheck } from "lucide-react";
+import { Play, Settings2, Trash2, LoaderCircle, Plus, ClockCheck, RefreshCw } from "lucide-react";
 import { useMessage } from "../providers/message";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "../../store";
 import { useSidebarInlineOpen } from "../../lib/sidebar-layout";
+import { useWebUIConnectionEpoch } from "../../lib/webui-connection";
 
 export function Automation() {
   const { t, i18n } = useTranslation();
@@ -38,11 +39,15 @@ export function Automation() {
   const isFullScreen = useAppStore((s) => s.isFullScreen);
   const showMacTrafficLightSpace = isMacApp && !isFullScreen;
   const [schedules, setSchedules] = useState<Schedule[]>([]);
-  const [loading, setLoading] = useState(false);
+  /** 首次加载完成前显示整页 loading；之后的手动刷新 / 事件刷新只让刷新按钮转圈，列表保持可见。 */
+  const [loaded, setLoaded] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [showLoading, setShowLoading] = useState(false);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
   const [editSchedule, setEditSchedule] = useState<Schedule | null>(null);
   const [timezone, setTimezone] = useState("");
+  // WebUI 断线重连恢复后重新拉取：断线期间漏掉的 schedules-changed / task-update 不会补发。
+  const connectionEpoch = useWebUIConnectionEpoch();
 
   useEffect(() => {
     request
@@ -52,31 +57,32 @@ export function Automation() {
   }, []);
 
   useEffect(() => {
-    if (!loading) {
+    if (loaded) {
       // eslint-disable-next-line react/set-state-in-effect
       setShowLoading(false);
       return;
     }
     const timer = setTimeout(() => setShowLoading(true), 500);
     return () => clearTimeout(timer);
-  }, [loading]);
+  }, [loaded]);
 
   const loadSchedules = useCallback(async () => {
+    setRefreshing(true);
     try {
-      setLoading(true);
       const list = await request.listSchedules();
       setSchedules(list ?? []);
     } catch (err) {
       console.error("Failed to load schedules:", err);
     } finally {
-      setLoading(false);
+      setRefreshing(false);
+      setLoaded(true);
     }
   }, []);
 
   useEffect(() => {
     // eslint-disable-next-line react/set-state-in-effect
     void loadSchedules();
-  }, [loadSchedules]);
+  }, [loadSchedules, connectionEpoch]);
 
   // Re-render every 30s to keep countdown text up-to-date (no data fetch)
   const [, setTick] = useState(0);
@@ -165,7 +171,20 @@ export function Automation() {
     );
   };
 
-  if (loading) {
+  const refreshButton = (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="size-7 text-muted-foreground hover:text-foreground"
+      disabled={refreshing}
+      onClick={() => void loadSchedules()}
+      title={t("automation.refresh", "Refresh")}
+    >
+      <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} />
+    </Button>
+  );
+
+  if (!loaded) {
     return (
       <main className="flex min-w-0 flex-1 flex-col relative overflow-hidden">
         <div
@@ -179,7 +198,8 @@ export function Automation() {
             <h1 className="text-sm font-medium">{t("automation.title", "Automation")}</h1>
             <span className="text-xs text-muted-foreground font-normal"></span>
           </div>
-          <div style={{ WebkitAppRegion: "no-drag" as any }}>
+          <div className="flex items-center gap-1" style={{ WebkitAppRegion: "no-drag" as any }}>
+            {refreshButton}
             <Button variant="default" size="sm" className="h-7 text-xs">
               <Plus className="size-3" />
               {t("automation.newSchedule", "New Schedule")}
@@ -211,7 +231,8 @@ export function Automation() {
             · {t("automation.schedules", "schedules")}: {schedules.length}
           </span>
         </div>
-        <div style={{ WebkitAppRegion: "no-drag" as any }}>
+        <div className="flex items-center gap-1" style={{ WebkitAppRegion: "no-drag" as any }}>
+          {refreshButton}
           <Button
             variant="default"
             size="sm"

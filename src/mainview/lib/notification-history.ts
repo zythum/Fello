@@ -127,16 +127,25 @@ export function createNotificationHistoryController({
     });
   }
 
-  async function loadInitial({ keepLoading = false }: { keepLoading?: boolean } = {}): Promise<
-    Set<string>
-  > {
+  async function loadInitial({
+    keepLoading = false,
+    preserveSegments = false,
+  }: { keepLoading?: boolean; preserveSegments?: boolean } = {}): Promise<Set<string>> {
     try {
       const result = await loadSegment();
       if (!result) throw initialLoadError();
 
       const historyDisplayIds = new Set<string>();
       useAppStore.getState().updateSessionState(sessionId, (currentState) => {
-        const historySegments = [{ segmentId: result.segmentId, messages: result.messages }];
+        // preserveSegments：重连重同步时保留之前翻页加载的更早分段，只替换最新快照。
+        const historySegments = preserveSegments
+          ? [
+              ...currentState.historySegments.filter(
+                (segment) => segment.segmentId !== result.segmentId,
+              ),
+              { segmentId: result.segmentId, messages: result.messages },
+            ]
+          : [{ segmentId: result.segmentId, messages: result.messages }];
         const replayed = replayLoadedHistory(sessionId, currentState, historySegments, []);
         for (const displayId of replayed.knownDisplayIds) historyDisplayIds.add(displayId);
         const pending = reduceNotifications(

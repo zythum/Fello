@@ -3,7 +3,8 @@ import { generateUUID } from "./lib/utils";
 import { showWebUIAuthErrorPage } from "./lib/webui-auth-error";
 import {
   getWebUIConnectionState,
-  markWebUIDisconnected,
+  markWebUIConnected,
+  markWebUIReconnecting,
   type WebUIConnectionReason,
 } from "./lib/webui-connection";
 
@@ -75,14 +76,24 @@ const WS_HEARTBEAT_TIMEOUT_MS = 10_000;
 const WS_RESUME_TIMEOUT_MS = 5_000;
 /** 首次握手超时：网络黑洞时 WebSocket 可能既不给 open 也不给 error。 */
 const WS_CONNECT_TIMEOUT_MS = 10_000;
-/** 「重新连接」探测超时。 */
-const WS_PROBE_TIMEOUT_MS = 5_000;
+/** 自动重连：首次等待 1s，每次失败翻倍，封顶 15s，另加随机抖动避免同一时刻一起重连。 */
+const WS_RECONNECT_BASE_DELAY_MS = 1_000;
+const WS_RECONNECT_MAX_DELAY_MS = 15_000;
 
 let heartbeatTimer: number | null = null;
 let pongTimeoutTimer: number | null = null;
 let awaitingPong = false;
-/** 首次握手 Promise 的 reject；握手结束后置空（已 resolve 时调用是空操作）。 */
+/** 本次握手 Promise 的 reject；握手结束后置空（已 resolve 时调用是空操作）。 */
 let rejectWsReady: ((reason: unknown) => void) | null = null;
+
+/** 待执行的重连定时器。 */
+let reconnectTimer: number | null = null;
+/** 连续建连失败次数（成功建连后清零），决定退避时长。 */
+let reconnectFailures = 0;
+/** 是否成功连上过：决定下一次成功建连算不算「断线恢复」。 */
+let hasConnectedOnce = false;
+/** 4001 鉴权失败后不再重连（需要换新链接），避免对失效 token 空转。 */
+let authFailed = false;
 
 function clearPongTimeout(): void {
   if (pongTimeoutTimer === null) return;
@@ -99,21 +110,37 @@ function stopHeartbeat(): void {
   awaitingPong = false;
 }
 
+function clearReconnectTimer(): void {
+  if (reconnectTimer === null) return;
+  window.clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+}
+
+/** 下一次重连的等待时长：指数退避 + ±25% 抖动。 */
+function nextReconnectDelay(failures: number): number {
+  const base = Math.min(
+    WS_RECONNECT_MAX_DELAY_MS,
+    WS_RECONNECT_BASE_DELAY_MS * 2 ** Math.min(Math.max(failures - 1, 0), 10),
+  );
+  return Math.round(base * (0.75 + Math.random() * 0.5));
+}
+
 function sendHeartbeatPing(timeoutMs = WS_HEARTBEAT_TIMEOUT_MS): void {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const socket = ws;
+  if (!socket || socket.readyState !== WebSocket.OPEN) return;
   if (awaitingPong) return;
   awaitingPong = true;
   try {
-    ws.send(JSON.stringify({ type: "ping" }));
+    socket.send(JSON.stringify({ type: "ping" }));
   } catch {
-    handleWebUISocketDown("heartbeat");
+    handleSocketDown(socket, "heartbeat");
     return;
   }
   clearPongTimeout();
   pongTimeoutTimer = window.setTimeout(() => {
     pongTimeoutTimer = null;
     if (!awaitingPong) return;
-    handleWebUISocketDown("heartbeat");
+    handleSocketDown(socket, "heartbeat");
   }, timeoutMs);
 }
 
@@ -131,28 +158,217 @@ function startHeartbeat(): void {
   }, WS_HEARTBEAT_INTERVAL_MS);
 }
 
-/**
- * WebSocket 意外断开：标记连接态、reject 所有挂起请求（让调用方立刻收尾，不再无限转圈
- * 或一直占着 session-lifecycle 的锁），并停掉心跳。4001 鉴权失败不走这里。
- */
-function handleWebUISocketDown(reason: WebUIConnectionReason): void {
-  stopHeartbeat();
-  const error = new Error("Connection to Fello was lost.");
-  // 还没握手完成的请求也在等这个 Promise，必须一起 reject 掉，否则它们会继续挂着。
-  rejectWsReady?.(error);
-  rejectWsReady = null;
-  if (getWebUIConnectionState().status === "disconnected") return;
-  console.warn("[webui] Connection lost:", reason);
-  markWebUIDisconnected(reason);
-  for (const cb of wsCallbacks.values()) cb.reject(error);
-  wsCallbacks.clear();
-  if (ws && ws.readyState !== WebSocket.CLOSING && ws.readyState !== WebSocket.CLOSED) {
+/** 摘掉 socket 上的回调：之后迟到的 open/message/close 都会被忽略。 */
+function detachSocket(socket: WebSocket): void {
+  socket.onopen = null;
+  socket.onmessage = null;
+  socket.onerror = null;
+  socket.onclose = null;
+}
+
+/** 关闭当前连接（不触发重连）：重连前清场、鉴权失败收尾都用它。 */
+function discardSocket(): void {
+  const socket = ws;
+  ws = null;
+  if (!socket) return;
+  detachSocket(socket);
+  if (socket.readyState !== WebSocket.CLOSING && socket.readyState !== WebSocket.CLOSED) {
     try {
-      ws.close();
+      socket.close();
     } catch {
       // already closing
     }
   }
+}
+
+/** 让所有挂起的请求立刻失败：连接断了它们不可能再有响应。 */
+function rejectPendingRequests(error: Error): void {
+  rejectWsReady?.(error);
+  rejectWsReady = null;
+  for (const cb of wsCallbacks.values()) cb.reject(error);
+  wsCallbacks.clear();
+}
+
+/**
+ * WebSocket 意外断开：清掉当前连接、reject 挂起请求，并排一次自动重连。
+ * 4001 鉴权失败不走这里。`socket !== ws` 保证同一代连接只处理一次
+ * （error + close、心跳超时 + close 会连续触发）。
+ */
+function handleSocketDown(socket: WebSocket, reason: WebUIConnectionReason): void {
+  if (socket !== ws) return;
+  ws = null;
+  detachSocket(socket);
+  if (socket.readyState !== WebSocket.CLOSING && socket.readyState !== WebSocket.CLOSED) {
+    try {
+      socket.close();
+    } catch {
+      // already closing
+    }
+  }
+  stopHeartbeat();
+  rejectPendingRequests(new Error("Connection to Fello was lost."));
+  if (authFailed) return;
+  scheduleReconnect(reason);
+}
+
+/** 排一次自动重连：失败次数递增、指数退避 + 抖动，到点调用 openSocket。 */
+function scheduleReconnect(reason: WebUIConnectionReason): void {
+  reconnectFailures += 1;
+  const delay = nextReconnectDelay(reconnectFailures);
+  console.warn(`[webui] Connection lost (${reason}), reconnecting in ${delay}ms`);
+  markWebUIReconnecting(reason);
+  clearReconnectTimer();
+  reconnectTimer = window.setTimeout(() => {
+    reconnectTimer = null;
+    openSocket();
+  }, delay);
+}
+
+function readWebUIToken(): string | null {
+  if (!isWebUI) return null;
+  return new URLSearchParams(window.location.search).get("token");
+}
+
+/**
+ * 建一条新连接（断线重连也走这里）。统一用页面同源 + 固定路径 /ws：
+ * dev 环境下由 Vite dev server 的 server.proxy 转发到 backend；生产环境下 backend 的
+ * WebSocketServer 也只挂 /ws。这样隧道只需要暴露页面入口，不再要求 backend 端口可直连。
+ * clientId 放进 query：服务端建连时就能识别客户端，重连后终端归属不变，且省掉一次
+ * registerClient 往返。
+ */
+function openSocket(): void {
+  const token = readWebUIToken();
+  if (!token) {
+    console.error("WebUI mode: No token found in URL");
+    return;
+  }
+  clearReconnectTimer();
+  discardSocket();
+  stopHeartbeat();
+
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const url =
+    proto +
+    "//" +
+    window.location.host +
+    "/ws?token=" +
+    encodeURIComponent(token) +
+    "&clientId=" +
+    encodeURIComponent(clientId);
+  let socket: WebSocket;
+  try {
+    socket = new WebSocket(url);
+  } catch {
+    // 构造失败（URL / 浏览器安全策略等）：按一次建连失败继续退避重试，别把循环打断。
+    scheduleReconnect("connect-failed");
+    return;
+  }
+  ws = socket;
+
+  let opened = false;
+  let connectTimer: number | null = null;
+  const clearConnectTimer = (): void => {
+    if (connectTimer === null) return;
+    window.clearTimeout(connectTimer);
+    connectTimer = null;
+  };
+
+  wsReadyPromise = new Promise<void>((resolve, reject) => {
+    rejectWsReady = reject;
+    socket.onopen = () => {
+      if (socket !== ws) return;
+      opened = true;
+      clearConnectTimer();
+      rejectWsReady = null;
+      resolve();
+      startHeartbeat();
+      // 首次建连只把状态归零；断线后的恢复才让 epoch 自增（App 据此原地重同步）。
+      const recovered = hasConnectedOnce || reconnectFailures > 0;
+      hasConnectedOnce = true;
+      reconnectFailures = 0;
+      markWebUIConnected({ recovered });
+    };
+    socket.onerror = () => {
+      if (socket !== ws) return;
+      // 首次连接失败时某些浏览器不一定再给 close 事件，这里直接按断开处理。
+      if (socket.readyState !== WebSocket.OPEN) {
+        handleSocketDown(socket, opened ? "error" : "connect-failed");
+      }
+    };
+  });
+  // 避免无人 await 时产生 unhandled rejection（invokeIPC 仍会各自 await 到它）。
+  void wsReadyPromise.catch(() => {});
+  connectTimer = window.setTimeout(() => {
+    connectTimer = null;
+    if (socket !== ws || socket.readyState === WebSocket.OPEN) return;
+    handleSocketDown(socket, "connect-failed");
+  }, WS_CONNECT_TIMEOUT_MS);
+
+  socket.onmessage = (event) => {
+    if (socket !== ws) return;
+    try {
+      const msg = JSON.parse(event.data);
+      if (msg.type === "pong") {
+        handlePong();
+      } else if (msg.type === "event") {
+        emit(msg.channel, msg.payload);
+      } else if (msg.type === "response") {
+        const cb = wsCallbacks.get(msg.id);
+        if (cb) {
+          if (msg.error) cb.reject(new Error(msg.error));
+          else cb.resolve(msg.response);
+          wsCallbacks.delete(msg.id);
+        }
+      }
+    } catch (err) {
+      console.error("Failed to parse WS message", err);
+    }
+  };
+
+  socket.onclose = (event) => {
+    if (socket !== ws) return;
+    if (event.code === 4001) {
+      authFailed = true;
+      clearConnectTimer();
+      ws = null;
+      detachSocket(socket);
+      stopHeartbeat();
+      clearReconnectTimer();
+      rejectPendingRequests(new Error("Unauthorized"));
+      showWebUIAuthErrorPage();
+      return;
+    }
+    handleSocketDown(socket, opened ? "closed" : "connect-failed");
+  };
+}
+
+/**
+ * 跳过退避立即重连一次（用户点「重新连接」/ 网络恢复 / 回到前台时）。
+ * 已有连接或正在握手时不做任何事。
+ */
+export function requestReconnectNow(): void {
+  if (!isWebUI || authFailed) return;
+  if (ws && ws.readyState !== WebSocket.CLOSED) return;
+  clearReconnectTimer();
+  openSocket();
+}
+
+/** 回到前台 / 页面恢复：补一次心跳检查，或从退避里立刻重连。 */
+function checkConnectionOnResume(): void {
+  if (document.hidden || authFailed) return;
+  if (getWebUIConnectionState().status === "reconnecting") {
+    requestReconnectNow();
+    return;
+  }
+  const socket = ws;
+  if (!socket) return;
+  if (socket.readyState === WebSocket.CLOSING || socket.readyState === WebSocket.CLOSED) {
+    handleSocketDown(socket, "closed");
+    return;
+  }
+  // 还在握手时不要误判：交给 onopen / onerror 自己收尾。
+  if (socket.readyState !== WebSocket.OPEN) return;
+  sendHeartbeatPing(WS_RESUME_TIMEOUT_MS);
 }
 
 /** WebUI 模式下 URL 是否缺少 token（由 main.tsx 在挂载 App 前拦截，避免页面空转）。 */
@@ -161,105 +377,29 @@ export const webUIMissingToken = (() => {
   return !new URLSearchParams(window.location.search).get("token");
 })();
 
-if (isWebUI) {
-  const urlParams = new URLSearchParams(window.location.search);
-  const token = urlParams.get("token");
-
-  if (token) {
-    // 同源 + 固定路径 /ws：dev 下由 Vite dev server 的 server.proxy 转发到 backend；
-    // 生产下 backend 的 WebSocketServer 也只挂 /ws。这样隧道只需要暴露页面入口，
-    // 不再要求 backend 端口可直连。
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${proto}//${window.location.host}/ws?token=${token}`;
-    ws = new WebSocket(wsUrl);
-
-    let connectTimer: number | null = null;
-    let opened = false;
-
-    wsReadyPromise = new Promise((resolve, reject) => {
-      rejectWsReady = reject;
-      ws!.onopen = () => {
-        opened = true;
-        rejectWsReady = null;
-        if (connectTimer !== null) {
-          window.clearTimeout(connectTimer);
-          connectTimer = null;
-        }
-        resolve();
-        startHeartbeat();
-      };
-      ws!.onerror = (err) => {
-        reject(err);
-        if (connectTimer !== null) {
-          window.clearTimeout(connectTimer);
-          connectTimer = null;
-        }
-        // 首次连接失败时某些浏览器不一定再给 close 事件，这里直接标记断开。
-        if (ws?.readyState !== WebSocket.OPEN) {
-          handleWebUISocketDown(opened ? "error" : "connect-failed");
-        }
-      };
-    });
-    // 避免无人 await 时产生 unhandled rejection（invokeIPC 仍会各自 await 到它）。
-    void wsReadyPromise.catch(() => {});
-    connectTimer = window.setTimeout(() => {
-      connectTimer = null;
-      if (ws && ws.readyState !== WebSocket.OPEN) handleWebUISocketDown("connect-failed");
-    }, WS_CONNECT_TIMEOUT_MS);
-
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.type === "pong") {
-          handlePong();
-        } else if (msg.type === "event") {
-          emit(msg.channel, msg.payload);
-        } else if (msg.type === "response") {
-          const cb = wsCallbacks.get(msg.id);
-          if (cb) {
-            if (msg.error) cb.reject(new Error(msg.error));
-            else cb.resolve(msg.response);
-            wsCallbacks.delete(msg.id);
-          }
-        }
-      } catch (err) {
-        console.error("Failed to parse WS message", err);
-      }
-    };
-
-    ws.onclose = (event) => {
-      if (event.code === 4001) {
-        stopHeartbeat();
-        for (const cb of wsCallbacks.values()) cb.reject(new Error("Unauthorized"));
-        wsCallbacks.clear();
-        showWebUIAuthErrorPage();
-        return;
-      }
-      handleWebUISocketDown("closed");
-    };
-
-    // 回到前台时检查连接是否还活着：后台期间心跳定时器被抑制，半开连接靠这里发现。
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) return;
-      if (!ws) return;
-      if (ws.readyState === WebSocket.CLOSING || ws.readyState === WebSocket.CLOSED) {
-        handleWebUISocketDown("closed");
-        return;
-      }
-      // 还在首连握手时不要误判：交给 onopen / onerror 自己收尾。
-      if (ws.readyState !== WebSocket.OPEN) return;
-      if (getWebUIConnectionState().status === "disconnected") return;
-      sendHeartbeatPing(WS_RESUME_TIMEOUT_MS);
-    });
-  } else {
-    console.error("WebUI mode: No token found in URL");
-  }
+if (isWebUI && readWebUIToken()) {
+  openSocket();
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) checkConnectionOnResume();
+  });
+  window.addEventListener("online", () => {
+    if (getWebUIConnectionState().status === "reconnecting") {
+      requestReconnectNow();
+      return;
+    }
+    // 网络恢复时连接可能已经半开：立刻发一次心跳确认，别等下一个 20s 周期。
+    const socket = ws;
+    if (socket && socket.readyState === WebSocket.OPEN) sendHeartbeatPing(WS_RESUME_TIMEOUT_MS);
+  });
+  window.addEventListener("pageshow", () => {
+    checkConnectionOnResume();
+  });
 }
 
 async function invokeIPC(channel: unknown, params?: unknown): Promise<unknown> {
-  if (isWebUI && ws) {
-    // 已断开时立刻失败，不能把请求发到已关闭的 socket 上永挂（send 会被静默丢弃）。
-    if (getWebUIConnectionState().status === "disconnected") {
+  if (isWebUI) {
+    // 重连期间立刻失败：请求属于断掉的那条连接，不能挂在等不到响应的 socket 上。
+    if (getWebUIConnectionState().status === "reconnecting") {
       throw new Error("Connection to Fello was lost.");
     }
     try {
@@ -267,14 +407,15 @@ async function invokeIPC(channel: unknown, params?: unknown): Promise<unknown> {
     } catch {
       throw new Error("Failed to connect to Fello.");
     }
-    if (ws.readyState !== WebSocket.OPEN) {
+    const socket = ws;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
       throw new Error("Connection to Fello was lost.");
     }
     return new Promise((resolve, reject) => {
       const id = ++msgId;
       wsCallbacks.set(id, { resolve, reject });
       try {
-        ws!.send(JSON.stringify({ type: "request", id, channel, params }));
+        socket.send(JSON.stringify({ type: "request", id, channel, params }));
       } catch (error) {
         wsCallbacks.delete(id);
         reject(error);
@@ -283,42 +424,6 @@ async function invokeIPC(channel: unknown, params?: unknown): Promise<unknown> {
   }
   // @ts-ignore
   return bridge.invoke(channel, params);
-}
-
-/**
- * 探测 WebUI 后端是否可达（只建一条临时 WS，不替换当前连接）：
- * - ok：后端与 token 都正常，可以整页 reload 重新初始化；
- * - unauthorized：token 失效（4001），应展示鉴权错误页；
- * - unreachable：网络 / 隧道 / 后端仍不可用。
- */
-export function probeWebUIConnection(): Promise<"ok" | "unauthorized" | "unreachable"> {
-  if (!isWebUI) return Promise.resolve("unreachable");
-  const token = new URLSearchParams(window.location.search).get("token");
-  if (!token) return Promise.resolve("unauthorized");
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const url = proto + "//" + window.location.host + "/ws?token=" + encodeURIComponent(token);
-  return new Promise((resolve) => {
-    let settled = false;
-    const socket = new WebSocket(url);
-    const finish = (result: "ok" | "unauthorized" | "unreachable"): void => {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timer);
-      socket.onopen = null;
-      socket.onclose = null;
-      socket.onerror = null;
-      try {
-        socket.close();
-      } catch {
-        // ignore
-      }
-      resolve(result);
-    };
-    const timer = window.setTimeout(() => finish("unreachable"), WS_PROBE_TIMEOUT_MS);
-    socket.onopen = () => finish("ok");
-    socket.onclose = (event) => finish(event.code === 4001 ? "unauthorized" : "unreachable");
-    socket.onerror = () => finish("unreachable");
-  });
 }
 
 export const request = new Proxy(

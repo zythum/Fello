@@ -1374,6 +1374,7 @@
     "noTasksDesc": "暂无运行记录。点击「立即触发」开始第一次运行。",
     "prompt": "提示词",
     "promptPlaceholder": "智能体需要执行什么任务？",
+    "refresh": "刷新",
     "remainingRuns": "执行次数",
     "remainingRunsCount": "剩余 {{count}} 次",
     "remainingRunsDesc": "留空为不限次数",
@@ -1482,9 +1483,9 @@
     "authErrorTitle": "访问链接无效或已过期",
     "authErrorBody": "此 Fello WebUI 访问链接无效或已过期。请在 Fello 的「设置 → WebUI」中重新扫码，或复制最新的访问地址后打开。",
     "connectionLostTitle": "与 Fello 的连接已断开",
-    "connectionLostBody": "请确认 Fello 正在运行、网络或隧道可用，然后重新连接。",
-    "connectionLostUnreachable": "仍无法连接到 Fello。请确认 Fello 正在运行、网络或隧道可用后再试。",
-    "connectionLostReconnect": "重新连接",
+    "connectionLostBody": "正在自动重新连接，无需刷新页面。",
+    "connectionLostUnreachable": "仍无法连接到 Fello。请确认 Fello 正在运行、网络或隧道可用，我们会继续自动重试。",
+    "connectionLostReconnect": "立即重连",
     "connectionLostReconnecting": "正在重连…"
   }
 }

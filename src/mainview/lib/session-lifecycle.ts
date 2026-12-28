@@ -120,8 +120,12 @@ export function clearSessionConnectionError(sessionId: string): void {
   store.updateSessionState(sessionId, () => ({ connectionError: null }));
 }
 
-function restoreSessionHistory(sessionId: string, keepLoading: boolean): Promise<Set<string>> {
-  return sessionHistoryController(sessionId).loadInitial({ keepLoading });
+function restoreSessionHistory(
+  sessionId: string,
+  keepLoading: boolean,
+  preserveSegments = false,
+): Promise<Set<string>> {
+  return sessionHistoryController(sessionId).loadInitial({ keepLoading, preserveSegments });
 }
 
 export function loadPreviousSessionHistory(sessionId: string): Promise<boolean> {
@@ -133,11 +137,13 @@ export function loadPreviousSessionHistory(sessionId: string): Promise<boolean> 
 export interface LoadSessionOptions {
   force?: boolean;
   loadHistory?: boolean;
+  /** 重连重同步用：保留之前翻页加载的更早历史分段，只替换最新快照。 */
+  preserveSegments?: boolean;
 }
 
 export async function loadSession(
   sessionId: string,
-  { force = false, loadHistory = false }: LoadSessionOptions = {},
+  { force = false, loadHistory = false, preserveSegments = false }: LoadSessionOptions = {},
 ): Promise<void> {
   return withSessionLifecycleLock(sessionId, "load", async () => {
     let loadingStarted = false;
@@ -154,7 +160,9 @@ export async function loadSession(
       // 历史读盘与 agent 连接互不依赖：并行发起，历史可以立刻显示。
       // keepLoading=true 让连接期间到达的通知继续排队，等两边都结束后统一收尾，
       // 避免「历史重放」与实时通知交错造成重复/丢失。
-      const historyPromise = loadHistory ? restoreSessionHistory(sessionId, true) : null;
+      const historyPromise = loadHistory
+        ? restoreSessionHistory(sessionId, true, preserveSegments)
+        : null;
 
       let connectionError: unknown = null;
       try {
@@ -187,6 +195,18 @@ export async function loadSession(
       throw error;
     }
   });
+}
+
+/**
+ * WebUI 断线重连后的单会话重同步：断线期间丢掉的 session-update 事件不再单独补发，
+ * 直接重读最新历史快照（服务端把流式通知逐条落盘，快照即当前全量）。
+ *
+ * 复用首次加载流程：顺带把断线时失败了的 agent 连接 / 历史读盘重试一遍。
+ * 草稿、附件、待发队列、ask-user 等由 store 原样保留；preserveSegments 保住之前
+ * 翻页加载过的更早历史分段。
+ */
+export async function resyncSession(sessionId: string): Promise<void> {
+  await loadSession(sessionId, { loadHistory: true, preserveSegments: true });
 }
 
 export interface RestartSessionOptions {

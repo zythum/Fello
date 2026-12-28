@@ -89,7 +89,42 @@ export function createWebUIModule(): WebUIModule {
   const connectedClients = new Set<WebSocket>();
   const clientIdsBySocket = new WeakMap<WebSocket, string>();
 
+  /**
+   * 断线后延迟回收终端：WebUI 断线多半只是隧道 / 网络抖动，或者用户切到别的 App 一会儿
+   * 再切回来（移动端页面被后台挂起，重连可能拖好几分钟），客户端都会自动重连。
+   * 立刻杀终端会变成「只是掉了一下线，终端全没了」。同一个 clientId 在宽限期内
+   * 重新连上就取消回收。
+   */
+  const TERMINAL_RECONNECT_GRACE_MS = 15 * 60_000;
+  const pendingTerminalKills = new Map<string, ReturnType<typeof setTimeout>>();
+
   const COOKIE_NAME = "fello_token";
+
+  /** 是否还有存活连接属于这个 clientId（重连后的新 socket 也算）。 */
+  function hasLiveClient(clientId: string): boolean {
+    for (const socket of connectedClients) {
+      if (clientIdsBySocket.get(socket) === clientId) return true;
+    }
+    return false;
+  }
+
+  function cancelPendingTerminalKill(clientId: string): void {
+    const timer = pendingTerminalKills.get(clientId);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    pendingTerminalKills.delete(clientId);
+  }
+
+  function scheduleTerminalKill(clientId: string): void {
+    cancelPendingTerminalKill(clientId);
+    const timer = setTimeout(() => {
+      pendingTerminalKills.delete(clientId);
+      // 宽限期里同一个客户端又连上了：终端保持存活。
+      if (hasLiveClient(clientId)) return;
+      void backendHandlers?.killTerminalsByClient({ clientId }, { transport: "internal" });
+    }, TERMINAL_RECONNECT_GRACE_MS);
+    pendingTerminalKills.set(clientId, timer);
+  }
 
   /** Extract token from Cookie header. */
   function getTokenFromCookie(req: {
@@ -488,6 +523,14 @@ export function createWebUIModule(): WebUIModule {
 
       connectedClients.add(ws);
 
+      // 客户端把 clientId 放在 query 里：建连即可识别，重连后终端归属不变，
+      // 也不必等一条 registerClient 请求才登记（registerClient 仍然兼容保留）。
+      const initialClientId = url.searchParams.get("clientId");
+      if (initialClientId) {
+        clientIdsBySocket.set(ws, initialClientId);
+        cancelPendingTerminalKill(initialClientId);
+      }
+
       // 心跳：间隔内没有收到 pong 就判死并终止连接（浏览器会收到 onclose，前端据此提示）。
       let alive = true;
       const heartbeat = setInterval(() => {
@@ -545,8 +588,16 @@ export function createWebUIModule(): WebUIModule {
         clearInterval(heartbeat);
         connectedClients.delete(ws);
         const clientId = clientIdsBySocket.get(ws);
-        if (clientId) {
+        if (!clientId) return;
+        // WebUI 已被主动关闭：客户端不会再重连，不等宽限期直接回收终端。
+        if (!isEnabled) {
+          cancelPendingTerminalKill(clientId);
           void backendHandlers?.killTerminalsByClient({ clientId }, { transport: "internal" });
+          return;
+        }
+        // 断线不立刻杀终端：客户端在宽限期内自动重连（同一 clientId）时终端保留。
+        if (!hasLiveClient(clientId)) {
+          scheduleTerminalKill(clientId);
         }
       });
     });
@@ -583,6 +634,12 @@ export function createWebUIModule(): WebUIModule {
       client.close();
     }
     connectedClients.clear();
+
+    // 主动停止 WebUI 不会再有重连：不再等 15 分钟宽限期，立刻回收还在等回收的终端。
+    for (const clientId of [...pendingTerminalKills.keys()]) {
+      cancelPendingTerminalKill(clientId);
+      void backendHandlers?.killTerminalsByClient({ clientId }, { transport: "internal" });
+    }
 
     if (wss) {
       wss.close();
