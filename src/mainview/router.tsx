@@ -85,6 +85,10 @@ const SkillsSh = lazyNamed(
   () => import("./components/skills/skills-sh/skills-skills-sh"),
   "SkillsSh",
 );
+const SkillsSkillhub = lazyNamed(
+  () => import("./components/skills/skillhub/skills-skillhub"),
+  "SkillsSkillhub",
+);
 const Automation = lazyNamed(() => import("./components/automation/automation"), "Automation");
 const Schedule = lazyNamed(() => import("./components/automation/schedule/schedule"), "Schedule");
 const Task = lazyNamed(() => import("./components/automation/task/task"), "Task");
@@ -203,6 +207,7 @@ export function AppRouter() {
           <Route path="/skills" element={<SkillsLayout />}>
             <Route path="installed" element={<SkillsInstalled />} />
             <Route path="skills-sh" element={<SkillsSh />} />
+            <Route path="skillhub" element={<SkillsSkillhub />} />
           </Route>
           <Route path="/automation" element={<Automation />} />
           <Route path="/automation/schedule/:scheduleId" element={<Schedule />}>

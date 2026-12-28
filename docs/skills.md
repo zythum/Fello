@@ -2,7 +2,7 @@
 
 ## 概述
 
-**Skills** 是 Fello 中的 Agent 技能系统。用户可以在本地创建或从 [skills.sh](https://www.skills.sh) 市场安装 Skills，Agent 通过 MCP 工具查询和激活这些技能，获取执行特定任务的 instructions 和辅助文件。
+**Skills** 是 Fello 中的 Agent 技能系统。用户可以在本地创建或从 [skills.sh](https://www.skills.sh)、[SkillHub](https://skillhub.cn) 两个市场安装 Skills，Agent 通过 MCP 工具查询和激活这些技能，获取执行特定任务的 instructions 和辅助文件。
 
 Skills 支持两种作用域级别：
 
@@ -358,5 +358,5 @@ Skills 使用 `TEMP_DIR`（`~/.fello/temp/`）存放初始 catalog 快照。MCP 
 | `src/shared/schema.ts` | Shared | `Feature` 枚举、`SkillInfo` 接口 |
 | `src/shared/constants.ts` | Shared | `ALL_FEATURES`、`FEATURE_I18N_KEYS` |
 | `src/mainview/components/session/chat/chat-input.tsx` | Frontend | @mention 补全中展示 Skills |
-| `src/mainview/components/skills/` | Frontend | Skills 管理页面（已安装列表 + skills.sh 市场） |
+| `src/mainview/components/skills/` | Frontend | Skills 管理页面（已安装列表 + skills.sh / SkillHub 市场） |
 | `src/mainview/components/sidebar/new-session-dialog.tsx` | Frontend | 新会话对话框中的 feature 开关 |

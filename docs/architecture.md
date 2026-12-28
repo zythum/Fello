@@ -98,7 +98,7 @@
 - **`src/backend/agent/agent-terminal-manager.ts`**：管理 Agent 请求创建的独立终端进程
 - **`src/backend/agent/resolve-agent-info.ts`**：Agent 配置解析（Stdio/API 类型校验，被 backend 和 automation 共享）
 - **`src/backend/webui.ts`**：WebUI 模式下的 WebSocket 及 HTTP 静态服务
-- **`src/backend/skills.ts`**：Skills 目录扫描、解析、skills.sh 市场搜索与安装、Socket 路由注册（`registerSkillsRoute`/`buildSkillsMcpServer`）
+- **`src/backend/skills.ts`**：Skills 目录扫描、解析、skills.sh 与 SkillHub 市场搜索与安装、Socket 路由注册（`registerSkillsRoute`/`buildSkillsMcpServer`）
 - **`src/backend/memory.ts`**：项目级持久记忆模块（语义查询/存储 + memo 事务管理），Socket 路由注册（`memory/query`、`memory/store`、`memo/read`、`memo/touch`、`memo/add`、`memo/delete`、`memo/set-weight`）
 - **`src/backend/image-generation.ts`**：图片生成模块，调用 OpenAI 兼容 API 生成图片，Socket 路由注册（`image-generation/generate`）
 - **`src/backend/temp-cleaner.ts`**：`temp/` 清理器。只看修改时间与大小，24 小时过期、总量超 2 GB 时从旧到新删；启动时异步扫一次，之后每小时一次，退出不清理
@@ -202,7 +202,7 @@
   - `session/detail/detail.tsx`：详情视图容器，根据类型渲染文件预览或终端详情
   - `session/detail/terminal/terminal-detail.tsx`：终端详情展示（xterm.js，含 ResizeObserver 自适应）
   - `settings/`：设置页面（general、advanced、assistant、agents、MCP、WebUI、iLink、snippets、memory、image-generation）；`advanced` 用分隔线与其它设置项隔开，排在列表末尾
-  - `skills/`：Skills 管理页面（已安装列表 + skills.sh 市场）
+  - `skills/`：Skills 管理页面（已安装列表 + skills.sh / SkillHub 市场）
 
 ### MCP 子进程
 

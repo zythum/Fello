@@ -1185,6 +1185,19 @@ export type FelloIPCRequests = {
   };
   /** 下载并安装 Skill */
   installSkillFromSkillsSh: { params: { source: string; slug: string }; response: void };
+  /** 搜索 SkillHub 市场 */
+  searchSkillsFromSkillhub: {
+    params: { query: string };
+    response: Array<{
+      skillId: string;
+      name: string;
+      description: string;
+      author: string;
+      downloads: number;
+    }>;
+  };
+  /** 从 SkillHub 下载并安装 Skill */
+  installSkillFromSkillhub: { params: { slug: string }; response: void };
 
   /** 获取所有会话列表 */
   listSessions: { params: void; response: SessionInfo[] };

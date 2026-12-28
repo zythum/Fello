@@ -65,6 +65,12 @@ export function SkillsLayout() {
       icon: <PackageSearch className="size-4" />,
       label: t("skills.skillsSh.label"),
     },
+    {
+      id: "skillhub",
+      href: "/skills/skillhub",
+      icon: <PackageSearch className="size-4" />,
+      label: t("skills.skillhub.label"),
+    },
   ];
 
   const activeTab =

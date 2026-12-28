@@ -123,6 +123,7 @@
     "darwin-corebluetooth-connected-peripherals-recovery": "^0.1.1",
     "electron-updater": "^6.8.12",
     "es-toolkit": "^1.53.2",
+    "fflate": "^0.8.4",
     "fix-path": "^5.0.0",
     "fuse.js": "^7.5.0",
     "globby": "^16.2.4",

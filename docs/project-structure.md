@@ -99,7 +99,7 @@ fello/
 │   │   ├── utils.ts                  # 后端工具函数（extractErrorMessage）
 │   │   ├── watcher.ts                # 文件系统监控（@parcel/watcher 封装）
 │   │   ├── webui.ts                  # WebUI WebSocket 与 HTTP 服务端实现
-│   │   ├── skills.ts                 # Skills 目录扫描、skills.sh 市场集成、路由注册
+│   │   ├── skills.ts                 # Skills 目录扫描、skills.sh / SkillHub 市场集成、路由注册
 │   │   ├── memory.ts                 # 项目级持久记忆（语义查询/存储 + memo 事务管理）
 │   │   ├── image-generation.ts       # 图片生成模块（OpenAI 兼容 API）
 │   │   ├── toolbox.ts                # 通用工具箱（编码/哈希/时间/UUID/随机数/图片处理/QR 码/音频转写）
@@ -354,6 +354,10 @@ fello/
 │       │   │   ├── skills-layout.tsx     # Skills 页侧边导航布局
 │       │   │   ├── installed/
 │       │   │   │   └── skills-installed.tsx  # 已安装 Skills 列表
+│       │   │   ├── market/
+│       │   │   │   └── skill-market.tsx       # 两个市场共用的搜索/安装页面
+│       │   │   ├── skillhub/
+│       │   │   │   └── skills-skillhub.tsx    # SkillHub 市场浏览与安装
 │       │   │   └── skills-sh/
 │       │   │       └── skills-skills-sh.tsx   # skills.sh 市场浏览与安装
 │       │   ├── global/               # 全局浮层与菜单
@@ -471,7 +475,7 @@ fello/
 - Agent 模型候选：`agent/model-catalog.ts`（API agent 实拉 `/models` 并合并手填列表；stdio agent 取最近会话快照）
 - Agent 终端管理：`agent/agent-terminal-manager.ts`
 - iLink 微信集成：连接管理、消息收发
-- Skills 系统：目录扫描、skills.sh 市场集成、路由注册（`registerSkillsRoute`、`buildSkillsMcpServer`）
+- Skills 系统：目录扫描、skills.sh / SkillHub 市场集成、路由注册（`registerSkillsRoute`、`buildSkillsMcpServer`）
 - 本地 Socket Server：`socket-server.ts`（`generateSocketPath()` 在 Unix-like 系统生成 socket 文件，在 Windows 生成命名管道）
 - 通过 `src/shared/schema.ts` 保持主渲染层 API 契约稳定
 

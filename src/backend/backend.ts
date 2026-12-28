@@ -472,10 +472,16 @@ export function initBackend(
       await rm(skillDir, { recursive: true, force: true });
     },
     async searchSkillsFromSkillsSh({ query }: { query: string }) {
-      return skills.searchSkills(query);
+      return skills.searchSkillsFromSkillsSh(query);
     },
     async installSkillFromSkillsSh({ source, slug }: { source: string; slug: string }) {
-      await skills.installSkill(source, slug);
+      await skills.installSkillFromSkillsSh(source, slug);
+    },
+    async searchSkillsFromSkillhub({ query }: { query: string }) {
+      return skills.searchSkillsFromSkillhub(query);
+    },
+    async installSkillFromSkillhub({ slug }: { slug: string }) {
+      await skills.installSkillFromSkillhub(slug);
     },
 
     // Projects

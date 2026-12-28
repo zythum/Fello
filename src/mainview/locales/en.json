@@ -127,9 +127,24 @@
       "installSuccess": "Skill {{name}} installed",
       "installFailed": "Install failed",
       "noResults": "No skills found",
-      "installs": "{{count}} installs",
+      "metric": "{{count}} installs",
       "installedStatus": "Installed",
-      "authorPrefix": "by "
+      "authorPrefix": "by ",
+      "visitWebsite": "Visit skills.sh"
+    },
+    "skillhub": {
+      "label": "SkillHub",
+      "title": "Discover Skills",
+      "desc": "Explore and install community skills to enhance your agents.",
+      "searchPlaceholder": "Search skills (e.g. pr-review, react-best-practices)...",
+      "install": "Install",
+      "installSuccess": "Skill {{name}} installed",
+      "installFailed": "Install failed",
+      "noResults": "No skills found",
+      "metric": "{{count}} downloads",
+      "installedStatus": "Installed",
+      "authorPrefix": "by ",
+      "visitWebsite": "Visit SkillHub"
     }
   },
   "assistant": {

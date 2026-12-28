@@ -126,9 +126,24 @@
       "installSuccess": "技能 {{name}} 已安装",
       "installFailed": "安装失败",
       "noResults": "未找到相关技能",
-      "installs": "{{count}} 次安装",
+      "metric": "{{count}} 次安装",
       "installedStatus": "已安装",
-      "authorPrefix": "作者: "
+      "authorPrefix": "作者: ",
+      "visitWebsite": "访问 skills.sh 官网"
+    },
+    "skillhub": {
+      "label": "SkillHub",
+      "title": "探索技能",
+      "desc": "浏览并安装社区提供的技能，以增强你的 Agent 能力。",
+      "searchPlaceholder": "搜索技能（例如：pr-review, react-best-practices）...",
+      "install": "安装",
+      "installSuccess": "技能 {{name}} 已安装",
+      "installFailed": "安装失败",
+      "noResults": "未找到相关技能",
+      "metric": "{{count}} 次下载",
+      "installedStatus": "已安装",
+      "authorPrefix": "作者: ",
+      "visitWebsite": "访问 SkillHub 官网"
     }
   },
   "assistant": {

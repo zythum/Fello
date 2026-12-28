@@ -74,8 +74,8 @@ iLink (WeChat) Integration
 
 Skills System
 - Catalog scanning: src/backend/skills.ts (user/project level, fello/agents/claude scopes)
-- skills.sh marketplace integration: search & install
-- UI: src/mainview/components/skills/ (skills-layout, installed/skills-installed, skills-sh/skills-skills-sh)
+- skills.sh & skillhub.cn marketplace integration: search & install (skillhub downloads a zip and unpacks it)
+- UI: src/mainview/components/skills/ (skills-layout, installed/skills-installed, market/skill-market, skills-sh/skills-skills-sh, skillhub/skills-skillhub)
 - Skill files stored under: ~/.fello/skills/, ~/.agents/skills/, ~/.claude/skills/
 
 Dev / Build Commands

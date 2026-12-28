@@ -93,6 +93,8 @@ sendPrompt: {
 | `uninstallSkill` | `{ skillId, projectId? }` | `void` | 卸载 Skill |
 | `searchSkillsFromSkillsSh` | `{ query }` | `Array<...>` | 搜索 skills.sh 市场 |
 | `installSkillFromSkillsSh` | `{ source, slug }` | `void` | 从 skills.sh 安装 |
+| `searchSkillsFromSkillhub` | `{ query }` | `Array<...>` | 搜索 SkillHub 市场 |
+| `installSkillFromSkillhub` | `{ slug }` | `void` | 从 SkillHub 下载 zip 并解包安装 |
 
 ### 项目与会话管理
 
