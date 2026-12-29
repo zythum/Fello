@@ -6,6 +6,7 @@ import { AgentBubble } from "./agent-bubble";
 import { SystemBubble } from "./system-bubble";
 import { PlanBubble } from "./plan-bubble";
 import { SubagentBubble } from "./subagent-bubble";
+import { SessionMessageBubble } from "./session-message-bubble";
 import { CompactionBubble } from "./compaction-bubble";
 import type { BaseBubbleProps } from "./base-bubble";
 import type { ChatMessage } from "../../lib/chat-message";
@@ -45,6 +46,8 @@ export const MessageBubble = memo(function MessageBubble({
           readOnly={readOnly}
         />
       );
+    case "session_message":
+      return <SessionMessageBubble session={session} message={message} />;
     case "compaction":
       return <CompactionBubble session={session} message={message} isStreaming={isStreaming} />;
     default:

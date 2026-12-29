@@ -110,7 +110,7 @@
     }
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "^2.12.0",
+    "@agentclientprotocol/sdk": "^2.16.1",
     "@ai-sdk/mcp": "^2.0.104",
     "@ai-sdk/open-responses": "^2.0.91",
     "@ai-sdk/openai-compatible": "^3.0.94",

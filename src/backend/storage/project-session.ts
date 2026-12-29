@@ -17,7 +17,6 @@ import { parseTaskProjectId } from "../../shared/task-project";
 import { store as automationStore } from "../automation/store";
 import { assistantWorkspacePath, loadAssistantConfig } from "../../assistant/config";
 import type { AvailableCommand, InitializeResponse, UsageUpdate } from "@agentclientprotocol/sdk";
-import type { Usage } from "@agentclientprotocol/sdk/unstable";
 
 import { PROJECTS_DIR } from "./constant";
 
@@ -39,7 +38,6 @@ interface SessionMeta {
   connectionStatus: "disconnected" | "connecting" | "connected";
   availableCommands: AvailableCommand[];
   usage: UsageUpdate | null;
-  lastTurnUsage: Usage | null;
 
   // === 需要存的 ===
   id: string;
@@ -140,7 +138,6 @@ const sessionMetaMemo = (() => {
             connectionStatus: "disconnected",
             availableCommands: [],
             usage: null,
-            lastTurnUsage: null,
             id,
             title,
             user_title,
@@ -183,14 +180,7 @@ function writeSessionMeta(meta: SessionMeta) {
   writeFileSync(
     meta.filename,
     JSON.stringify(
-      omit(meta, [
-        "filename",
-        "isStreaming",
-        "connectionStatus",
-        "availableCommands",
-        "usage",
-        "lastTurnUsage",
-      ]),
+      omit(meta, ["filename", "isStreaming", "connectionStatus", "availableCommands", "usage"]),
       null,
       2,
     ),
@@ -318,7 +308,6 @@ export function createSession(
     connectionStatus: "disconnected",
     availableCommands: [],
     usage: null,
-    lastTurnUsage: null,
     id: id,
     title: normalizeSessionTitle(updates?.title ?? ""),
     agent_id: agentId,
@@ -354,7 +343,6 @@ export function updateSession(
     initializeInfo: InitializeResponse | null;
     availableCommands: AvailableCommand[];
     usage: UsageUpdate | null;
-    lastTurnUsage: Usage | null;
     isStreaming: boolean;
     connectionStatus: "disconnected" | "connecting" | "connected";
   }>,
@@ -378,7 +366,6 @@ export function updateSession(
   if (updates.initializeInfo !== undefined) meta.initialize_info = updates.initializeInfo;
   if (updates.availableCommands !== undefined) meta.availableCommands = updates.availableCommands;
   if (updates.usage !== undefined) meta.usage = updates.usage;
-  if (updates.lastTurnUsage !== undefined) meta.lastTurnUsage = updates.lastTurnUsage;
 
   if (updateTime) {
     meta.updated_at = Date.now();
@@ -423,7 +410,6 @@ export function listSessions(): SessionInfo[] {
         initializeInfo: meta.initialize_info ?? null,
         availableCommands: meta.availableCommands,
         usage: meta.usage,
-        lastTurnUsage: meta.lastTurnUsage,
         isStreaming: meta.isStreaming,
         connectionStatus: meta.connectionStatus,
       });
@@ -459,7 +445,6 @@ export function getSession(sessionId: string): SessionInfo | null {
     initializeInfo: meta.initialize_info ?? null,
     availableCommands: meta.availableCommands,
     usage: meta.usage,
-    lastTurnUsage: meta.lastTurnUsage,
     isStreaming: meta.isStreaming,
     connectionStatus: meta.connectionStatus,
   };

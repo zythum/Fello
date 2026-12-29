@@ -18,15 +18,15 @@ export function UsageButton({
 }) {
   const { t } = useTranslation();
   const configuredAgents = useAppStore((s) => s.configuredAgents);
-  const { lastTurnUsage, usage } = session;
+  const { usage } = session;
+  // 「查看明细」只对 Fello 自己的 api-agent 有意义：它同进程，直接把每轮用量与本地
+  // breakdown 交给后端（不走 ACP），stdio 第三方 agent 没有这份数据。
   const isApiAgent = configuredAgents.some(
     (agent) => agent.id === session.agentId && agent.type === "api",
   );
 
-  const hasData = usage || lastTurnUsage;
-
   // The assistant always exposes memory actions from this panel, even before the first usage arrives.
-  if (!hasData && !onOpenMemory && !onDreamNow) return null;
+  if (!usage && !onOpenMemory && !onDreamNow) return null;
 
   const pct = usage?.size ? (usage.used / usage.size) * 100 : 0;
   const pctColor = pct > 90 ? "bg-red-500" : pct > 75 ? "bg-amber-500" : "bg-primary";
@@ -79,37 +79,6 @@ export function UsageButton({
                   )}
                 </div>
               )}
-
-              {/* Last turn usage */}
-              {lastTurnUsage && (
-                <div>
-                  <div className="border-t border-border/50 pt-3">
-                    <div className="font-semibold text-foreground/80 mb-2">
-                      {t("chatHeader.lastTurn")}
-                    </div>
-                    <div className="space-y-1 text-[0.6875rem]">
-                      <Row label={t("chatHeader.input")} value={lastTurnUsage.inputTokens} />
-                      <Row label={t("chatHeader.output")} value={lastTurnUsage.outputTokens} />
-                      <Row label={t("chatHeader.total")} value={lastTurnUsage.totalTokens} bold />
-                      {lastTurnUsage.thoughtTokens != null && (
-                        <Row label={t("chatHeader.thought")} value={lastTurnUsage.thoughtTokens} />
-                      )}
-                      {lastTurnUsage.cachedReadTokens != null && (
-                        <Row
-                          label={t("chatHeader.cacheRead")}
-                          value={lastTurnUsage.cachedReadTokens}
-                        />
-                      )}
-                      {lastTurnUsage.cachedWriteTokens != null && (
-                        <Row
-                          label={t("chatHeader.cacheWrite")}
-                          value={lastTurnUsage.cachedWriteTokens}
-                        />
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
               {isApiAgent && (
                 <PopoverPrimitive.Close
                   className={buttonVariants({
@@ -157,18 +126,5 @@ export function UsageButton({
         </PopoverPrimitive.Positioner>
       </PopoverPrimitive.Portal>
     </PopoverPrimitive.Root>
-  );
-}
-
-function Row({ label, value, bold }: { label: string; value: number; bold?: boolean }) {
-  return (
-    <div className="flex justify-between">
-      <span className="text-muted-foreground">{label}</span>
-      <span
-        className={`font-mono tabular-nums ${bold ? "font-semibold text-foreground/90" : "text-muted-foreground"}`}
-      >
-        {value.toLocaleString()}
-      </span>
-    </div>
   );
 }

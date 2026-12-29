@@ -6,12 +6,17 @@ import type {
   Plan,
   CompactionUpdate,
   CompactionSummaryChunk,
+  SubagentUpdate as AcpSubagentUpdate,
+  SessionMessage as AcpSessionMessage,
+  SessionMessageChunk,
 } from "@agentclientprotocol/sdk";
-import type { SessionNotificationFelloExt, SubagentUpdate } from "../../shared/schema";
+import type { SessionNotificationFelloExt, LegacySubagentUpdate } from "../../shared/schema";
+import { subagentStatusFromState } from "../../shared/subagent";
 import type { SessionState } from "../store";
 import type {
   ToolCallMessage,
   SubagentMessage,
+  SessionMessage,
   ChatMessage,
   PlanMessage,
   CompactionMessage,
@@ -345,9 +350,76 @@ function calculatePlan(
   });
 }
 
+/**
+ * 取得（不存在则创建）子代理消息，并把主消息列表里的引用同步成同一对象。
+ * 必须在 `produce` 的 draft 回调里调用。
+ */
+function ensureSubagentMessage(
+  state: SessionState,
+  childSessionId: string,
+  displayId: string,
+  receivedAt: number,
+): SubagentMessage {
+  let message: SubagentMessage | undefined = state.activeSubagents.get(childSessionId);
+  if (!message) {
+    message = {
+      role: "subagent",
+      sessionId: childSessionId,
+      name: "",
+      prompt: "",
+      status: "pending",
+      messages: [],
+      displayId,
+      receivedAt,
+    };
+    state.activeSubagents.set(childSessionId, message);
+  }
+
+  const messages = state.messages;
+  const idx = messages.findIndex((m) => m.role === "subagent" && m.sessionId === childSessionId);
+  if (idx !== -1) {
+    messages[idx] = message;
+  } else {
+    messages.push(message);
+  }
+  return message;
+}
+
+/**
+ * ACP `subagent_update` → upsert 一个 SubagentMessage（父会话上发的子会话通告）。
+ *
+ * patch 语义：省略的字段保持不变，`null` 清空。`title` 对 UI 的 name、`description`
+ * 对 UI 的 prompt 引用，`state` 决定状态图标（转换见 shared/subagent.ts）。
+ * 同一个子会话的后续更新复用同一条消息，不新建。
+ */
+function calculateSubagentUpdate(
+  state: SessionState,
+  update: AcpSubagentUpdate,
+  displayId: string,
+  receivedAt: number,
+): SessionState {
+  return produce(state, (state) => {
+    const message = ensureSubagentMessage(state, update.sessionId, displayId, receivedAt);
+    if (Object.prototype.hasOwnProperty.call(update, "title")) {
+      message.name = update.title ?? "";
+    }
+    if (Object.prototype.hasOwnProperty.call(update, "description")) {
+      message.prompt = update.description ?? "";
+    }
+    if (Object.prototype.hasOwnProperty.call(update, "state")) {
+      message.status = subagentStatusFromState(update.state);
+    }
+  });
+}
+
+/**
+ * 旧版 Fello 私有 subagent 事件（`session_info_update._meta.fello.update`）→
+ * upsert 一个 SubagentMessage。仅用于回放旧会话落盘的历史消息，新协议走
+ * `calculateSubagentUpdate`。
+ */
 function calculateSubagent(
   state: SessionState,
-  update: SubagentUpdate,
+  update: LegacySubagentUpdate,
   displayId: string,
   receivedAt: number,
 ): SessionState {
@@ -386,6 +458,103 @@ function calculateSubagent(
       messages[idx] = message;
     } else {
       messages.push(message);
+    }
+  });
+}
+
+/**
+ * 跨会话消息的目标容器：主会话落 state.messages，子会话落子代理的 messages。
+ * 子代理还没被 subagent_update 通告时先建一个占位，避免丢消息。
+ */
+function sessionMessageTarget(
+  state: SessionState,
+  subSessionId: string | null,
+  displayId: string,
+  receivedAt: number,
+): ChatMessage[] {
+  if (!subSessionId) return state.messages;
+  const subagent = ensureSubagentMessage(state, subSessionId, displayId, receivedAt);
+  return subagent.messages;
+}
+
+function findSessionMessage(list: ChatMessage[], messageId: string): SessionMessage | undefined {
+  return list.find(
+    (m): m is SessionMessage => m.role === "session_message" && m.messageId === messageId,
+  );
+}
+
+/**
+ * ACP `session_message`（会话间消息 upsert）→ upsert 一条 SessionMessage。
+ * 参与者是 patch 语义（省略保持、null 清空）；content 为 null / [] 清空，
+ * 非空整体替换，省略保持。
+ */
+function calculateSessionMessage(
+  state: SessionState,
+  subSessionId: string | null,
+  update: AcpSessionMessage,
+  displayId: string,
+  receivedAt: number,
+): SessionState {
+  return produce(state, (state) => {
+    const list = sessionMessageTarget(state, subSessionId, displayId, receivedAt);
+    let message = findSessionMessage(list, update.messageId);
+    if (!message) {
+      message = {
+        role: "session_message",
+        messageId: update.messageId,
+        senderSessionId: null,
+        recipientSessionId: null,
+        contents: [],
+        displayId,
+        receivedAt,
+      };
+      list.push(message);
+    }
+    if (Object.prototype.hasOwnProperty.call(update, "senderSessionId")) {
+      message.senderSessionId = update.senderSessionId ?? null;
+    }
+    if (Object.prototype.hasOwnProperty.call(update, "recipientSessionId")) {
+      message.recipientSessionId = update.recipientSessionId ?? null;
+    }
+    if (Object.prototype.hasOwnProperty.call(update, "content")) {
+      message.contents = update.content ?? [];
+    }
+  });
+}
+
+/**
+ * ACP `session_message_chunk` → 往对应 SessionMessage 追加一个内容块。
+ * chunk 可能先于 upsert 到达（协议允许），此时先按 messageId 建占位条目。
+ */
+function calculateSessionMessageChunk(
+  state: SessionState,
+  subSessionId: string | null,
+  update: SessionMessageChunk,
+  displayId: string,
+  receivedAt: number,
+): SessionState {
+  return produce(state, (state) => {
+    const list = sessionMessageTarget(state, subSessionId, displayId, receivedAt);
+    let message = findSessionMessage(list, update.messageId);
+    if (!message) {
+      message = {
+        role: "session_message",
+        messageId: update.messageId,
+        senderSessionId: null,
+        recipientSessionId: null,
+        contents: [],
+        displayId,
+        receivedAt,
+      };
+      list.push(message);
+    }
+
+    const block = update.content;
+    const last = message.contents[message.contents.length - 1];
+    if (last && last.type === "text" && block.type === "text") {
+      last.text += block.text;
+    } else {
+      message.contents.push(block);
     }
   });
 }
@@ -555,6 +724,30 @@ export function reduceSessionNotification(
 
     case "compaction_summary_chunk":
       nextState = calculateCompactionSummaryChunk(currentState, update, displayId, receivedAt);
+      break;
+
+    case "subagent_update":
+      nextState = calculateSubagentUpdate(currentState, update, displayId, receivedAt);
+      break;
+
+    case "session_message":
+      nextState = calculateSessionMessage(
+        currentState,
+        subSessionId,
+        update,
+        displayId,
+        receivedAt,
+      );
+      break;
+
+    case "session_message_chunk":
+      nextState = calculateSessionMessageChunk(
+        currentState,
+        subSessionId,
+        update,
+        displayId,
+        receivedAt,
+      );
       break;
 
     case "session_info_update":

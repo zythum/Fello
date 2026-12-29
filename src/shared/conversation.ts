@@ -1,5 +1,6 @@
 import type { ContentBlock, Plan, ToolCallContent } from "@agentclientprotocol/sdk";
 import type { SessionNotificationFelloExt } from "./schema";
+import { subagentStatusFromState } from "./subagent";
 
 /**
  * A conversation is the view a reader (a human or the assistant) gets of an ACP
@@ -79,12 +80,28 @@ export type ConversationSubagentEntry = {
   entries: ConversationEntry[];
 };
 
+/**
+ * 会话之间的消息（ACP `session_message` / `session_message_chunk`），例如父会话
+ * 发给子代理的任务 prompt。`id` 是该消息在所在会话 transcript 内的 messageId。
+ */
+export type ConversationSessionMessageEntry = {
+  kind: "session_message";
+  index: number;
+  id: string;
+  at: number;
+  messageId: string;
+  senderSessionId: string | null;
+  recipientSessionId: string | null;
+  content: ContentBlock[];
+};
+
 export type ConversationEntry =
   | ConversationTextEntry
   | ConversationToolEntry
   | ConversationPlanEntry
   | ConversationCompactionEntry
-  | ConversationSubagentEntry;
+  | ConversationSubagentEntry
+  | ConversationSessionMessageEntry;
 
 export type ConversationTurn = {
   /** Id of the prompt that started the turn. `prelude` covers notifications before the first prompt. */
@@ -160,9 +177,26 @@ function toolResultText(content: ToolCallContent[] | null): string | null {
   return parts.length > 0 ? parts.join("\n") : null;
 }
 
-function subagentUpdate(
-  update: SessionNotificationFelloExt["update"],
-): { sessionId: string; name?: string; prompt?: string; status?: string } | null {
+type SubagentPatch = { sessionId: string; name?: string; prompt?: string; status?: string };
+
+/**
+ * 取一条通知里的子代理补丁：
+ * - ACP 标准 `subagent_update`：`title` → name、`description` → prompt、`state` → status；
+ *   都是 patch 语义（省略的字段不出现）。
+ * - 旧版 Fello 私有 addon（`session_info_update._meta.fello.update`），只用于回放旧历史。
+ */
+function subagentUpdate(update: SessionNotificationFelloExt["update"]): SubagentPatch | null {
+  if (update.sessionUpdate === "subagent_update") {
+    const patch: SubagentPatch = { sessionId: update.sessionId };
+    if (Object.prototype.hasOwnProperty.call(update, "title")) patch.name = update.title ?? "";
+    if (Object.prototype.hasOwnProperty.call(update, "description")) {
+      patch.prompt = update.description ?? "";
+    }
+    if (Object.prototype.hasOwnProperty.call(update, "state")) {
+      patch.status = subagentStatusFromState(update.state);
+    }
+    return patch;
+  }
   const addon = update._meta?.fello?.update;
   if (!addon || addon.sessionUpdate !== "subagent_update") return null;
   if (typeof addon.sessionId !== "string" || !addon.sessionId) return null;
@@ -189,6 +223,7 @@ export function buildConversationTurns(
   const seenDisplayIds = new Set<string>();
   const tools = new Map<string, ConversationToolEntry>();
   const compactions = new Map<string, ConversationCompactionEntry>();
+  const sessionMessages = new Map<string, ConversationSessionMessageEntry>();
   let subagents = new Map<string, ConversationSubagentEntry>();
   let activeSubagent: ConversationSubagentEntry | null = null;
   let current: TurnDraft | null = null;
@@ -216,6 +251,7 @@ export function buildConversationTurns(
     subagents = new Map();
     tools.clear();
     compactions.clear();
+    sessionMessages.clear();
     return current;
   };
 
@@ -258,6 +294,35 @@ export function buildConversationTurns(
     };
     turn.entries.push(created);
     subagents.set(sessionId, created);
+    return created;
+  };
+
+  /**
+   * 取（不存在则按 messageId 建）一条跨会话消息条目。
+   * 同一个 messageId 在父、子两个 transcript 里会各有一条（互链的进出两视图），
+   * 所以 map 的键带上所在会话的 sessionId。
+   */
+  const openSessionMessage = (
+    messageId: string,
+    containerSessionId: string,
+    entries: ConversationEntry[],
+    at: number,
+  ): ConversationSessionMessageEntry => {
+    const key = `${containerSessionId}:${messageId}`;
+    const existing = sessionMessages.get(key);
+    if (existing) return existing;
+    const created: ConversationSessionMessageEntry = {
+      kind: "session_message",
+      index: entries.length,
+      id: messageId,
+      at,
+      messageId,
+      senderSessionId: null,
+      recipientSessionId: null,
+      content: [],
+    };
+    entries.push(created);
+    sessionMessages.set(key, created);
     return created;
   };
 
@@ -453,13 +518,56 @@ export function buildConversationTurns(
       continue;
     }
 
-    if (kind === "session_info_update") {
+    if (kind === "subagent_update" || kind === "session_info_update") {
       const subagent = subagentUpdate(update);
       if (subagent) {
         const entry = findSubagent(subagent.sessionId, at);
         if (typeof subagent.name === "string") entry.name = subagent.name;
         if (typeof subagent.prompt === "string") entry.prompt = subagent.prompt;
         if (typeof subagent.status === "string") entry.status = subagent.status;
+        touch(at);
+      }
+      continue;
+    }
+
+    // 父子会话之间的消息（任务 prompt、回报）。落在各自会话的 transcript 里。
+    if (kind === "session_message" || kind === "session_message_chunk") {
+      const record = update as {
+        messageId?: unknown;
+        senderSessionId?: unknown;
+        recipientSessionId?: unknown;
+        content?: unknown;
+      };
+      if (typeof record.messageId === "string" && record.messageId) {
+        const entries = isSub
+          ? findSubagent(notification.sessionId, at).entries
+          : ensureTurn(at).entries;
+        const entry = openSessionMessage(record.messageId, notification.sessionId, entries, at);
+        if (kind === "session_message") {
+          if (Object.prototype.hasOwnProperty.call(update, "senderSessionId")) {
+            entry.senderSessionId =
+              typeof record.senderSessionId === "string" ? record.senderSessionId : null;
+          }
+          if (Object.prototype.hasOwnProperty.call(update, "recipientSessionId")) {
+            entry.recipientSessionId =
+              typeof record.recipientSessionId === "string" ? record.recipientSessionId : null;
+          }
+          if (Object.prototype.hasOwnProperty.call(update, "content")) {
+            // 复制数组：后续 chunk 会往条目里追加/合并，不能改到通知里共享的数组
+            entry.content = Array.isArray(record.content)
+              ? [...(record.content as ContentBlock[])]
+              : [];
+          }
+        } else if (record.content && typeof record.content === "object") {
+          const block = record.content as ContentBlock;
+          const last = entry.content[entry.content.length - 1];
+          if (last && last.type === "text" && block.type === "text") {
+            // 不原地改动：通知里的 content block 可能被 immer 冻结过（共享引用）
+            entry.content[entry.content.length - 1] = { ...last, text: last.text + block.text };
+          } else {
+            entry.content.push(block);
+          }
+        }
         touch(at);
       }
       continue;
@@ -620,6 +728,13 @@ function truncateEntry(
         ...entry,
         prompt: truncateText(entry.prompt, limits.prompt),
         entries: entry.entries.map((child) => truncateEntry(child, limits)),
+      };
+    case "session_message":
+      return {
+        ...entry,
+        content: entry.content.map((block) =>
+          block.type === "text" ? { ...block, text: truncateText(block.text, limits.text) } : block,
+        ),
       };
     case "plan":
       return entry;

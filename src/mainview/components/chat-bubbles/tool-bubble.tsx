@@ -40,6 +40,7 @@ import {
   ListCheck,
   Music,
   Video,
+  Bot,
 } from "lucide-react";
 import {
   Item,
@@ -57,6 +58,7 @@ import { ContentBlocks } from "../content-blocks/content-blocks";
 import { CodeView } from "../common/code-view";
 import { CodeCompareView } from "../common/code-compare-view";
 import type { ToolCallMessage } from "../../lib/chat-message";
+import { useSubagentName } from "../../lib/session-selectors";
 import type { ToolCallContent, ToolCallStatus } from "@agentclientprotocol/sdk";
 import type { SessionInfo } from "../../../shared/schema";
 import type { BaseBubbleProps } from "./base-bubble";
@@ -260,6 +262,24 @@ function renderContentItem(content: ToolCallContent, index: number, cwd: string)
   return null;
 }
 
+/**
+ * 工具调用引用的会话（ACP `session` 内容项）展示 chip。
+ * 自带订阅、只比较名字字符串：子代理流式输出时 activeSubagents 每帧换新，
+ * 不能让会话里所有 tool 卡片都跟着重渲染。
+ */
+function SessionRefChip({ sessionId, refSessionId }: { sessionId: string; refSessionId: string }) {
+  const subagentName = useSubagentName(sessionId, refSessionId);
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-1 rounded bg-secondary px-1.5 h-5 text-[0.6875rem] text-secondary-foreground/80"
+      title={subagentName ? `${subagentName} · ${refSessionId}` : refSessionId}
+    >
+      <Bot className="size-2.5" />
+      <span className="max-w-40 truncate">{subagentName || refSessionId.slice(0, 8)}</span>
+    </span>
+  );
+}
+
 export function ToolItem({ session, message, readOnly }: ToolItemProps) {
   const { t } = useTranslation();
   const activeProjectId = session.projectId;
@@ -279,6 +299,10 @@ export function ToolItem({ session, message, readOnly }: ToolItemProps) {
   // (content items + terminal) — one tab per content item + terminal.
   const contentItems = (message.content ?? []).filter(
     (c) => c.type === "content" || c.type === "diff",
+  );
+  // ACP `session` 内容项：工具调用引用的会话（通常是子代理），仅用于展示。
+  const sessionRefs = (message.content ?? []).filter(
+    (c): c is Extract<ToolCallContent, { type: "session" }> => c.type === "session",
   );
 
   const defaultTab = isRunningShell
@@ -396,6 +420,17 @@ export function ToolItem({ session, message, readOnly }: ToolItemProps) {
                 </Button>
               );
             })}
+          </div>
+        )}
+        {sessionRefs.length > 0 && (
+          <div className="flex min-w-0 max-w-[65%] flex-nowrap items-center justify-end gap-1 overflow-x-auto">
+            {sessionRefs.map((ref, index) => (
+              <SessionRefChip
+                key={`${ref.sessionId}-${index}`}
+                sessionId={session.id}
+                refSessionId={ref.sessionId}
+              />
+            ))}
           </div>
         )}
         {isRunningShell && (

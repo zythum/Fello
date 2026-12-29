@@ -261,7 +261,6 @@ export function WorkerDetail({
       initializeInfo: null,
       availableCommands: [],
       usage: null,
-      lastTurnUsage: null,
       isStreaming: info.status === "running" || info.status === "awaiting_permission",
       connectionStatus: info.connectionStatus,
     }),

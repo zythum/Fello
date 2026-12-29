@@ -1,5 +1,6 @@
 import type { AvailableCommand, SessionNotification } from "@agentclientprotocol/sdk";
-import type { AddonSessionUpdate, SubagentStatus } from "../../shared/schema";
+import type { SubagentStatus } from "../../shared/schema";
+import { subagentStateFromStatus, subagentUpdateNotification } from "../../shared/subagent";
 import type { ACPBridge } from "../agent/agent-bridge";
 import { AcpAdapter } from "./acp-adapter";
 
@@ -52,7 +53,7 @@ const parseSubagentList = (p: unknown): SubagentListParams => p as SubagentListP
  * Handles:
  * - `_kiro.dev/metadata` → usage_update
  * - `_kiro.dev/commands/available` → available_commands_update
- * - `_kiro.dev/subagent/list_update` → session_info_update (subagent_update)
+ * - `_kiro.dev/subagent/list_update` → subagent_update (ACP)
  */
 export class KiroAdapter extends AcpAdapter {
   /** Ext notification specs declared here, registered by ACPBridge. */
@@ -165,20 +166,18 @@ export class KiroAdapter extends AcpAdapter {
           "sessionId" in subagent &&
           typeof subagent.sessionId === "string"
         ) {
-          const update: AddonSessionUpdate = {
-            sessionUpdate: "subagent_update",
-            sessionId: subagent.sessionId,
-            name: typeof subagent.sessionName === "string" ? subagent.sessionName : undefined,
-            prompt: typeof subagent.initialQuery === "string" ? subagent.initialQuery : undefined,
-            status: KIRO_STATUS_MAP[String(subagent?.status?.type)],
-          };
-          results.push({
-            sessionId: sessionId,
-            update: {
-              sessionUpdate: "session_info_update",
-              _meta: { fello: { update } },
-            },
-          });
+          const status = KIRO_STATUS_MAP[String(subagent?.status?.type)];
+          const state = status ? subagentStateFromStatus(status) : undefined;
+          results.push(
+            subagentUpdateNotification(sessionId, {
+              sessionId: subagent.sessionId,
+              ...(typeof subagent.sessionName === "string" ? { title: subagent.sessionName } : {}),
+              ...(typeof subagent.initialQuery === "string"
+                ? { description: subagent.initialQuery }
+                : {}),
+              ...(state ? { state } : {}),
+            }),
+          );
         }
       }
       return results;

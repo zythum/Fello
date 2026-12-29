@@ -3,7 +3,7 @@ import { createMCPClient, type MCPClient } from "@ai-sdk/mcp";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { ContentBlockSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { ContentBlock, ToolCall, ToolCallUpdate, ToolKind } from "@agentclientprotocol/sdk";
-import type { McpServer } from "@agentclientprotocol/sdk/unstable";
+import type { McpServer } from "@agentclientprotocol/sdk";
 import type { AgentClientProxy } from "./agent-client-proxy";
 import { ensureToolPermission, type ToolPermissionMemory } from "./permission";
 import { saveMcpMedia } from "../shared/node/mcp-media";
@@ -89,21 +89,19 @@ async function createClient(
   cwd: string,
   oauth: McpOAuthAdapter | undefined,
 ): Promise<MCPClient> {
-  if ("type" in server) {
-    if (server.type === "http" || server.type === "sse") {
-      return createMCPClient({
-        transport: {
-          type: server.type,
-          url: server.url,
-          headers: toHeaderRecord(server.headers),
-          ...oauth?.transportOptions({ name: server.name, url: server.url }),
-        },
-        clientName: "fello-api-agent",
-        version: "0.1.0",
-      });
-    }
-    throw new Error(`McpServer Type: ${server.type} not supported.`);
+  if ("type" in server && (server.type === "http" || server.type === "sse")) {
+    return createMCPClient({
+      transport: {
+        type: server.type,
+        url: server.url,
+        headers: toHeaderRecord(server.headers),
+        ...oauth?.transportOptions({ name: server.name, url: server.url }),
+      },
+      clientName: "fello-api-agent",
+      version: "0.1.0",
+    });
   }
+  // 稳定 ACP schema 的 McpServer 只有 http / sse 带 type 字段，其余（stdio）没有。
   // StdioClientTransport 只继承白名单 env（HOME/PATH/SHELL/TERM/USER 等），
   // HTTP_PROXY 等不会自动继承，必须从进程环境复制一份显式传下去。
   // 顺序：代理 env 在前，用户自定义 env 覆盖（per-server 定制优先）。

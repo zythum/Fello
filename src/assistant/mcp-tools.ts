@@ -2,7 +2,7 @@ import type { ToolSet } from "ai";
 import { createMCPClient, type MCPClient } from "@ai-sdk/mcp";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { ToolKind } from "@agentclientprotocol/sdk";
-import type { McpServer } from "@agentclientprotocol/sdk/unstable";
+import type { McpServer } from "@agentclientprotocol/sdk";
 import { saveMcpMedia } from "../shared/node/mcp-media";
 import { createMcpImageInbox, type McpImageInbox } from "../shared/node/mcp-image-inbox";
 import { readProxyEnv } from "../shared/proxy-env";
@@ -86,21 +86,19 @@ async function createClient(
   cwd: string,
   oauth: McpOAuthAdapter | undefined,
 ): Promise<MCPClient> {
-  if ("type" in server) {
-    if (server.type === "http" || server.type === "sse") {
-      return createMCPClient({
-        transport: {
-          type: server.type,
-          url: server.url,
-          headers: toHeaderRecord(server.headers),
-          ...oauth?.transportOptions({ name: server.name, url: server.url }),
-        },
-        clientName: "fello-personal-assistant",
-        version: "0.1.0",
-      });
-    }
-    throw new Error(`McpServer Type: ${server.type} not supported.`);
+  if ("type" in server && (server.type === "http" || server.type === "sse")) {
+    return createMCPClient({
+      transport: {
+        type: server.type,
+        url: server.url,
+        headers: toHeaderRecord(server.headers),
+        ...oauth?.transportOptions({ name: server.name, url: server.url }),
+      },
+      clientName: "fello-personal-assistant",
+      version: "0.1.0",
+    });
   }
+  // 稳定 ACP schema 的 McpServer 只有 http / sse 带 type 字段，其余（stdio）没有。
   // StdioClientTransport 只继承白名单 env，代理变量必须显式传下去；用户自定义 env 优先。
   return createMCPClient({
     transport: new StdioClientTransport({

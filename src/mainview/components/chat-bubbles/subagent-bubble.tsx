@@ -19,6 +19,7 @@ import { ToolBubble } from "./tool-bubble";
 import { ThinkingBubble } from "./thinking-bubble";
 import { AgentBubble } from "./agent-bubble";
 import { PlanBubble } from "./plan-bubble";
+import { SessionMessageBubble } from "./session-message-bubble";
 import type { BaseBubbleProps } from "./base-bubble";
 import { StreamMarkdown } from "../common/stream-markdown";
 
@@ -47,12 +48,33 @@ const typographyClasses = cn(
 );
 
 type SubchatMessage = SubagentMessage["messages"][number];
+
+/**
+ * 子代理气泡顶部的 prompt 引用：优先用 `subagent_update.description`；
+ * 没有 description 时（例如 Fello 自己的 api-agent 只发 session_message）退回到
+ * 子会话收到的第一条来自其他会话的消息文本，保持和迁移前一样的可读性。
+ */
+function subagentPromptText(message: SubagentMessage): string {
+  if (message.prompt) return message.prompt;
+  for (const entry of message.messages) {
+    if (entry.role !== "session_message") continue;
+    if (entry.senderSessionId != null && entry.senderSessionId === message.sessionId) continue;
+    const text = entry.contents
+      .map((block) => (block.type === "text" ? block.text : ""))
+      .join("")
+      .trim();
+    if (text) return text;
+  }
+  return "";
+}
+
 const MessageBubble = memo(function MessageBubble({
   session,
   message,
   isStreaming,
   readOnly,
-}: BaseBubbleProps<SubchatMessage>) {
+  viewerSessionId,
+}: BaseBubbleProps<SubchatMessage> & { viewerSessionId?: string }) {
   switch (message.role) {
     case "tool_call":
       return (
@@ -69,6 +91,14 @@ const MessageBubble = memo(function MessageBubble({
       return <AgentBubble session={session} message={message} isStreaming={isStreaming} />;
     case "plan":
       return <PlanBubble session={session} message={message} isStreaming={isStreaming} />;
+    case "session_message":
+      return (
+        <SessionMessageBubble
+          session={session}
+          message={message}
+          viewerSessionId={viewerSessionId}
+        />
+      );
     default:
       return null;
   }
@@ -82,6 +112,8 @@ export const SubagentBubble = memo(function SubagentBubble({
 }: BaseBubbleProps<SubagentMessage>) {
   const { t } = useTranslation();
   const status: SubagentStatus = message.status ?? "completed";
+  const promptText = subagentPromptText(message);
+  const subagentSessionId = message.sessionId;
   // 子任务仍在执行中（pending / in_progress）时，在底部显示状态条
   const isActive = status === "pending" || status === "in_progress";
   // 最后一条消息如果是尚未完成的工具调用，则显示「等待任务完成」而不是「思考中」
@@ -125,15 +157,19 @@ export const SubagentBubble = memo(function SubagentBubble({
         <div className="mr-3">{statusIcons[status]}</div>
       </div>
       <div className="pl-4 ml-2 pt-1 border-l border-dashed">
-        <div className="mt-2 relative min-h-6">
-          <MessageSquareQuote className="size-4 absolute top-px -left-6 bg-background text-muted-foreground/70 scale-70" />
-          <ScrollArea viewportClassName={cn("pb-4", { "max-h-50": !open })}>
-            <StreamMarkdown className={typographyClasses} isStreaming={false}>
-              {message.prompt}
-            </StreamMarkdown>
-          </ScrollArea>
-        </div>
-        <div className="border-t border-dashed -ml-4 mt-px -mb-1" />
+        {promptText && (
+          <>
+            <div className="mt-2 relative min-h-6">
+              <MessageSquareQuote className="size-4 absolute top-px -left-6 bg-background text-muted-foreground/70 scale-70" />
+              <ScrollArea viewportClassName={cn("pb-4", { "max-h-50": !open })}>
+                <StreamMarkdown className={typographyClasses} isStreaming={false}>
+                  {promptText}
+                </StreamMarkdown>
+              </ScrollArea>
+            </div>
+            <div className="border-t border-dashed -ml-4 mt-px -mb-1" />
+          </>
+        )}
         <div className="relative">
           {open && message.messages.length > 0 && (
             <>
@@ -148,6 +184,7 @@ export const SubagentBubble = memo(function SubagentBubble({
                       status !== "completed" && status !== "failed" && index === list.length - 1
                     }
                     readOnly={readOnly}
+                    viewerSessionId={subagentSessionId}
                   />
                 );
               })}

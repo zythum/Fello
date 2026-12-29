@@ -59,6 +59,18 @@ export interface ToolCallMessage extends BaseMessage<"tool_call">, ToolCall {
 export interface PlanMessage extends BaseMessage<"plan">, Plan {}
 
 /**
+ * 表示会话之间的消息（ACP `session_message` / `session_message_chunk`）。
+ * 例如父会话发给子代理的任务 prompt，以及父子会话之间的后续消息。
+ */
+export interface SessionMessage extends BaseMessage<"session_message"> {
+  /** 在该会话 transcript 内唯一的消息 ID（ACP `messageId`）。 */
+  messageId: string;
+  senderSessionId?: string | null;
+  recipientSessionId?: string | null;
+  contents: ContentBlock[];
+}
+
+/**
  * 表示 Subagent 返回的标准响应消息。
  */
 export interface SubagentMessage extends BaseMessage<"subagent"> {
@@ -68,7 +80,7 @@ export interface SubagentMessage extends BaseMessage<"subagent"> {
   prompt: string;
   /** 执行状态 */
   status?: SubagentStatus;
-  messages: (AgentMessage | AgentThoughtMessage | ToolCallMessage | PlanMessage)[];
+  messages: (AgentMessage | AgentThoughtMessage | ToolCallMessage | PlanMessage | SessionMessage)[];
 }
 
 /**
@@ -105,6 +117,7 @@ export type ChatMessage =
   | ToolCallMessage
   | PlanMessage
   | SubagentMessage
+  | SessionMessage
   | SystemMessage
   | CompactionMessage;
 

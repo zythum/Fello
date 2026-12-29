@@ -78,8 +78,8 @@ export function TokenUsageDetail({ session }: TokenUsageDetailProps) {
     };
   }, [session.id]);
 
-  const liveRecord = createLiveRecord(session.lastTurnUsage, session.updatedAt);
-  const displayRecords = mergeLiveRecord(records, liveRecord);
+  // 明细只来自 token-usage.jsonl：api-agent 在回合结束、prompt 响应返回前直接写入
+  // （进程内旁路，不走 ACP），所以这里读到的记录就是最新的。
 
   return (
     <div className="flex flex-col h-full min-h-0">
@@ -91,10 +91,10 @@ export function TokenUsageDetail({ session }: TokenUsageDetailProps) {
           <span className="truncate text-xs font-semibold">
             {t("tokenUsage.title", "Token Usage Breakdown")}
           </span>
-          {displayRecords.length > 0 && (
+          {records.length > 0 && (
             <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[0.625rem] font-medium text-muted-foreground tabular-nums">
               {t("tokenUsage.promptCount", "{{count}} prompts", {
-                count: displayRecords.length,
+                count: records.length,
               })}
             </span>
           )}
@@ -107,15 +107,15 @@ export function TokenUsageDetail({ session }: TokenUsageDetailProps) {
             <div className="flex h-32 items-center justify-center text-xs text-muted-foreground">
               {t("tokenUsage.loading", "Loading…")}
             </div>
-          ) : displayRecords.length === 0 ? (
+          ) : records.length === 0 ? (
             <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
               {t("tokenUsage.noData", "No token breakdown data available")}
             </div>
           ) : (
             <>
-              <SessionSummary records={displayRecords} />
+              <SessionSummary records={records} />
               <div>
-                {displayRecords
+                {records
                   .map((record, index) => ({ record, index }))
                   .reverse()
                   .map(({ record, index }) => (
@@ -123,7 +123,7 @@ export function TokenUsageDetail({ session }: TokenUsageDetailProps) {
                       key={`${record.timestamp}-${index}`}
                       record={record}
                       promptNumber={index + 1}
-                      defaultExpanded={index === displayRecords.length - 1}
+                      defaultExpanded={index === records.length - 1}
                     />
                   ))}
               </div>
@@ -229,11 +229,11 @@ function PromptSummary({ usage }: { usage: SessionTokenUsage["usage"] }) {
     <div className="grid grid-cols-3 gap-1.5">
       <MetricCard
         label={t("tokenUsage.input", "Input")}
-        value={usage.inputTokens.toLocaleString()}
+        value={(usage.inputTokens ?? 0).toLocaleString()}
       />
       <MetricCard
         label={t("tokenUsage.output", "Output")}
-        value={usage.outputTokens.toLocaleString()}
+        value={(usage.outputTokens ?? 0).toLocaleString()}
       />
       <MetricCard
         label={t("tokenUsage.totalTokens", "Total")}
@@ -265,8 +265,8 @@ function PromptSummary({ usage }: { usage: SessionTokenUsage["usage"] }) {
 
 function SessionSummary({ records }: { records: SessionTokenUsage[] }) {
   const { t } = useTranslation();
-  const totalInput = records.reduce((sum, record) => sum + record.usage.inputTokens, 0);
-  const totalOutput = records.reduce((sum, record) => sum + record.usage.outputTokens, 0);
+  const totalInput = records.reduce((sum, record) => sum + (record.usage.inputTokens ?? 0), 0);
+  const totalOutput = records.reduce((sum, record) => sum + (record.usage.outputTokens ?? 0), 0);
   const totalThought = records.reduce((sum, record) => sum + (record.usage.thoughtTokens ?? 0), 0);
   const totalCached = records.reduce(
     (sum, record) => sum + (record.usage.cachedReadTokens ?? 0),
@@ -780,27 +780,6 @@ function getBreakdown(usage: SessionTokenUsage["usage"]): SessionTokenBreakdown 
   return isTokenBreakdown(breakdown) ? breakdown : undefined;
 }
 
-function createLiveRecord(
-  usage: SessionInfo["lastTurnUsage"],
-  timestamp: number,
-): SessionTokenUsage | null {
-  if (!usage) return null;
-  const breakdown = getBreakdownFromUnknownUsage(usage);
-  if (!breakdown) return null;
-  return {
-    timestamp,
-    usage: {
-      totalTokens: usage.totalTokens,
-      inputTokens: usage.inputTokens,
-      outputTokens: usage.outputTokens,
-      thoughtTokens: usage.thoughtTokens,
-      cachedReadTokens: usage.cachedReadTokens,
-      cachedWriteTokens: usage.cachedWriteTokens,
-      _meta: { fello: { tokenBreakdown: breakdown } },
-    },
-  };
-}
-
 function finishReasonBadge(reason: string): string {
   if (reason === "stop" || reason === "end_turn") {
     return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400";
@@ -812,31 +791,6 @@ function finishReasonBadge(reason: string): string {
     return "bg-orange-500/10 text-orange-600 dark:text-orange-400";
   }
   return "bg-muted text-muted-foreground";
-}
-
-function getBreakdownFromUnknownUsage(usage: unknown): SessionTokenBreakdown | undefined {
-  if (!isRecord(usage) || !isRecord(usage._meta) || !isRecord(usage._meta.fello)) {
-    return undefined;
-  }
-  return isTokenBreakdown(usage._meta.fello.tokenBreakdown)
-    ? usage._meta.fello.tokenBreakdown
-    : undefined;
-}
-
-function mergeLiveRecord(records: SessionTokenUsage[], liveRecord: SessionTokenUsage | null) {
-  if (!liveRecord) return records;
-  const lastRecord = records[records.length - 1];
-  if (
-    lastRecord &&
-    getUsageFingerprint(lastRecord.usage) === getUsageFingerprint(liveRecord.usage)
-  ) {
-    return records;
-  }
-  return [...records, liveRecord];
-}
-
-function getUsageFingerprint(usage: SessionTokenUsage["usage"]): string {
-  return JSON.stringify(usage) ?? "";
 }
 
 function shortToolName(name: string): string {

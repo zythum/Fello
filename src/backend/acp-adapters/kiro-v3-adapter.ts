@@ -7,7 +7,8 @@ import type {
   ToolCall,
   ToolCallUpdate,
 } from "@agentclientprotocol/sdk";
-import type { AddonSessionUpdate, SubagentStatus } from "../../shared/schema";
+import type { SubagentStatus } from "../../shared/schema";
+import { subagentStateFromStatus, subagentUpdateNotification } from "../../shared/subagent";
 import type { ACPBridge } from "../agent/agent-bridge";
 import { AcpAdapter } from "./acp-adapter";
 
@@ -89,17 +90,6 @@ function getKiroMeta(notification: SessionNotification): KiroMeta | null {
   const kiro = notification.update._meta?.["kiro"];
   if (typeof kiro !== "object" || kiro === null) return null;
   return kiro as KiroMeta;
-}
-
-/** Build the synthetic session_info_update carrying an AddonSessionUpdate. */
-function makeSubagentUpdate(mainSessionId: string, addon: AddonSessionUpdate): SessionNotification {
-  return {
-    sessionId: mainSessionId,
-    update: {
-      sessionUpdate: "session_info_update",
-      _meta: { fello: { update: addon } },
-    },
-  };
 }
 
 const COMPACTION_METHOD_NAME = "_kiro/session/compact";
@@ -265,14 +255,15 @@ export class KiroV3Adapter extends AcpAdapter {
       ) {
         const { name, prompt } = readSubtaskInput(update);
         const status = typeof update.status === "string" ? STATUS_MAP[update.status] : undefined;
-        const addon: AddonSessionUpdate = {
-          sessionUpdate: "subagent_update",
-          sessionId: subtaskId,
-          ...(name !== undefined && { name }),
-          ...(prompt !== undefined && { prompt }),
-          ...(status !== undefined && { status }),
-        };
-        return [makeSubagentUpdate(notification.sessionId, addon)];
+        const state = status ? subagentStateFromStatus(status) : undefined;
+        return [
+          subagentUpdateNotification(notification.sessionId, {
+            sessionId: subtaskId,
+            ...(name !== undefined ? { title: name } : {}),
+            ...(prompt !== undefined ? { description: prompt } : {}),
+            ...(state ? { state } : {}),
+          }),
+        ];
       }
       return null;
     }

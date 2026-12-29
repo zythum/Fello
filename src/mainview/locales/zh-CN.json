@@ -1012,13 +1012,6 @@
     "size": "上限",
     "percentUsed": "已用 {{pct}}%",
     "remaining": "剩余 {{count}}",
-    "lastTurn": "上一轮",
-    "input": "输入",
-    "output": "输出",
-    "total": "总计",
-    "thought": "思考",
-    "cacheRead": "缓存读取",
-    "cacheWrite": "缓存写入",
     "cost": "费用",
     "viewBreakdown": "查看明细",
     "autoRead": "自动朗读回复",
@@ -1174,6 +1167,10 @@
   "subagentBubble": {
     "thinking": "思考中...",
     "waitingForTask": "等待任务完成..."
+  },
+  "sessionMessage": {
+    "incoming": "来自其他会话的消息",
+    "outgoing": "发往其他会话的消息"
   },
   "chatTimeline": {
     "userMessageIndex": "第 {{index}} 条用户消息",

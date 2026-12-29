@@ -2,9 +2,10 @@ import { randomUUID } from "crypto";
 import { streamText, isStepCount, type ToolSet } from "ai";
 import { tool } from "ai";
 import { z } from "zod";
+import type { StateUpdate } from "@agentclientprotocol/sdk";
 import type { AgentClientProxy } from "./agent-client-proxy";
 import type { ApiLanguageModel } from "./api-language-model";
-import type { AddonSessionUpdate, SubagentStatus } from "../shared/schema";
+import { subagentStateFromStatus } from "../shared/subagent";
 import { createACPClientTools, closeACPClientTools } from "./acp-client-tools";
 import { createImageTools } from "./image-tools";
 import type { ToolPermissionMemory } from "./permission";
@@ -38,6 +39,8 @@ export type SubagentToolParams = {
   permissionMemory?: ToolPermissionMemory;
   /** AbortSignal from the parent session */
   parentSignal?: AbortSignal;
+  /** 客户端是否在 initialize 声明了 clientCapabilities.subagents（决定能否发 subagent_update）。 */
+  clientSupportsSubagents: boolean;
 };
 
 // ---------------------------------------------------------------------------
@@ -90,30 +93,50 @@ function createSubsessionConnectionProxy(
 // Helpers
 // ---------------------------------------------------------------------------
 
-function sendSubagentStatusUpdate(
+/**
+ * 在父会话上发 ACP 标准的 `subagent_update`（通告子会话 / 更新它的 foreground state）。
+ * `state` 省略表示未确认（首次通告的 pending）；协议要求先通告再发子会话的流量。
+ */
+function sendSubagentUpdate(
+  params: SubagentToolParams,
   connection: AgentClientProxy,
-  sessionId: string,
   subSessionId: string,
   name: string,
-  prompt: string,
-  status: SubagentStatus,
+  state?: StateUpdate,
 ): Promise<void> {
-  const update: AddonSessionUpdate = {
-    sessionUpdate: "subagent_update",
-    sessionId: subSessionId,
-    name,
-    prompt,
-    status,
-  };
+  // ACP：客户端没声明 clientCapabilities.subagents 时不得发送 subagent_update，
+  // 此时子代理只通过父会话的 tool call 及结果呈现。
+  if (!params.clientSupportsSubagents) return Promise.resolve();
   return connection.sessionUpdate({
-    sessionId,
+    sessionId: params.sessionId,
     update: {
-      sessionUpdate: "session_info_update",
-      _meta: {
-        fello: {
-          update,
-        },
-      },
+      sessionUpdate: "subagent_update",
+      sessionId: subSessionId,
+      title: name,
+      ...(state ? { state } : {}),
+    },
+  });
+}
+
+/**
+ * 把任务指令作为跨会话消息发给子会话（父 → 子）。
+ * ACP 规定父会话给子代理的任务 prompt 走 `session_message`，且要在子会话响应之前发出。
+ */
+function sendSubagentTaskMessage(
+  params: SubagentToolParams,
+  connection: AgentClientProxy,
+  subSessionId: string,
+  taskPrompt: string,
+): Promise<void> {
+  if (!params.clientSupportsSubagents) return Promise.resolve();
+  return connection.sessionUpdate({
+    sessionId: subSessionId,
+    update: {
+      sessionUpdate: "session_message",
+      messageId: randomUUID(),
+      senderSessionId: params.sessionId,
+      recipientSessionId: subSessionId,
+      content: [{ type: "text", text: taskPrompt }],
     },
   });
 }
@@ -134,15 +157,16 @@ async function executeSubagent(
     throw new Error("ACP connection is not available.");
   }
 
-  // Notify UI: subagent is starting
-  await sendSubagentStatusUpdate(
+  // Announce the child on the parent session, then hand it the task prompt as an
+  // inter-session message before any of the child's own updates go out.
+  await sendSubagentUpdate(
+    params,
     connection,
-    params.sessionId,
     subSessionId,
     taskName,
-    taskPrompt,
-    "in_progress",
+    subagentStateFromStatus("in_progress"),
   );
+  await sendSubagentTaskMessage(params, connection, subSessionId, taskPrompt);
 
   // Create sub-session scoped ACP tools via connection proxy
   const proxyGetConnection = createSubsessionConnectionProxy(
@@ -244,13 +268,12 @@ async function executeSubagent(
     // Mark completed
     const conn2 = params.getConnection();
     if (conn2) {
-      await sendSubagentStatusUpdate(
+      await sendSubagentUpdate(
+        params,
         conn2,
-        params.sessionId,
         subSessionId,
         taskName,
-        taskPrompt,
-        "completed",
+        subagentStateFromStatus("completed"),
       );
     }
 
@@ -260,14 +283,15 @@ async function executeSubagent(
 
     const conn3 = params.getConnection();
     if (conn3) {
-      // Mark failed or completed (if cancelled)
-      await sendSubagentStatusUpdate(
+      // 取消记为 idle + cancelled（UI 按完成展示），失败记为 idle + error。
+      await sendSubagentUpdate(
+        params,
         conn3,
-        params.sessionId,
         subSessionId,
         taskName,
-        taskPrompt,
-        signal.aborted ? "completed" : "failed",
+        signal.aborted
+          ? { state: "idle", stopReason: "cancelled" }
+          : subagentStateFromStatus("failed", errorMessage),
       );
 
       if (!signal.aborted) {
@@ -357,18 +381,9 @@ Results from all sub-agents are returned when they all complete.`,
           prompt: task.prompt,
         }));
 
-        // Send initial pending status for all subagents
+        // Announce every child up front without a state snapshot (unconfirmed → pending in UI).
         await Promise.all(
-          subagents.map((sa) =>
-            sendSubagentStatusUpdate(
-              connection,
-              params.sessionId,
-              sa.subSessionId,
-              sa.name,
-              sa.prompt,
-              "pending",
-            ),
-          ),
+          subagents.map((sa) => sendSubagentUpdate(params, connection, sa.subSessionId, sa.name)),
         );
 
         // Execute all subagents in parallel

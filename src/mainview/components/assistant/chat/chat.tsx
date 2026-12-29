@@ -49,7 +49,6 @@ function assistantSession(
           : "disconnected",
     isStreaming: status?.isStreaming ?? false,
     usage: status?.usage ?? null,
-    lastTurnUsage: status?.lastTurnUsage ?? null,
   };
 }
 

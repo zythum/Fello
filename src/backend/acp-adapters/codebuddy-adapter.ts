@@ -1,5 +1,6 @@
 import type { SessionNotification, PromptResponse } from "@agentclientprotocol/sdk";
-import type { AddonSessionUpdate, SubagentStatus } from "../../shared/schema";
+import type { SubagentStatus } from "../../shared/schema";
+import { subagentStateFromStatus, subagentUpdateNotification } from "../../shared/subagent";
 import type { ACPBridge } from "../agent/agent-bridge";
 import { AcpAdapter } from "./acp-adapter";
 
@@ -7,6 +8,7 @@ import { AcpAdapter } from "./acp-adapter";
 
 interface TeamMember {
   sessionId: string;
+  description?: string;
   status: SubagentStatus;
   teamName: string;
 }
@@ -136,7 +138,11 @@ export class CodebuddyAdapter extends AcpAdapter {
    * 3. Drop teammate-directed user_message_chunks (task assignments from
    *    team-lead to members, wrapped in <teammate-message>).
    * 4. teamUpdate lifecycle — convert team_created / member_status_change /
-   *    team_deleted into AddonSessionUpdate broadcasts via _meta.fello.update.
+   *    team_deleted into ACP subagent_update notifications (the original
+   *    session_info_update event carrier is dropped; only title updates pass).
+   * 5. Drop CodeBuddy's housekeeping session_info_update (agentPhase / progress /
+   *    permissionResolved / interruptionRequest …) — nothing Fello renders reads it;
+   *    only a title update is passed through to the bridge.
    *
    * Returns null to drop, [notification] to pass through, or
    * [notification, ...synthetic] to pass through + produce additional.
@@ -147,8 +153,9 @@ export class CodebuddyAdapter extends AcpAdapter {
     sessionId: string,
     notification: SessionNotification,
   ): SessionNotification[] | null {
-    const meta = notification.update?._meta as Record<string, unknown> | undefined;
-    const sessionUpdate = notification.update?.sessionUpdate;
+    const update = notification.update;
+    const meta = update?._meta as Record<string, unknown> | undefined;
+    const sessionUpdate = update?.sessionUpdate;
 
     // Replay detection: CodeBuddy content chunks (agent_message_chunk /
     // agent_thought_chunk) that carry codebuddy.ai/requestId and a protocol
@@ -194,11 +201,25 @@ export class CodebuddyAdapter extends AcpAdapter {
       }
     }
 
-    // Handle teamUpdate — update state + produce synthetic subagent_updates
+    // Handle teamUpdate — update state + produce synthetic subagent_updates.
+    // The original notification is only CodeBuddy's event carrier (a session_info_update
+    // holding the whole team payload, nothing Fello renders), so it is dropped:
+    // the synthesized subagent_update notifications carry what the UI needs.
     const teamUpdate = meta?.["codebuddy.ai/teamUpdate"];
     if (teamUpdate && typeof teamUpdate === "object") {
       const synthetic = this.processTeamUpdate(teamUpdate as Record<string, unknown>, sessionId);
-      return synthetic.length > 0 ? [result, ...synthetic] : [result];
+      // A title update still has to reach the bridge.
+      if (update?.sessionUpdate === "session_info_update" && update.title) {
+        return [result, ...synthetic];
+      }
+      return synthetic.length > 0 ? synthetic : null;
+    }
+
+    // CodeBuddy's session_info_update is housekeeping (agentPhase / progress /
+    // permissionResolved / interruptionRequest …): it has no displayable content and
+    // nothing in Fello reads it. Only a title update is meaningful (the bridge handles it).
+    if (update?.sessionUpdate === "session_info_update" && !update.title) {
+      return null;
     }
 
     return [result];
@@ -237,24 +258,16 @@ export class CodebuddyAdapter extends AcpAdapter {
 
     const makeSubagentUpdate = (
       memberSessionId: string,
-      memberName: string | undefined,
-      prompt: string | undefined,
       status: SubagentStatus,
+      patch: { title?: string; description?: string } = {},
     ): SessionNotification => {
-      const update: AddonSessionUpdate = {
-        sessionUpdate: "subagent_update",
+      const state = subagentStateFromStatus(status);
+      return subagentUpdateNotification(sessionId, {
         sessionId: memberSessionId,
-        ...(memberName !== undefined && { name: memberName }),
-        ...(prompt !== undefined && { prompt }),
-        status,
-      };
-      return {
-        sessionId,
-        update: {
-          sessionUpdate: "session_info_update",
-          _meta: { fello: { update } },
-        },
-      };
+        ...(patch.title !== undefined ? { title: patch.title } : {}),
+        ...(patch.description !== undefined ? { description: patch.description } : {}),
+        ...(state ? { state } : {}),
+      });
     };
 
     if (type === "team_created") {
@@ -270,7 +283,7 @@ export class CodebuddyAdapter extends AcpAdapter {
       for (const [memberName, member] of state.members) {
         if (member.teamName !== eventTeamName) continue;
         if (member.status !== "completed" && member.status !== "failed") {
-          results.push(makeSubagentUpdate(member.sessionId, undefined, undefined, "failed"));
+          results.push(makeSubagentUpdate(member.sessionId, "failed"));
         }
         state.members.delete(memberName);
       }
@@ -295,18 +308,32 @@ export class CodebuddyAdapter extends AcpAdapter {
           typeof m.status === "string"
             ? (CODEBUDDY_STATUS_MAP[m.status] ?? "in_progress")
             : "in_progress";
+        const description = typeof m.description === "string" ? m.description : undefined;
 
         // Resolve teamName: event-level → existing member → activeTeamName → ""
         const existing = state.members.get(memberName);
         const resolvedTeamName = eventTeamName ?? existing?.teamName ?? state.activeTeamName ?? "";
-        state.members.set(memberName, {
+        const next: TeamMember = {
           sessionId: memberSessionId,
+          description,
           status,
           teamName: resolvedTeamName,
-        });
+        };
+        state.members.set(memberName, next);
 
-        const prompt = typeof m.description === "string" ? m.description : undefined;
-        results.push(makeSubagentUpdate(memberSessionId, memberName, prompt, status));
+        // CodeBuddy 每次 member_status_change 都带上全量 member 列表（含每条完整 description）。
+        // subagent_update 是 patch 语义（省略 = 不变），所以只在成员新增或确有变化时才发，
+        // 且 title/description 只在首次出现或变化时带，避免每次状态变化都重发整段任务 prompt。
+        const isNew = !existing || existing.sessionId !== memberSessionId;
+        const descriptionChanged =
+          description !== undefined && (isNew || existing.description !== description);
+        if (!isNew && existing.status === status && !descriptionChanged) continue;
+
+        const patch: { title?: string; description?: string } = {};
+        if (isNew) patch.title = memberName;
+        if (descriptionChanged) patch.description = description;
+
+        results.push(makeSubagentUpdate(memberSessionId, status, patch));
       }
       return results;
     }

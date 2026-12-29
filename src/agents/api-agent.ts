@@ -24,6 +24,7 @@ import type {
   NewSessionRequest,
   NewSessionResponse,
   PromptRequest,
+  PromptResponse,
   ResumeSessionRequest,
   ResumeSessionResponse,
   SessionConfigOption,
@@ -33,14 +34,13 @@ import type {
 } from "@agentclientprotocol/sdk";
 import { PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
 import type { AgentContext } from "@agentclientprotocol/sdk";
-// Usage 与 PromptResponse 的 usage 字段属于 unstable v1 特性，stable 入口不导出。
-import type { PromptResponse, Usage } from "@agentclientprotocol/sdk/unstable";
 import { AgentClientProxy } from "./agent-client-proxy";
 import type {
   ApiAgentInfo,
   ModelInfo,
   SessionModelState,
   SessionTokenBreakdown,
+  SessionTokenUsageData,
 } from "../shared/schema";
 import { applyModelIdTemplate } from "../shared/model-id";
 import { MODEL_LIST_CACHE_TTL_MS, MODEL_LIST_TIMEOUT_MS } from "../shared/constants";
@@ -209,6 +209,14 @@ export abstract class ApiAgent {
   private modelsCache: SessionModelState | null = null;
   private modelsFetchedAt = 0;
   private modelsPending: Promise<SessionModelState> | null = null;
+  /** 客户端是否声明了 ACP `subagents` 能力；没有就不发 subagent_update / session_message。 */
+  private clientSupportsSubagents = false;
+  /**
+   * 进程内 token 用量上报回调（Fello 私有旁路，不走 ACP 协议）：
+   * 每轮（含 compact）结束、prompt 响应返回前调用，后端据此写 token-usage.jsonl 供「查看明细」。
+   */
+  private tokenUsageReporter: ((sessionId: string, usage: SessionTokenUsageData) => void) | null =
+    null;
 
   protected constructor(options: ApiAgentInfo) {
     this.baseUrl = options.baseUrl;
@@ -248,7 +256,13 @@ export abstract class ApiAgent {
     this.mcpOAuth = adapter;
   }
 
-  async initialize(_request: InitializeRequest): Promise<InitializeResponse> {
+  /** 由 backend 注入进程内 token 用量上报回调（仅进程内 api-agent 使用，不走 ACP 协议）。 */
+  setTokenUsageReporter(reporter: (sessionId: string, usage: SessionTokenUsageData) => void): void {
+    this.tokenUsageReporter = reporter;
+  }
+
+  async initialize(request: InitializeRequest): Promise<InitializeResponse> {
+    this.clientSupportsSubagents = request.clientCapabilities?.subagents != null;
     return {
       protocolVersion: PROTOCOL_VERSION,
       agentInfo: {
@@ -700,12 +714,6 @@ export abstract class ApiAgent {
     const outputTokens = summaryUsage.outputTokens ?? 0;
     session.contextUsedTokens = outputTokens;
 
-    await this.pushUsageUpdate(sessionId, {
-      used: session.contextUsedTokens,
-      size: this.contextWindowTokens,
-    });
-    await this.persistSessionState(session);
-
     // Build per-turn token breakdown (best-effort, same as normal prompts)
     const tokenBreakdown = await this.buildTokenBreakdown({
       systemPrompt: "",
@@ -714,7 +722,7 @@ export abstract class ApiAgent {
       userMessage: { role: "user", content: COMPACT_PROMPT },
       steps: summaryResult.steps,
     });
-    const usage: Usage = {
+    const usage: SessionTokenUsageData = {
       totalTokens: summaryUsage.totalTokens ?? 0,
       inputTokens: summaryUsage.inputTokens ?? 0,
       outputTokens: summaryUsage.outputTokens ?? 0,
@@ -723,8 +731,16 @@ export abstract class ApiAgent {
       cachedWriteTokens: summaryUsage.inputTokenDetails?.cacheWriteTokens,
       _meta: { fello: { tokenBreakdown } },
     };
+    // 内部调用（compact）同样计入 Fello 的 token 用量明细（进程内旁路，不走 ACP）。
+    this.tokenUsageReporter?.(sessionId, usage);
 
-    return { stopReason: "end_turn", usage };
+    await this.pushUsageUpdate(sessionId, {
+      used: session.contextUsedTokens,
+      size: this.contextWindowTokens,
+    });
+    await this.persistSessionState(session);
+
+    return { stopReason: "end_turn" };
   }
 
   async prompt(params: PromptRequest): Promise<PromptResponse> {
@@ -849,6 +865,7 @@ export abstract class ApiAgent {
         getModel: () => this.createModel(session.modelId!),
         systemPrompt,
         parentSignal: abortController.signal,
+        clientSupportsSubagents: this.clientSupportsSubagents,
       });
       const imageTools = createImageTools({
         sessionId: params.sessionId,
@@ -996,8 +1013,9 @@ export abstract class ApiAgent {
         steps,
       });
 
-      // Build ACP usage object (per-turn data)
-      const usage: Usage = {
+      // 本轮 token 用量与本地 breakdown：通过进程内旁路交给后端写入 token-usage.jsonl
+      // （不走 ACP 协议；只有 Fello 自己的 api-agent 有这份明细）。
+      const usage: SessionTokenUsageData = {
         totalTokens: turnUsage.totalTokens ?? 0,
         inputTokens: turnUsage.inputTokens ?? 0,
         outputTokens: turnUsage.outputTokens ?? 0,
@@ -1006,6 +1024,7 @@ export abstract class ApiAgent {
         cachedWriteTokens: turnUsage.inputTokenDetails?.cacheWriteTokens,
         _meta: { fello: { tokenBreakdown } },
       };
+      this.tokenUsageReporter?.(params.sessionId, usage);
 
       // Send context window usage_update via session/update
       await this.pushUsageUpdate(params.sessionId, {
@@ -1013,10 +1032,7 @@ export abstract class ApiAgent {
         size: this.contextWindowTokens,
       });
 
-      return {
-        stopReason: "end_turn",
-        usage,
-      };
+      return { stopReason: "end_turn" };
     } catch (err) {
       if (abortController.signal.aborted) {
         // 用户主动停止时，也要保存已产生的上下文，这样"继续"时有历史

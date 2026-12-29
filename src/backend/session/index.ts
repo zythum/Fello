@@ -4,7 +4,6 @@ import type {
   SessionNotification,
   InitializeResponse,
 } from "@agentclientprotocol/sdk";
-import type { Usage } from "@agentclientprotocol/sdk/unstable";
 import type { BackendContext } from "../types";
 import type { BridgeConnectModule } from "../bridge-connect";
 import type { AskUserModule } from "../ask-user";
@@ -89,7 +88,6 @@ export interface SessionModule {
     source?: "ilink";
   }) => Promise<{
     stopReason: string;
-    usage?: Usage | null;
     error?: string;
     /** 这一轮没有开始：消息已进入待发送队列（助理 Dream 竞态）。 */
     queued?: boolean;
@@ -984,7 +982,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     assistantId: string,
     contents: ContentBlock[],
     source?: "ilink",
-  ): Promise<{ stopReason: string; usage?: Usage | null; error?: string; queued?: boolean }> {
+  ): Promise<{ stopReason: string; error?: string; queued?: boolean }> {
     const sessionId = assistantId;
     startIlinkTyping(ilinkState, sessionId, true);
     let promptResponse: PromptTurnResult | undefined;
@@ -1103,7 +1101,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     startIlinkTyping(ilinkState, sessionId, true);
 
     const hasPromptContents = contents.length > 0;
-    let promptResponse: { stopReason: string; usage?: Usage | null; error?: string } | undefined;
+    let promptResponse: { stopReason: string; error?: string } | undefined;
     let promptError: string | undefined;
     try {
       if (hasPromptContents) storage.beginSessionMessageTurn(session.id);
@@ -1131,22 +1129,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
         error: promptError,
         ...(replySummary ? { summary: replySummary } : {}),
       });
-      storage.updateSession(sessionId, {
-        isStreaming: false,
-        ...(promptResponse?.usage ? { lastTurnUsage: promptResponse.usage } : {}),
-      });
-
-      // Persist token usage log (best-effort, non-blocking)
-      if (promptResponse?.usage?._meta) {
-        try {
-          storage.appendTokenUsage(sessionId, {
-            timestamp: Date.now(),
-            usage: promptResponse.usage,
-          });
-        } catch {
-          // best-effort
-        }
-      }
+      storage.updateSession(sessionId, { isStreaming: false });
       const updated2 = storage.getSession(sessionId);
       if (updated2) sendEvent("session-changed", { session: updated2 });
 

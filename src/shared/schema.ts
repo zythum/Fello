@@ -5,7 +5,6 @@ import type {
   UsageUpdate,
   AvailableCommand,
 } from "@agentclientprotocol/sdk";
-import type { Usage } from "@agentclientprotocol/sdk/unstable";
 import type { PeripheralSettingInfo, PeripheralStatus } from "./peripherals";
 import type { Reminder } from "./reminder";
 
@@ -29,14 +28,21 @@ export interface AssistantDiary {
 export type { PeripheralSettingInfo, PeripheralStatus };
 
 export type SubagentStatus = "pending" | "in_progress" | "completed" | "failed";
-export type SubagentUpdate = {
+
+/**
+ * 旧版 Fello 私有 subagent 事件（塞在 `session_info_update._meta.fello.update` 里）。
+ *
+ * 现在协议已迁移到 ACP 标准的 `subagent_update`（见 shared/subagent.ts）；这个类型只用于
+ * 回放旧会话已经落盘的消息，新代码不得再产出它。
+ */
+export type LegacySubagentUpdate = {
   sessionId: string;
   name?: string;
   prompt?: string;
   status?: SubagentStatus;
 };
 
-export type AddonSessionUpdate = SubagentUpdate & { sessionUpdate: "subagent_update" };
+export type LegacySubagentAddon = LegacySubagentUpdate & { sessionUpdate: "subagent_update" };
 
 /**
  * 扩展 SessionNotification 结构
@@ -51,8 +57,8 @@ export interface SessionNotificationFelloExt extends SessionNotification {
         receivedAt: number;
         /** 前端用于渲染与去重的稳定显示 ID */
         displayId: string;
-        /** 只有 sessionUpdate=session_info_update 才有，属于自定义事件 */
-        update?: AddonSessionUpdate;
+        /** 旧版私有 subagent 事件（仅历史回放用，见 LegacySubagentAddon） */
+        update?: LegacySubagentAddon;
       };
     };
   };
@@ -60,22 +66,31 @@ export interface SessionNotificationFelloExt extends SessionNotification {
 
 /**
  * 持久化的一次 Prompt token 用量记录。
- * 由 API Agent 在 prompt 完成后写入 token-usage.jsonl，并通过 IPC 返回给前端。
+ * 由 Fello 的进程内 api-agent 每轮结束后直接上报（不走 ACP 协议），后端写入 token-usage.jsonl，
+ * 渲染层通过 getSessionTokenUsage 读取用于「查看明细」。
  */
 export interface SessionTokenUsage {
   timestamp: number;
   usage: SessionTokenUsageData;
 }
 
-/** ACP Usage 的 Fello 扩展，包含本地计算的 token breakdown。 */
-export type SessionTokenUsageData = Omit<Usage, "_meta"> & {
+/** 一轮 prompt 的 token 用量（Fello 内部口径），附带本地计算的 token breakdown。 */
+export interface SessionTokenUsageData {
+  /** 全部处理过的 token（输入 + 输出）。 */
+  totalTokens: number;
+  inputTokens?: number | null;
+  outputTokens?: number | null;
+  /** 输出里的思考 / 推理 token。 */
+  thoughtTokens?: number | null;
+  cachedReadTokens?: number | null;
+  cachedWriteTokens?: number | null;
   _meta?: {
     [key: string]: unknown;
     fello?: {
       tokenBreakdown?: SessionTokenBreakdown;
     };
   } | null;
-};
+}
 
 export interface SessionTokenBreakdown {
   stepCount: number;
@@ -241,8 +256,6 @@ export interface AssistantStatus {
   thoughtLevels: SessionThoughtLevelState | null;
   /** Context-window usage reported by the assistant agent. */
   usage?: UsageUpdate | null;
-  /** Usage of the last completed assistant turn. */
-  lastTurnUsage?: Usage | null;
 }
 
 /**
@@ -847,8 +860,6 @@ export interface SessionInfo {
   availableCommands: AvailableCommand[];
   /** 当前上下文窗口用量；仅在运行时缓存，不持久化。 */
   usage: UsageUpdate | null;
-  /** 最近一次完成请求的 token 用量；仅在运行时缓存，不持久化。 */
-  lastTurnUsage: Usage | null;
   /** 是否在输出中 */
   isStreaming: boolean;
   /** 后端 agent-bridge 连接状态 */
@@ -1257,7 +1268,7 @@ export type FelloIPCRequests = {
       messages: SessionNotificationFelloExt[];
     };
   };
-  /** 获取会话 token 使用记录 */
+  /** 获取会话 token 使用记录（Fello 自己的 api-agent 每轮写入 token-usage.jsonl）。 */
   getSessionTokenUsage: {
     params: { sessionId: string };
     response: {
@@ -1348,7 +1359,6 @@ export type FelloIPCRequests = {
      */
     response: {
       stopReason: string;
-      usage?: Usage | null | undefined;
       error?: string;
       queued?: boolean;
     };

@@ -26,6 +26,7 @@ import {
   type NewSessionRequest,
   type NewSessionResponse,
   type PromptRequest,
+  type PromptResponse,
   type ResumeSessionRequest,
   type ResumeSessionResponse,
   type SessionConfigOption,
@@ -34,7 +35,7 @@ import {
   type SetSessionConfigOptionResponse,
   type UsageUpdate,
 } from "@agentclientprotocol/sdk";
-import type { McpServer, PromptResponse, Usage } from "@agentclientprotocol/sdk/unstable";
+import type { McpServer } from "@agentclientprotocol/sdk";
 import type {
   ApiAgentInfo,
   AssistantDreamStartResult,
@@ -1060,11 +1061,10 @@ export class AssistantAgent {
           });
         }
       }
-      // Throw the original error: result.usage would reject with NoOutputGeneratedError,
-      // which has no cause and loses the status code and the provider's message.
+      // Throw the original error first: awaiting result.* on a failed stream rejects with
+      // NoOutputGeneratedError, which has no cause and loses the status code / provider message.
       if (streamError !== undefined) throw streamError;
-      const [usage, responseMessages, finalStep] = await Promise.all([
-        result.usage,
+      const [responseMessages, finalStep] = await Promise.all([
         result.responseMessages,
         result.finalStep,
       ]);
@@ -1085,15 +1085,7 @@ export class AssistantAgent {
         (finalStepUsage.inputTokens ?? 0) + (finalStepUsage.outputTokens ?? 0);
       await this.persistSession(session);
       await this.usageUpdate({ used: session.contextUsedTokens, size: this.contextWindowTokens });
-      const responseUsage: Usage = {
-        totalTokens: usage.totalTokens ?? 0,
-        inputTokens: usage.inputTokens ?? 0,
-        outputTokens: usage.outputTokens ?? 0,
-        thoughtTokens: usage.outputTokenDetails?.reasoningTokens,
-        cachedReadTokens: usage.inputTokenDetails?.cacheReadTokens,
-        cachedWriteTokens: usage.inputTokenDetails?.cacheWriteTokens,
-      };
-      return { stopReason: "end_turn", usage: responseUsage };
+      return { stopReason: "end_turn" };
     } catch (error) {
       const cancelled = abortController.signal.aborted;
       const recovery: ModelMessage[] = [

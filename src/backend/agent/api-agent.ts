@@ -2,7 +2,7 @@ import { agent, ndJsonStream, methods, type AgentConnection } from "@agentclient
 import type { ApiAgent } from "../../agents/api-agent";
 import { OpenaiCompatibleAgent } from "../../agents/openai-compatible-agent";
 import { OpenResponsesAgent } from "../../agents/open-responses-agent";
-import type { ApiAgentInfo } from "../../shared/schema";
+import type { ApiAgentInfo, SessionTokenUsageData } from "../../shared/schema";
 import type { AgentProcess } from "./base-agent";
 import { mcpOAuthAdapter } from "../mcp-oauth";
 
@@ -13,12 +13,16 @@ function createApiAgent(options: ApiAgentInfo): ApiAgent {
     : new OpenaiCompatibleAgent(options);
 }
 
-export function spawnApiAgent(options: ApiAgentInfo): AgentProcess {
+export function spawnApiAgent(
+  options: ApiAgentInfo,
+  hooks?: { onTokenUsage?: (sessionId: string, usage: SessionTokenUsageData) => void },
+): AgentProcess {
   const inputStream = new TransformStream<Uint8Array, Uint8Array>();
   const outputStream = new TransformStream<Uint8Array, Uint8Array>();
   const stream = ndJsonStream(outputStream.writable, inputStream.readable);
   const impl = createApiAgent(options);
   impl.setMcpOAuth(mcpOAuthAdapter);
+  if (hooks?.onTokenUsage) impl.setTokenUsageReporter(hooks.onTokenUsage);
 
   const app = agent({ name: "api-agent" })
     .onRequest(methods.agent.initialize, (ctx) => impl.initialize(ctx.params))

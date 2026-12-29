@@ -12,7 +12,7 @@ import {
 import type { AssistantStorage } from "../../assistant/storage";
 import type { DreamStatusUpdate } from "../../assistant/assistant-agent";
 import type { WorkerService } from "../../assistant/worker/types";
-import type { McpServer } from "@agentclientprotocol/sdk/unstable";
+import type { McpServer } from "@agentclientprotocol/sdk";
 import {
   ndJsonStream,
   client,
@@ -43,6 +43,7 @@ import type {
   SessionModelState,
   SessionModeState,
   SessionThoughtLevelState,
+  SessionTokenUsageData,
 } from "../../shared/schema";
 import { type AgentProcess } from "./base-agent";
 import { spawnStdioAgent } from "./stdio-agent";
@@ -155,6 +156,12 @@ export interface ACPBridgeOptions {
    * adapters (acp-adapters/adapters.ts) — keeps protocol-specific env
    * co-located with the adapter that owns it. */
   agentEnv: Record<string, string>;
+  /**
+   * 进程内 API Agent 的每轮 token 用量（含本地 breakdown）。
+   * 这是 Fello 私有旁路，不走 ACP 协议：api-agent 与 backend 同进程，直接回调，
+   * 后端据此写 token-usage.jsonl 供「查看明细」；stdio 第三方 agent 永远不会触发它。
+   */
+  onTokenUsage?: (sessionId: string, usage: SessionTokenUsageData) => void;
 }
 
 /**
@@ -376,7 +383,7 @@ export class ACPBridge {
             })
           : // 具体协议（openai-compatible / open-responses）由 spawnApiAgent 按 provider 分派，
             // 不认识的 provider 会在 agent 构造函数里报错。
-            spawnApiAgent(this.options.agentInfo);
+            spawnApiAgent(this.options.agentInfo, { onTokenUsage: this.options.onTokenUsage });
     this.process = proc;
 
     const rawStream = ndJsonStream(proc.input, proc.output);
@@ -512,6 +519,9 @@ export class ACPBridge {
       clientCapabilities: {
         fs: { readTextFile: true, writeTextFile: true },
         terminal: true,
+        // ACP subagents 协议：允许 agent 用 subagent_update 暴露子会话，并用
+        // session_message / session_message_chunk 报告父子会话之间的消息。
+        subagents: {},
       },
     });
     this._isConnected = true;

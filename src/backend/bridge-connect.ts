@@ -288,6 +288,17 @@ export function createBridgeConnectModule(
         sendEvent("agent-terminal-output", { sessionId, terminalId, data });
       },
 
+      // Fello 私有旁路：进程内 api-agent 每轮结束直接上报 token 用量与本地 breakdown（不走 ACP），
+      // 写入 token-usage.jsonl 供会话详情的「查看明细」使用。
+      onTokenUsage: (resumeId, usage) => {
+        const sessionId = `${agentId}:${resumeId}`;
+        try {
+          storage.appendTokenUsage(sessionId, { timestamp: Date.now(), usage });
+        } catch (err) {
+          console.error("append token usage error: ", { sessionId, err });
+        }
+      },
+
       onPromptSend: (sessionId, req) => {
         for (const a of adapters) {
           const res = a.handlePromptSend(bridge, sessionId, req);

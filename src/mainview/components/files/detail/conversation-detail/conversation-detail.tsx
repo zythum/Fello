@@ -189,7 +189,6 @@ export function ConversationDetail({ source, file }: ConversationDetailProps) {
       initializeInfo: null,
       availableCommands: [],
       usage: null,
-      lastTurnUsage: null,
       isStreaming: false,
       connectionStatus: "connected",
     }),

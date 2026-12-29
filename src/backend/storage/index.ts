@@ -231,8 +231,8 @@ function readTerminalOutput(sessionIdOrSubSessionId: string, terminalId: string)
 
 /**
  * Append a token usage record to the session's token-usage.jsonl file.
- * Each line is a self-contained JSON object with timestamp, prompt correlation,
- * and the full token breakdown.
+ * Each line is a self-contained JSON object with a timestamp and the full
+ * per-prompt usage + local token breakdown.
  */
 function appendTokenUsage(sessionId: string, record: SessionTokenUsage) {
   const dir = sessionDir(sessionId);

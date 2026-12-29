@@ -6,7 +6,7 @@ import type {
   ToolCallUpdate,
   UsageUpdate,
 } from "@agentclientprotocol/sdk";
-import type { McpServer, Usage } from "@agentclientprotocol/sdk/unstable";
+import type { McpServer } from "@agentclientprotocol/sdk";
 import type {
   ApiAgentInfo,
   AssistantConfig,
@@ -294,7 +294,6 @@ function emptyStatus(config: AssistantConfig | null, assistantId: string): Assis
     models: null,
     thoughtLevels: null,
     usage: null,
-    lastTurnUsage: null,
   };
 }
 
@@ -930,13 +929,12 @@ function createAssistantRuntime(
           messageSegment,
         );
       }
-      const result: PromptResult & { usage?: Usage | null } = await activeBridge.sendPrompt({
+      const result: PromptResult = await activeBridge.sendPrompt({
         sessionId: assistantId,
         prompt: contents,
       });
       stopReason = result.stopReason;
       if (result.error) promptError = result.error;
-      if (result.usage) updateStatus({ lastTurnUsage: result.usage });
       return result;
     } catch (error) {
       promptError = error instanceof Error ? error.message : String(error);

@@ -1013,13 +1013,6 @@
     "size": "Size",
     "percentUsed": "{{pct}}% used",
     "remaining": "{{count}} remaining",
-    "lastTurn": "Last Turn",
-    "input": "Input",
-    "output": "Output",
-    "total": "Total",
-    "thought": "Thought",
-    "cacheRead": "Cache read",
-    "cacheWrite": "Cache write",
     "cost": "Cost",
     "viewBreakdown": "View Breakdown",
     "autoRead": "Auto-read replies",
@@ -1175,6 +1168,10 @@
   "subagentBubble": {
     "thinking": "Thinking...",
     "waitingForTask": "Waiting for task..."
+  },
+  "sessionMessage": {
+    "incoming": "Message from another session",
+    "outgoing": "Message to another session"
   },
   "chatTimeline": {
     "userMessageIndex": "User message {{index}}",

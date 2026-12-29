@@ -145,7 +145,7 @@
 
 此目录是框架无关的 Agent 会话逻辑，同时被 backend（主进程）使用：
 
-- **`api-agent.ts`**：实现 ACP Agent 接口的共享基类（`ApiAgent`），使用 Vercel AI SDK（`streamText`/`generateText`）驱动 LLM：会话/历史/工具/Token 统计、流式文本、推理（reasoning）、文件内容、工具调用、会话持久化、首轮自动生成标题，以及运行中通过 `SetSessionTitle` 改标题。每轮生成结束后通过 `result.usage` 采集每轮 Token 用量，并通过 ACP `usage_update` 事件发送上下文窗口占用通知
+- **`api-agent.ts`**：实现 ACP Agent 接口的共享基类（`ApiAgent`），使用 Vercel AI SDK（`streamText`/`generateText`）驱动 LLM：会话/历史/工具/Token 统计、流式文本、推理（reasoning）、文件内容、工具调用、会话持久化、首轮自动生成标题，以及运行中通过 `SetSessionTitle` 改标题。每轮生成结束后通过 `result.usage` 采集 Token 用量：只按 ACP 发 `usage_update`（stable 的 `used/size`，即上下文窗口占用）；每轮用量与本地 `tokenBreakdown` 走进程内回调（`tokenUsageReporter`，不走 ACP）交给 backend 写进 `token-usage.jsonl`，只服务 Fello 自己的 api-agent 的「查看明细」
 - **`openai-compatible-agent.ts`** / **`open-responses-agent.ts`**：两种协议的子类，只实现模型工厂与 providerOptions——`openai-compatible` 走 Chat Completions（`@ai-sdk/openai-compatible`），`open-responses` 走 Responses（`@ai-sdk/open-responses`，端点 `{baseUrl}/responses`，适用于 xAI Grok 等厂商）
 - **`api-language-model.ts`**：API Agent 模型实例类型别名（`Exclude<LanguageModel, string>`）
 - **`session-state.ts`**：创建会话状态（SessionState），组装 ACP client tools + MCP session tools + 权限记忆。新增 `contextUsedTokens` 字段追踪当前上下文窗口已用 Token 数
@@ -153,7 +153,7 @@
 - **`acp-client-tools.ts`**：创建 ACP 客户端工具集（文件读写、终端、搜索等）
 - **`mcp-tools.ts`**：创建 MCP 会话工具集（动态加载 MCP Server 提供的工具）；返回模型的结果经 `saveMcpMedia` 把 image / audio / blob 存成会话 temp 目录（`temp/<session_id>/`）下的文件，界面仍显示原始结果
 - **`agent-client-proxy.ts`**：将 ACP Client 能力代理为 API Agent 可调用的客户端接口
-- **`subagent-tool.ts`**：API Agent 的子代理工具与执行协调
+- **`subagent-tool.ts`**：API Agent 的子代理工具与执行协调。走 ACP 标准 subagents 协议：父会话上用 `subagent_update` 通告子会话并上报 foreground state（pending 无对应状态 → 省略 `state`，完成 → `idle + end_turn`，失败 → `idle + error`，取消 → `idle + cancelled`），任务 prompt 用子会话上的 `session_message` 发（先于子会话的输出）；客户端在 `initialize` 声明 `clientCapabilities.subagents`。状态与 Fello 的 `SubagentStatus` 的映射统一在 `shared/subagent.ts`
 - **`image-tools.ts`**：API Agent 的 `ImageRead` / `ImageAnalysis`（加载与缩放逻辑在 `shared/node/image-vision.ts`）
 - **`session-title-tool.ts`**：API Agent 的会话标题工具（`SetSessionTitle`）及其 system prompt 片段，通过标准 ACP `session_info_update` 申请改标题
 - **`permission.ts`**：权限记忆系统，支持"始终允许"（Always Allow），持久化到会话状态
@@ -178,7 +178,7 @@
 - `App.tsx`：全局事件订阅、MessageProvider (全局对话框与 Toast 提示管理)、挂载基于 `react-router-dom` 的应用路由（HashRouter）
 - `router.tsx`：使用 `react-router-dom` 定义路由拓扑（`/` 欢迎页、`/assistant/:assistantId` 个人助理页、`/session-view/:sessionId` 会话页、`/settings/*` 嵌套设置页、`/skills/*` Skills 管理页、`/automation` 自动化页）
 - `store.ts`：Zustand 全局 store，按 session 维护聊天状态与 UI 状态，包含 askUserRequests 队列、iLink 状态、全屏状态
-- `lib/session-state-reducer.ts`：ACP 事件归一处理（消息、tool、usage）+ 流式收尾
+- `lib/session-state-reducer.ts`：ACP 事件归一处理（消息、tool、usage、subagent_update / session_message 子代理与跨会话消息）+ 流式收尾
 - `lib/session-selectors.ts`：Zustand 细粒度选择器 Hooks（`useSessionMessages`/`useSessionActiveToolCalls`/`useSessionIsLoading` 等），使用 `useShallow` 避免不必要的重渲染
 - `lib/mention-suggestions.ts`：react-mentions 建议数据源的公共 Hooks（`useFileSuggestions` / `useAtSuggestions`），统一 `#` 文件搜索与 `@` 技能 / MCP 的防抖、缓存与竞态保护
 - `lib/file-url.ts`：`resolveFileUrl(pathname)` 工具函数，根据 Electron/WebUI 环境将路径名解析为完整文件 URL
@@ -284,8 +284,7 @@ ACPBridge.onSessionUpdate
 `store.ts` 使用 `Map<sessionId, SessionState>` 管理每个会话隔离的：
 
 - messages (`ChatMessage[]` 多态数组)
-- `usage`: 上下文窗口用量（ACP `usage_update` 事件更新）
-- `lastTurnUsage`: 上轮 Token 明细（input/output/total/thought/cache）
+- `usage`: 上下文窗口用量（ACP `usage_update` 事件更新，stable 字段 `used/size/cost`）
 - permission 请求队列
 - activeToolCalls
 
@@ -364,10 +363,15 @@ ChatInput submit
   → session-update chunk 持续到达（text-delta / reasoning-delta / file / tool-call / tool-result）
   → reduceSessionNotification / calculateToolCallUpdate
   → 生成结束: Agent 通过 result.usage 采集 Token 用量
-    → 发送 sessionUpdate("usage_update", { used, size }) 更新上下文窗口进度
-    → prompt 返回 { stopReason, usage } 包含本轮 Token 明细
-  → ChatInput 收到 usage 后更新 sessionState.lastTurnUsage
+    → 发 sessionUpdate("usage_update", { used, size }) 更新上下文窗口进度（stable 协议字段）
+    → 若为进程内 api-agent：同时经 tokenUsageReporter 回调（不走 ACP）把本轮 usage + 本地
+      tokenBreakdown 交给 backend，写入会话目录的 token-usage.jsonl（供「查看明细」）
+  → prompt 只返回 { stopReason }（PromptResponse 已无 usage 字段）
   → reduceFlushStreaming 收尾，结束 streaming 状态
+
+「查看明细」只对 api-agent 会话出现（usage-button 按 configuredAgents 里的 type === "api" 判断）：
+明细页调 getSessionTokenUsage 读 token-usage.jsonl；stdio 第三方 agent 没有这份数据，
+用量面板只显示上下文窗口与 cost。
 ```
 
 #### 流式期间的待发送队列

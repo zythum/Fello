@@ -38,6 +38,22 @@ export function useSessionActiveSubagents(
   });
 }
 
+/**
+ * 只订阅某个子代理的展示名。
+ * 返回字符串，zustand 用 Object.is 比较——子代理流式输出时 activeSubagents map
+ * 每个 chunk 都会换新，只想要名字的组件用这个 hook 才不会跟着每帧重渲染。
+ */
+export function useSubagentName(
+  sessionId: string | null,
+  subagentSessionId: string | null | undefined,
+): string | undefined {
+  return useAppStore((s) => {
+    if (!sessionId || !subagentSessionId) return undefined;
+    const name = s.sessionStates.get(sessionId)?.activeSubagents.get(subagentSessionId)?.name;
+    return name || undefined;
+  });
+}
+
 /** 只订阅 isLoading boolean */
 export function useSessionIsLoading(sessionId: string | null): boolean {
   return useAppStore((s) => {
