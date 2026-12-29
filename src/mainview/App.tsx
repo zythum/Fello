@@ -995,7 +995,7 @@ function AppContent() {
       <AppRouter />
       <GlobalTextContextMenu />
       <McpOAuthCallbackDialog
-        key={currentMcpOAuthTarget?.serverId ?? "none"}
+        key={"mcp-oauth:" + (currentMcpOAuthTarget?.serverId ?? "")}
         target={currentMcpOAuthTarget}
         onClose={() =>
           setMcpOAuthTargets((previous) =>
@@ -1004,7 +1004,7 @@ function AppContent() {
         }
       />
       <ElicitationUrlDialog
-        key={currentElicitationTarget?.elicitationId ?? "none"}
+        key={"elicitation:" + (currentElicitationTarget?.elicitationId ?? "")}
         target={currentElicitationTarget}
         onClose={() =>
           setElicitationTargets((previous) =>
