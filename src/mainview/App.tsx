@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "next-themes";
 import { liveSessionIds, useAppStore } from "./store";
-import type { AssistantConfig, SessionInfo } from "../shared/schema";
+import type { AssistantConfig, ElicitationRequest, SessionInfo } from "../shared/schema";
 import i18n from "./i18n";
 import { request, subscribe, BackendEvents, isWebUI } from "./backend";
 import { reduceSessionNotification } from "./lib/session-state-reducer";
@@ -20,6 +20,7 @@ import {
   McpOAuthCallbackDialog,
   type McpOAuthCallbackTarget,
 } from "./components/global/mcp-oauth-callback-dialog";
+import { ElicitationUrlDialog } from "./components/global/elicitation-url-dialog";
 import { AppRouter } from "./router";
 import { FocusTargetProvider, useFocusTargetRegistry } from "./lib/keyboard";
 import { PeripheralRuntime } from "./lib/peripherals/peripheral-runtime";
@@ -163,6 +164,9 @@ interface SyncAppDataOptions {
   setMcpOAuthTargets: (
     updater: (previous: McpOAuthCallbackTarget[]) => McpOAuthCallbackTarget[],
   ) => void;
+  setElicitationTargets: (
+    updater: (previous: ElicitationRequest[]) => ElicitationRequest[],
+  ) => void;
   /** true = 挂载时的首屏加载（做一次性初始化）；false = 重连后的原地重同步。 */
   initial: boolean;
 }
@@ -175,6 +179,7 @@ async function syncAppData({
   isCancelled,
   setReady,
   setMcpOAuthTargets,
+  setElicitationTargets,
   initial,
 }: SyncAppDataOptions): Promise<void> {
   const [projects, sessions, settings, webUIStatus, ilinkStatus, ilinkActive, assistants] =
@@ -238,6 +243,8 @@ async function syncAppData({
     for (const sessionId of [...useAppStore.getState().sessionStates.keys()]) {
       useAppStore.getState().setAskUserRequest(sessionId, null);
     }
+    // elicitation 请求同理：先清空本地队列，再由下方 getPendingElicitations 对齐后端。
+    setElicitationTargets(() => []);
   }
 
   // 首屏已就绪，再补齐 pending 状态。
@@ -268,6 +275,26 @@ async function syncAppData({
     })
     .catch((error) => {
       console.warn("[mcp-oauth] Failed to load pending authorization flows:", error);
+    });
+
+  // 恢复仍在等待确认的 URL elicitation（窗口重载 / 断线重连后后端还挂着请求）。
+  // 用合并而不是覆盖：期间可能刚收到新请求事件。
+  void request
+    .getPendingElicitations()
+    .then((pending) => {
+      if (isCancelled() || !pending?.length) return;
+      setElicitationTargets((previous) => {
+        const merged = [...previous];
+        for (const item of pending) {
+          if (!merged.some((existing) => existing.elicitationId === item.elicitationId)) {
+            merged.push(item);
+          }
+        }
+        return merged;
+      });
+    })
+    .catch((error) => {
+      console.warn("[elicitation] Failed to load pending elicitations:", error);
     });
 }
 
@@ -323,6 +350,8 @@ function AppContent() {
   useEffect(() => {
     mcpOAuthTargetsRef.current = mcpOAuthTargets;
   }, [mcpOAuthTargets]);
+  // URL elicitation（ACP）确认卡片队列：agent 请用户去浏览器完成站外操作，一次展示一个。
+  const [elicitationTargets, setElicitationTargets] = useState<ElicitationRequest[]>([]);
   const pendingSessionNotificationRef = useRef(
     new Map<string, BackendEvents["session-update"]["notification"][]>(),
   );
@@ -345,6 +374,7 @@ function AppContent() {
       isCancelled: () => unmountedRef.current,
       setReady: setIsReady,
       setMcpOAuthTargets,
+      setElicitationTargets,
       initial: true,
     }).catch((error: unknown) => {
       // WebUI 首连失败时这里会 reject：连接态已由 backend.ts 标记，由断线遮罩提示，
@@ -361,6 +391,7 @@ function AppContent() {
       isCancelled: () => unmountedRef.current,
       setReady: setIsReady,
       setMcpOAuthTargets,
+      setElicitationTargets,
       initial: false,
     })
       .then(() => {
@@ -554,6 +585,22 @@ function AppContent() {
       const sid = detail.sessionId;
       if (!sid) return;
       useAppStore.getState().removeAskUserRequest(sid, detail.askUserId);
+    };
+
+    const handleElicitationRequest = (detail: BackendEvents["elicitation-request"]) => {
+      if (!detail?.elicitationId) return;
+      setElicitationTargets((previous) =>
+        previous.some((item) => item.elicitationId === detail.elicitationId)
+          ? previous
+          : [...previous, detail],
+      );
+    };
+
+    const handleElicitationResponse = (detail: BackendEvents["elicitation-response"]) => {
+      if (!detail?.elicitationId) return;
+      setElicitationTargets((previous) =>
+        previous.filter((item) => item.elicitationId !== detail.elicitationId),
+      );
     };
 
     const handleOpenSessionRequested = (detail: BackendEvents["open-session-requested"]) => {
@@ -773,6 +820,8 @@ function AppContent() {
     subscribe.on("session-update", handleSessionUpdate);
     subscribe.on("ask-user-request", handleAskUserRequest);
     subscribe.on("ask-user-response", handleAskUserResponse);
+    subscribe.on("elicitation-request", handleElicitationRequest);
+    subscribe.on("elicitation-response", handleElicitationResponse);
     subscribe.on("open-session-requested", handleOpenSessionRequested);
     subscribe.on("open-assistant-requested", handleOpenAssistantRequested);
     subscribe.on("open-automation-task-requested", handleOpenAutomationTaskRequested);
@@ -900,6 +949,8 @@ function AppContent() {
       subscribe.off("session-update", handleSessionUpdate);
       subscribe.off("ask-user-request", handleAskUserRequest);
       subscribe.off("ask-user-response", handleAskUserResponse);
+      subscribe.off("elicitation-request", handleElicitationRequest);
+      subscribe.off("elicitation-response", handleElicitationResponse);
       subscribe.off("open-session-requested", handleOpenSessionRequested);
       subscribe.off("open-assistant-requested", handleOpenAssistantRequested);
       subscribe.off("open-automation-task-requested", handleOpenAutomationTaskRequested);
@@ -933,6 +984,7 @@ function AppContent() {
   }
 
   const currentMcpOAuthTarget = mcpOAuthTargets[0] ?? null;
+  const currentElicitationTarget = elicitationTargets[0] ?? null;
 
   return (
     <TooltipProvider>
@@ -944,6 +996,17 @@ function AppContent() {
         onClose={() =>
           setMcpOAuthTargets((previous) =>
             previous.filter((item) => item.serverId !== currentMcpOAuthTarget?.serverId),
+          )
+        }
+      />
+      <ElicitationUrlDialog
+        key={currentElicitationTarget?.elicitationId ?? "none"}
+        target={currentElicitationTarget}
+        onClose={() =>
+          setElicitationTargets((previous) =>
+            previous.filter(
+              (item) => item.elicitationId !== currentElicitationTarget?.elicitationId,
+            ),
           )
         }
       />

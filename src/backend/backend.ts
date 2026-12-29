@@ -29,6 +29,7 @@ import { createSkillsModule, SKILL_FILENAME } from "./skills";
 import { createSearchModule } from "./search";
 import { assistantProtectedRoots, createFilesystemModule } from "./filesystem";
 import { createAskUserModule } from "./ask-user";
+import { createElicitationModule } from "./elicitation";
 import { createShareToUserModule } from "./share-to-user";
 import { createBridgeConnectModule } from "./bridge-connect";
 import { createTerminalModule } from "./terminal";
@@ -104,6 +105,7 @@ export function initBackend(
 
   // ── Layer 1: basic modules ──
   const askUser = createAskUserModule(ctx, { ilink: ilink.state });
+  const elicitation = createElicitationModule(ctx);
   const shareToUser = createShareToUserModule(ctx, { ilink: ilink.state });
   const skills = createSkillsModule(ctx);
   const search = createSearchModule(ctx);
@@ -116,10 +118,16 @@ export function initBackend(
   const toolbox = createToolboxModule(ctx);
 
   // ── Layer 2: bridge connect (needs askUser) ──
-  const bridgeConnect = createBridgeConnectModule(ctx, { askUser, filesystem });
+  const bridgeConnect = createBridgeConnectModule(ctx, { askUser, filesystem, elicitation });
 
   // ── Layer 3: inference + memory (inference standalone, memory needs inference) ──
-  const _inference = createInferenceModule(ctx, { skills, search, toolbox, filesystem });
+  const _inference = createInferenceModule(ctx, {
+    skills,
+    search,
+    toolbox,
+    filesystem,
+    elicitation,
+  });
   const memory = createMemoryModule(ctx, { inference: _inference });
   const imageGeneration = createImageGenerationModule(ctx, { ilink: ilink.state });
   const asr = createAsrManager(ctx);
@@ -129,6 +137,7 @@ export function initBackend(
   // Assistants are pseudo sessions; session I/O dispatches to them by id, so they must exist first.
   const assistant = createAssistantManager(ctx, {
     askUser,
+    elicitation,
     shareToUser,
     skills,
     search,
@@ -668,6 +677,14 @@ export function initBackend(
     },
     async respondAskUser(params) {
       return askUser.respondAskUser(params);
+    },
+
+    // ACP elicitation（url 模式）
+    async respondElicitation(params) {
+      return elicitation.respondElicitation(params);
+    },
+    async getPendingElicitations() {
+      return elicitation.getPendingElicitations();
     },
 
     // Filesystem

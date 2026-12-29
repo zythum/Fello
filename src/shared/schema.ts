@@ -428,6 +428,31 @@ export interface AskUserResponse {
   reason: string | null;
 }
 
+/** ACP elicitation（url 模式）的客户端动作。 */
+export type ElicitationAction = "accept" | "decline" | "cancel";
+
+/**
+ * ACP elicitation（url 模式）请求：后端发送给前端的事件载荷。
+ *
+ * Agent 要求用户在浏览器里完成一个站外交互（例如 OAuth 授权）。客户端只负责把用户
+ * 送到这个 URL 并留下知情同意：真正打开浏览器的动作必须由用户点击触发（WebUI 下事件
+ * 回调里的 window.open 不是用户手势，会被弹窗拦截）。
+ */
+export interface ElicitationRequest {
+  /** 协议侧的 elicitation 标识，响应时原样回传。 */
+  elicitationId: string;
+  /** Fello 会话 id；null 表示不属于任何会话（request 作用域）。 */
+  sessionId: string | null;
+  /** 发起请求的代理 id；null 表示未知。 */
+  agentId: string | null;
+  /** 会话标题等来源展示名，用于让用户知道是谁在请求。 */
+  title: string | null;
+  /** Agent 提供的说明文案。 */
+  message: string;
+  /** 要引导用户打开的地址（原样展示，不做预取）。 */
+  url: string;
+}
+
 /**
  * MCP 服务器的通用配置信息
  */
@@ -1430,6 +1455,16 @@ export type FelloIPCRequests = {
     params: { sessionId: string };
     response: AskUserRequest[];
   };
+  /** 响应 ACP elicitation（url 模式）请求 */
+  respondElicitation: {
+    params: { elicitationId: string; action: ElicitationAction };
+    response: void;
+  };
+  /** 获取所有 pending 的 elicitation（url 模式）请求（用于窗口重连后恢复） */
+  getPendingElicitations: {
+    params: void;
+    response: ElicitationRequest[];
+  };
   /**
    * 更新会话属性（用户标题 / mcpServers / features / permissionMode 等）。
    * `userTitle` 属于「用户手动改名」：写入后 Agent 的标题变更不再生效；
@@ -1808,6 +1843,10 @@ export type FelloIPCEvents = {
   "ask-user-request": AskUserRequest;
   /** 通用 askUser 响应事件（替换 permission-resolved） */
   "ask-user-response": AskUserResponse;
+  /** ACP elicitation（url 模式）请求：需要用户确认后去浏览器完成站外操作 */
+  "elicitation-request": ElicitationRequest;
+  /** ACP elicitation（url 模式）已响应（或已超时/被取消），渲染层据此收起卡片 */
+  "elicitation-response": { elicitationId: string; action: ElicitationAction };
   /** Electron 原生通知点击后，请求 renderer 打开对应 session */
   "open-session-requested": { sessionId: string };
   /** 点击提醒的系统通知后，请求前端打开对应的个人助理页面。 */

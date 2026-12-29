@@ -9,8 +9,9 @@ import { adapters, extNotificationSpecs, agentEnv } from "./acp-adapters/adapter
 import { resolveAgentInfo } from "./agent/resolve-agent-info";
 import type { BackendContext } from "./types";
 import type { AskUserModule } from "./ask-user";
+import { createElicitationBridgeHandlers, type ElicitationModule } from "./elicitation";
 import type { FilesystemModule } from "../shared/filesystem";
-import { normalizeSessionTitle } from "../shared/session-title";
+import { normalizeSessionTitle, resolveSessionTitle } from "../shared/session-title";
 import { t } from "./i18n";
 
 // ── Types ────────────────────────────────────────────────────────────
@@ -34,7 +35,7 @@ export interface BridgeConnectModule {
 
 export function createBridgeConnectModule(
   ctx: BackendContext,
-  deps: { askUser: AskUserModule; filesystem: FilesystemModule },
+  deps: { askUser: AskUserModule; filesystem: FilesystemModule; elicitation: ElicitationModule },
 ): BridgeConnectModule {
   const { sendEvent, storage } = ctx;
   const bridges = new Map<string, Promise<ACPBridge>>();
@@ -191,6 +192,18 @@ export function createBridgeConnectModule(
       }
     }
 
+    /**
+     * elicitation 要展示来源：优先按协议侧会话 id 找 Fello 会话；连接阶段（连接 MCP server 时
+     * 需要授权）`onSessionConnect` 还没触发、currentSessionId 为空，所以不能只靠它。
+     */
+    function findSessionForElicitation(acpSessionId: string) {
+      const byAcpId = storage
+        .listSessions()
+        .find((session) => session.agentId === agentId && session.resumeId === acpSessionId);
+      if (byAcpId) return byAcpId;
+      return currentSessionId ? storage.getSession(currentSessionId) : null;
+    }
+
     const agentInfo = resolveAgentInfo(agentId);
     const bridge = new ACPBridge(agentId, {
       agentInfo,
@@ -278,6 +291,16 @@ export function createBridgeConnectModule(
           outcome: { outcome: "selected", optionId: userResponse.value },
         } satisfies RequestPermissionResponse;
       },
+      ...createElicitationBridgeHandlers({
+        elicitation: deps.elicitation,
+        agentId,
+        getSessionId: (acpSessionId) =>
+          findSessionForElicitation(acpSessionId)?.id ?? currentSessionId,
+        getTitle: (acpSessionId) => {
+          const session = findSessionForElicitation(acpSessionId);
+          return session ? resolveSessionTitle(session) : null;
+        },
+      }),
       onAgentTerminalOutput: (resumeId, terminalId, data) => {
         const sessionId = `${agentId}:${resumeId}`;
         try {

@@ -18,10 +18,14 @@ import {
   client,
   methods,
   PROTOCOL_VERSION,
+  RequestError,
   type ClientConnection,
 } from "@agentclientprotocol/sdk";
 import type {
   SessionNotification,
+  CompleteElicitationNotification,
+  CreateElicitationRequest,
+  CreateElicitationResponse,
   InitializeResponse,
   NewSessionRequest,
   NewSessionResponse,
@@ -140,6 +144,13 @@ export interface ACPBridgeOptions {
   onSessionUpdate: SessionUpdateCallback;
   onExtNotification: SessionExtNotificationCallback;
   onPermissionRequest: PermissionRequestCallback;
+  /**
+   * ACP elicitation（url 模式，`elicitation/create`）：需要用户确认后去浏览器完成站外操作。
+   * 不提供时一律回 decline（该 bridge 没有可用的 UI 通道）。
+   */
+  onElicitationRequest?: (params: CreateElicitationRequest) => Promise<CreateElicitationResponse>;
+  /** ACP elicitation 完成通知（`elicitation/complete`）：撤掉仍在等待的卡片。 */
+  onElicitationComplete?: (params: CompleteElicitationNotification) => void;
   onAgentTerminalOutput: AgentTerminalOutputCallback;
 
   onPromptSend?: PromptSendCallback;
@@ -444,6 +455,25 @@ export class ACPBridge {
         }
         onUpdate(params);
       })
+      // ACP elicitation（url 模式）：agent 请 client 把用户送到一个站外地址（如 OAuth 授权页）。
+      // 只声明了 url 能力，收到其它 mode 按协议回 -32602（Invalid params）。
+      .onRequest(methods.client.elicitation.create, (ctx) => {
+        const params = ctx.params;
+        if (params.mode !== "url") {
+          throw RequestError.invalidParams(
+            undefined,
+            "Unsupported elicitation mode: " + String(params.mode),
+          );
+        }
+        const onElicitationRequest = this.options.onElicitationRequest;
+        if (!onElicitationRequest) {
+          return { action: "decline" } satisfies CreateElicitationResponse;
+        }
+        return onElicitationRequest(params);
+      })
+      .onNotification(methods.client.elicitation.complete, (ctx) => {
+        this.options.onElicitationComplete?.(ctx.params);
+      })
       .onRequest(methods.client.fs.writeTextFile, async (ctx) => {
         await filesystem.writeText({ path: ctx.params.path, content: ctx.params.content });
         return {};
@@ -522,6 +552,9 @@ export class ACPBridge {
         // ACP subagents 协议：允许 agent 用 subagent_update 暴露子会话，并用
         // session_message / session_message_chunk 报告父子会话之间的消息。
         subagents: {},
+        // ACP elicitation：只支持 url 模式（把用户送到站外地址，如 OAuth 授权页）。
+        // form 模式需要 schema 表单渲染器，暂不声明；未声明的模式 agent 不得请求。
+        elicitation: { url: {} },
       },
     });
     this._isConnected = true;

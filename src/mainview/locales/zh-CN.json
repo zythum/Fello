@@ -1476,6 +1476,16 @@
     "emptyInput": "请粘贴从授权页复制的回调地址。",
     "failed": "完成授权失败。"
   },
+  "elicitation": {
+    "title": "请求在浏览器中打开链接",
+    "from": "来自 {{source}}",
+    "unknownSource": "某个 Agent",
+    "unsupportedUrl": "只能打开 http(s) 链接。",
+    "suspiciousUrl": "请先核对域名再继续：该链接没有使用 HTTPS，或使用了不寻常的主机名。",
+    "decline": "拒绝",
+    "cancel": "取消",
+    "open": "打开链接"
+  },
   "webUI": {
     "authErrorTitle": "访问链接无效或已过期",
     "authErrorBody": "此 Fello WebUI 访问链接无效或已过期。请在 Fello 的「设置 → WebUI」中重新扫码，或复制最新的访问地址后打开。",

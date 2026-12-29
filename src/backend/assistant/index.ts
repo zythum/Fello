@@ -49,6 +49,7 @@ import type { BackendContext } from "../types";
 import type { FilesystemModule } from "../../shared/filesystem";
 import type { FeatureModules } from "../feature-modules";
 import type { AskUserModule } from "../ask-user";
+import { createElicitationBridgeHandlers, type ElicitationModule } from "../elicitation";
 import type { ShareToUserModule } from "../share-to-user";
 import type { SkillsModule } from "../skills";
 import type { SearchModule } from "../search";
@@ -176,6 +177,7 @@ export interface AssistantManager {
 
 export type AssistantModuleDeps = {
   askUser: AskUserModule;
+  elicitation: ElicitationModule;
   shareToUser: ShareToUserModule;
   skills: SkillsModule;
   search: SearchModule;
@@ -424,6 +426,7 @@ function createAssistantRuntime(
     workersDir: paths.workersDir,
     workspaceRoot: paths.workspace,
     filesystem: deps.filesystem,
+    elicitation: deps.elicitation,
     notify: (text) => {
       enqueueWake({
         key: `worker:${randomUUID()}`,
@@ -848,6 +851,12 @@ function createAssistantRuntime(
         },
         onPermissionRequest: async () => ({
           outcome: { outcome: "selected", optionId: "deny" },
+        }),
+        ...createElicitationBridgeHandlers({
+          elicitation: deps.elicitation,
+          agentId: ASSISTANT_AGENT_ID,
+          getSessionId: () => assistantId,
+          getTitle: () => getName(),
         }),
         onAgentTerminalOutput: () => {},
       });

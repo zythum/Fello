@@ -128,6 +128,8 @@ sendPrompt: {
 | `sendPendingPromptNow` | `{ sessionId, id }` | `void` | 立即发送指定待发送项；仅空闲时生效，剩余项在该轮正常结束后继续 FIFO |
 | `respondAskUser` | `{ sessionId, askUserId, value: string \| null, reason? }` | `void` | 响应 askUser 请求 |
 | `getPendingAskUserRequests` | `{ sessionId }` | `AskUserRequest[]` | 获取 pending 的 askUser 请求 |
+| `respondElicitation` | `{ elicitationId, action: "accept" \| "decline" \| "cancel" }` | `void` | 响应 ACP elicitation（url 模式）请求 |
+| `getPendingElicitations` | `void` | `ElicitationRequest[]` | 获取所有 pending 的 elicitation（url 模式）请求（窗口重连后恢复） |
 | `changeWorkDir` | `{ sessionId }` | `{ ok, cwd }` | 更改会话工作目录 |
 
 `sendPrompt` / `cancelPrompt` / `setModel` / `setThoughtLevel` 对个人助理同样有效（`sessionId` = `assistantId`，后端按 id 分派）。待发送队列的 `enqueuePendingPrompt` / `listPendingPrompts` / `cancelPendingPrompt` / `sendPendingPromptNow` 也同时支持会话与个人助理。`PendingPromptsState` 为 `{ prompts, autoSend }`：非正常 `end_turn` 或 iLink 接管会把 `autoSend` 置 false；手动发送某条或队列清空后恢复 true。
@@ -250,6 +252,8 @@ sendPrompt: {
 | `session-update` | `{ sessionId, notification }` | 会话流式事件（消息、工具调用等）；个人助理是伪会话，同样走这里（`sessionId` = `assistantId`） |
 | `ask-user-request` | `AskUserRequest` | Agent 发起 askUser 请求 |
 | `ask-user-response` | `AskUserResponse` | askUser 请求已响应 |
+| `elicitation-request` | `ElicitationRequest` | Agent 发起 ACP elicitation（url 模式）请求：用户确认后由渲染层用系统浏览器打开链接 |
+| `elicitation-response` | `{ elicitationId, action }` | elicitation 请求已响应 / 超时 / 被取消（多端同开时各端据此收起卡片） |
 | `terminal-output` | `{ terminalId, data }` | 终端输出数据 |
 | `terminal-exit` | `{ terminalId, exitCode: number \\| null }` | 终端进程退出 |
 | `agent-terminal-output` | `{ sessionId, terminalId, data }` | Agent 专属终端输出 |

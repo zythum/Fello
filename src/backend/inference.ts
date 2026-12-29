@@ -15,6 +15,7 @@
 import { randomUUID } from "crypto";
 import type { ContentBlock, McpServer, SessionNotification } from "@agentclientprotocol/sdk";
 import { ACPBridge } from "./agent/agent-bridge";
+import { createElicitationBridgeHandlers, type ElicitationModule } from "./elicitation";
 import { adapters, extNotificationSpecs, agentEnv } from "./acp-adapters/adapters";
 import { resolveAgentInfo } from "./agent/resolve-agent-info";
 import { startSocketServer, generateSocketPath, type SocketServer } from "./socket-server";
@@ -68,6 +69,8 @@ export function createInferenceModule(
     search: SearchModule;
     toolbox: ToolboxModule;
     filesystem: FilesystemModule;
+    /** ACP elicitation（url 模式）共用的请求/响应模块。 */
+    elicitation: ElicitationModule;
   },
 ): InferenceModule {
   async function runInference(req: InferenceRequest): Promise<InferenceResult> {
@@ -153,6 +156,13 @@ export function createInferenceModule(
           request.options[0];
         return { outcome: { outcome: "selected", optionId: opt?.optionId ?? "allow" } };
       },
+      ...createElicitationBridgeHandlers({
+        elicitation: deps.elicitation,
+        agentId,
+        // 无头推理没有 Fello 会话（currentSessionId 只是内部的 agentId:resumeId 串），不填 sessionId / 标题。
+        getSessionId: () => null,
+        getTitle: () => null,
+      }),
       onAgentTerminalOutput: (_sessionId, terminalId, data) => {
         terminalLogs[terminalId] = (terminalLogs[terminalId] ?? "") + data;
       },

@@ -1480,6 +1480,16 @@
     "emptyInput": "Paste the callback URL copied from the authorization page.",
     "failed": "Failed to complete authorization."
   },
+  "elicitation": {
+    "title": "Requests to open a link in your browser",
+    "from": "From {{source}}",
+    "unknownSource": "An agent",
+    "unsupportedUrl": "Only http(s) links can be opened.",
+    "suspiciousUrl": "Double-check the domain before continuing: the link does not use HTTPS or uses an unusual host.",
+    "decline": "Decline",
+    "cancel": "Cancel",
+    "open": "Open link"
+  },
   "webUI": {
     "authErrorTitle": "Access link is invalid or expired",
     "authErrorBody": "This Fello WebUI link is invalid or has expired. Scan the QR code again or copy the latest WebUI address from Fello (Settings → WebUI).",

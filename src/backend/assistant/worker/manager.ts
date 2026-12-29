@@ -8,6 +8,7 @@ import type {
   SessionNotification,
 } from "@agentclientprotocol/sdk";
 import { ACPBridge } from "../../agent/agent-bridge";
+import { createElicitationBridgeHandlers, type ElicitationModule } from "../../elicitation";
 import { resolveAgentInfo } from "../../agent/resolve-agent-info";
 import { adapters, agentEnv, extNotificationSpecs } from "../../acp-adapters/adapters";
 import type { BackendContext } from "../../types";
@@ -107,6 +108,8 @@ export type WorkerManagerOptions = {
   workspaceRoot: string;
   /** Serves the workers' ACP file requests and guards their working directory. */
   filesystem: FilesystemModule;
+  /** ACP elicitation（url 模式）共用的请求/响应模块。 */
+  elicitation: ElicitationModule;
   /** Queues a message for the assistant's next turn. */
   notify: (text: string) => void;
   /** Called after any worker state or connection change, for the UI panel. */
@@ -713,6 +716,12 @@ export class WorkerManager implements WorkerService {
           }
         },
         onPermissionRequest: (request) => this.requestPermission(handle, request),
+        ...createElicitationBridgeHandlers({
+          elicitation: this.options.elicitation,
+          agentId: handle.record.agentId,
+          getSessionId: () => this.options.assistantSessionId,
+          getTitle: () => handle.record.name,
+        }),
         onAgentTerminalOutput: () => {},
       });
       handle.bridge = bridge;

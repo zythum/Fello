@@ -78,6 +78,7 @@
 - **`src/backend/assistant/worker/manager.ts`**：Worker 管理器（ACP 子会话、轮次、权限请求、只读转写、崩溃后 `interrupted` 标记）
 - **`src/backend/bridge-connect.ts`**：Agent Bridge 连接管理（`ensureBridge`/`rekeyBridge`/`killBridge`/`killBridgesByAgent`/`clearAll`/`setBroadcast`），会话级 Bridge 生命周期、连接状态广播、权限路由
 - **`src/backend/ask-user.ts`**：askUser 通用请求/响应机制、超时管理、Socket 路由注册
+- **`src/backend/elicitation.ts`**：ACP elicitation（仅声明并实现 url 模式）请求/响应机制、超时管理（`elicitation-request` / `elicitation-response` 事件 + `respondElicitation` / `getPendingElicitations` 请求）。Agent 通过 `elicitation/create` 请用户去浏览器完成站外交互（如 OAuth），客户端只负责展示完整链接 + 域名高亮、取得同意后用系统浏览器打开；不预取 URL、不回传任何凭据（凭据全程在 Agent 侧）；form 模式未声明，收到按协议回 `-32602`
 - **`src/backend/filesystem.ts`**：`FilesystemModule`，文件读写编辑移动删除的唯一实现，并负责助理运行时目录的写保护（`protectedRoots` 构造时必填）。助理的 `fs_*` 工具、ACP 客户端的 `fs/read_text_file` / `fs/write_text_file`、API agent 的 `EditFile`（扩展请求 `_fello/fs/edit_text_file`）和 WorkerManager 的 cwd 检查都用它
 - **`src/backend/feature-modules.ts`**：`FeatureModules`，与 `Feature` 标志一一对应的内置模块实例（skills / askUser / shareToUser / search / memory / imageGeneration，另有始终加载的 toolbox），供会话与助理（含 worker）组装 MCP Server 与 Socket 路由
 - **`src/backend/share-to-user.ts`**：shareToUser 文件分享机制、iLink 媒体队列
