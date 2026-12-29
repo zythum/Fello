@@ -1,11 +1,23 @@
 import type { OAuthClientProvider } from "@ai-sdk/mcp";
 import type { Tool } from "ai";
+import type { ElicitationAction } from "../schema";
 
 /** 需要判断是否走 OAuth 的 MCP server（http / sse）；`name` 即设置里的 server id。 */
 export interface McpOAuthServerRef {
   name?: string;
   url?: string;
 }
+
+/**
+ * 经 ACP elicitation（url 模式）请用户确认后去浏览器打开授权页。
+ *
+ * 由 agent 侧（mcp-tools）提供：它知道自己的 ACP 连接与 sessionId，能把 elicitation/create
+ * 发到 client 上；`message` 由授权流程（backend）生成。返回用户的选择：accept = 同意打开。
+ */
+export type McpOAuthUrlPresenter = (params: {
+  url: string;
+  message: string;
+}) => Promise<ElicitationAction>;
 
 /**
  * MCP 工具层（agents / assistant）使用的 OAuth 能力。
@@ -38,12 +50,24 @@ export interface McpOAuthAdapter {
   /**
    * 执行一次工具调用；遇到认证挑战时完成授权并重试一次。非 OAuth server 直接执行。
    * `abortSignal` 取消时停止等待授权（授权流程本身继续，用户仍可在浏览器里完成）。
+   * `presentUrl` 提供时，授权页的「打开授权页」确认走 ACP elicitation（url 模式）；
+   * 不提供（无会话上下文的入口，如设置页手动授权）时走 Fello 私有事件 + 旧对话框。
    */
   executeWithOAuth<T>(
     server: McpOAuthServerRef,
     execute: () => T,
-    options?: { abortSignal?: AbortSignal },
+    options?: { abortSignal?: AbortSignal; presentUrl?: McpOAuthUrlPresenter },
   ): Promise<Awaited<T>>;
+
+  /**
+   * 连接阶段发现 server 需要（重新）授权时调用：完成一次交互式授权。
+   * 有 `presentUrl` 时授权页确认走 ACP elicitation（url 模式），没有则走 Fello 私有事件 + 旧对话框。
+   * 返回 true 表示现在已有可用凭证、可以重试连接；false 表示用户拒绝 / 取消 / 授权失败。
+   */
+  authorize(
+    server: McpOAuthServerRef,
+    options?: { presentUrl?: McpOAuthUrlPresenter; signal?: AbortSignal },
+  ): Promise<boolean>;
 
   /** 被跳过的 server 的占位工具，告诉模型为什么该 server 的工具不可用。 */
   createRequiredTool(serverName: string): Tool;

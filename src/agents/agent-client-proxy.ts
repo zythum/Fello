@@ -11,6 +11,8 @@ import {
   type SessionNotification,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
+  type CreateElicitationRequest,
+  type CreateElicitationResponse,
   type WriteTextFileRequest,
   type WriteTextFileResponse,
   type ReadTextFileRequest,
@@ -86,6 +88,11 @@ export class AgentClientProxy {
 
   async requestPermission(params: RequestPermissionRequest): Promise<RequestPermissionResponse> {
     return this.ctx.request(methods.client.session.requestPermission, params);
+  }
+
+  /** ACP elicitation（url 模式）：请 client 让用户确认后去浏览器打开一个站外地址。 */
+  async createElicitation(params: CreateElicitationRequest): Promise<CreateElicitationResponse> {
+    return this.ctx.request(methods.client.elicitation.create, params);
   }
 
   // The SDK reports a throwing client handler as "Internal error" and moves the real text to

@@ -279,7 +279,7 @@ sendPrompt: {
 | `schedules-changed` | `void` | 调度列表发生变更（新增/删除/更新） |
 | `task-update` | `{ scheduleId, task }` | 自动化任务状态更新 |
 | `automation-task-finished` | `{ scheduleId, scheduleName, taskId, status, summary? }` | 自动化任务结束（成功/失败），主进程据此显示系统通知 |
-| `mcp-oauth-open-url` | `{ serverId, url }` | MCP OAuth 流程要求渲染层用系统浏览器打开授权页；没有任何客户端收到时授权会立即失败 |
+| `mcp-oauth-open-url` | `{ serverId, url, resumeAtPaste? }` | MCP OAuth 流程要求渲染层用系统浏览器打开授权页；没有任何客户端收到时授权会立即失败。`resumeAtPaste: true` 表示用户已经通过 ACP elicitation 同意并打开过授权页，直接进入粘贴回调步骤 |
 | `mcp-oauth-status-changed` | `McpOAuthStatusInfo` | 某个 MCP Server 的 OAuth 授权状态变化 |
 
 ## 前后端调用链路

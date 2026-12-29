@@ -35,7 +35,11 @@ export type McpOAuthRedirectHandler = (
 
 let onRedirect: McpOAuthRedirectHandler | null = null;
 
-/** 由 flow 模块注册：记录 pending 流程、发事件、让 UI 打开浏览器。 */
+/**
+ * 由 flow 模块注册的**默认** redirect 处理：记录 pending 流程、发事件、让 UI 打开浏览器。
+ * provider 创建时可以用 `McpOAuthProviderOptions.onRedirect` 覆盖它（例如这次授权要经
+ * ACP elicitation 呈递）。
+ */
 export function setMcpOAuthRedirectHandler(handler: McpOAuthRedirectHandler | null): void {
   onRedirect = handler;
 }
@@ -83,6 +87,11 @@ export interface McpOAuthProviderOptions {
    * 需要授权就抛出 McpOAuthRequiredError，不弹浏览器，也不触碰进行中的授权流程状态。
    */
   interactive?: boolean;
+  /**
+   * 覆盖全局 redirect handler：这次授权要经 ACP elicitation 呈递时由 flow 传入。
+   * 不传则退回 `setMcpOAuthRedirectHandler` 注册的默认实现（私有事件 + 旧对话框）。
+   */
+  onRedirect?: McpOAuthRedirectHandler;
 }
 
 export function createMcpOAuthProvider(
@@ -162,7 +171,7 @@ export function createMcpOAuthProvider(
     },
     redirectToAuthorization(authorizationUrl: URL): void {
       if (!interactive) throw new McpOAuthRequiredError(serverId);
-      onRedirect?.(serverId, normalizedServerUrl, authorizationUrl);
+      (options.onRedirect ?? onRedirect)?.(serverId, normalizedServerUrl, authorizationUrl);
     },
     invalidateCredentials(
       scope: "all" | "client" | "tokens" | "verifier",

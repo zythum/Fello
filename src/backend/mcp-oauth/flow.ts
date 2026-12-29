@@ -1,12 +1,15 @@
 import { auth, createMCPClient, UnauthorizedError, type OAuthClientProvider } from "@ai-sdk/mcp";
 import type {
+  ElicitationAction,
   HttpMcpServerInfo,
   McpOAuthPendingFlowInfo,
   McpOAuthStatusInfo,
   McpServerInfo,
   SseMcpServerInfo,
 } from "../../shared/schema";
+import type { McpOAuthUrlPresenter } from "../../shared/node/mcp-oauth-adapter";
 import { getSettings } from "../storage/settings";
+import { t } from "../i18n";
 import type { McpAuthChallenge } from "./challenge";
 import {
   clearMcpOAuthTransientState,
@@ -24,7 +27,11 @@ import {
   getMcpOAuthFetch,
   getMcpOAuthRoutedFetch,
 } from "./fetch";
-import { createMcpOAuthProvider, setMcpOAuthRedirectHandler } from "./provider";
+import {
+  createMcpOAuthProvider,
+  setMcpOAuthRedirectHandler,
+  type McpOAuthRedirectHandler,
+} from "./provider";
 
 const MCP_OAUTH_AUTHORIZATION_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -43,8 +50,14 @@ interface AuthorizationWaiter {
 
 const flowIntents = new Map<string, FlowIntent>();
 const pendingServers = new Set<string>();
-/** pending 流程对应的授权页地址：渲染层重载后据此恢复「粘贴回调」对话框。 */
-const pendingAuthorizationUrls = new Map<string, string>();
+type PendingAuthorization = {
+  /** 授权页地址：渲染层重载后据此恢复「粘贴回调」对话框。 */
+  url: string;
+  /** 已经通过 ACP elicitation（url 模式）拿到用户同意：重新弹出对话框时直接进入粘贴回调步骤。 */
+  viaElicitation: boolean;
+};
+/** 进行中的授权流程：serverId → 授权页地址与呈递方式。 */
+const pendingAuthorizations = new Map<string, PendingAuthorization>();
 const statusErrors = new Map<string, string>();
 const waiters = new Map<string, Set<AuthorizationWaiter>>();
 const activeAuth = new Map<string, Promise<"AUTHORIZED" | "REDIRECT">>();
@@ -159,7 +172,7 @@ export function isMcpServerAuthorized(server: { name?: string; url?: string }): 
 function clearPendingFlow(serverId: string): void {
   pendingServers.delete(serverId);
   flowIntents.delete(serverId);
-  pendingAuthorizationUrls.delete(serverId);
+  pendingAuthorizations.delete(serverId);
 }
 
 /** 授权流程失败（授权服务器报错 / 没有窗口能打开授权页）时的统一清理。 */
@@ -253,8 +266,8 @@ export async function waitForPendingMcpOAuthCompletion(
 export function listPendingMcpOAuthFlows(): McpOAuthPendingFlowInfo[] {
   const flows: McpOAuthPendingFlowInfo[] = [];
   for (const serverId of pendingServers) {
-    const url = pendingAuthorizationUrls.get(serverId);
-    if (url) flows.push({ serverId, url });
+    const pending = pendingAuthorizations.get(serverId);
+    if (pending) flows.push({ serverId, url: pending.url });
   }
   return flows;
 }
@@ -266,8 +279,11 @@ async function beginAuthorization(params: {
   scope?: string;
   waitForCallback: boolean;
   signal?: AbortSignal;
+  /** 会话内工具调用提供：这次授权的授权页确认走 ACP elicitation（url 模式）。 */
+  presentUrl?: McpOAuthUrlPresenter;
 }): Promise<"AUTHORIZED" | "REDIRECT"> {
-  const { serverId, serverUrl, resourceMetadataUrl, scope, waitForCallback, signal } = params;
+  const { serverId, serverUrl, resourceMetadataUrl, scope, waitForCallback, signal, presentUrl } =
+    params;
   const existing = activeAuth.get(serverId);
   if (existing) {
     const result = await existing;
@@ -278,7 +294,13 @@ async function beginAuthorization(params: {
   }
   flowIntents.set(serverId, { serverId, serverUrl, resourceMetadataUrl, scope });
   statusErrors.delete(serverId);
-  const provider = createMcpOAuthProvider(serverId, serverUrl);
+  // 这次授权带 presenter → provider 用局部的 redirect 处理（走 ACP elicitation）；
+  // 不带则回落到全局默认处理（私有事件 + 旧对话框）。
+  const provider = createMcpOAuthProvider(
+    serverId,
+    serverUrl,
+    presentUrl ? { onRedirect: createRedirectHandler(presentUrl) } : undefined,
+  );
   const run = auth(provider, {
     serverUrl,
     resourceMetadataUrl: resourceMetadataUrl ? new URL(resourceMetadataUrl) : undefined,
@@ -327,9 +349,10 @@ export async function startMcpOAuth(serverId: string): Promise<McpOAuthStatusInf
   // 让先打开的授权页回调时 state 不匹配。改为重发一次 mcp-oauth-open-url，让渲染层重新弹出
   // 对话框（对话框取消只是本地关闭，授权流程本身仍然有效）。
   if (pendingServers.has(serverId)) {
-    const pendingUrl = pendingAuthorizationUrls.get(serverId);
-    if (pendingUrl) {
-      emitMcpOAuthEvent("mcp-oauth-open-url", { serverId, url: pendingUrl });
+    const pending = pendingAuthorizations.get(serverId);
+    if (pending) {
+      // 已经通过 elicitation 拿到同意的流程，再次点击「授权登录」直接回到粘贴回调步骤。
+      emitOpenUrlEvent(serverId, pending.url, pending.viaElicitation);
     }
     return computeStatus(serverId);
   }
@@ -579,8 +602,10 @@ export async function authorizeMcpServerForChallenge(params: {
   forceReauth?: boolean;
   /** 调用方（工具调用）被取消时中止等待；授权流程本身不受影响。 */
   signal?: AbortSignal;
+  /** 会话内工具调用提供：授权页确认走 ACP elicitation（url 模式），不传则走私有事件。 */
+  presentUrl?: McpOAuthUrlPresenter;
 }): Promise<void> {
-  const { serverId, serverUrl, challenge, forceReauth, signal } = params;
+  const { serverId, serverUrl, challenge, forceReauth, signal, presentUrl } = params;
   const config = findMcpServerConfig(serverId);
   if (!config) throw new Error(`MCP server not found: ${serverId}`);
   if (config.auth !== "oauth") {
@@ -613,28 +638,101 @@ export async function authorizeMcpServerForChallenge(params: {
     scope: mergedScope,
     waitForCallback: true,
     signal,
+    presentUrl,
   });
 }
 
-// 由 provider 在 redirectToAuthorization 时回调：标记 pending，并通知渲染层打开浏览器 + 弹出粘贴对话框。
-setMcpOAuthRedirectHandler((serverId, serverUrl, authorizationUrl) => {
-  const alreadyPending = pendingServers.has(serverId);
-  const intent = flowIntents.get(serverId) ?? { serverId, serverUrl };
-  flowIntents.set(serverId, intent);
-  pendingServers.add(serverId);
-  pendingAuthorizationUrls.set(serverId, authorizationUrl.toString());
-  statusErrors.delete(serverId);
-  notifyMcpOAuthStatus(serverId);
-  if (alreadyPending) return;
-  const delivered = emitMcpOAuthEvent("mcp-oauth-open-url", {
+function emitOpenUrlEvent(serverId: string, url: string, resumeAtPaste: boolean): boolean {
+  return emitMcpOAuthEvent("mcp-oauth-open-url", {
     serverId,
-    url: authorizationUrl.toString(),
+    url,
+    ...(resumeAtPaste ? { resumeAtPaste: true } : {}),
   });
-  // 没有任何窗口 / 客户端收到事件，授权页不会被打开：立刻失败，别让调用方干等到超时。
-  if (!delivered) {
-    failPendingAuthorization(
-      serverId,
-      new Error("No Fello window is available to open the authorization page."),
-    );
+}
+
+/**
+ * 经 ACP elicitation（url 模式）让用户确认打开授权页。
+ * 注意 elicitation 只管「同意打开」，回调里带 code 不能进 form（协议禁止凭据进表单），
+ * 所以用户同意后仍要弹出粘贴回调的对话框（直接进入粘贴步骤）。
+ */
+async function presentAuthorizationViaElicitation(
+  serverId: string,
+  presenter: McpOAuthUrlPresenter,
+  url: string,
+): Promise<void> {
+  let action: ElicitationAction;
+  try {
+    action = await presenter({ url, message: t("mcpOAuth.elicitMessage", { serverId }) });
+  } catch (error) {
+    // client 没实现 elicitation（或 agent 连接不可用）：退回 Fello 私有事件 + 旧对话框。
+    console.warn("[mcp-oauth] Elicitation presenter failed, falling back to dialog:", error);
+    if (!pendingServers.has(serverId)) return;
+    const pending = pendingAuthorizations.get(serverId);
+    if (pending) pending.viaElicitation = false;
+    if (!emitOpenUrlEvent(serverId, url, false)) {
+      failPendingAuthorization(
+        serverId,
+        new Error("No Fello window is available to open the authorization page."),
+      );
+    }
+    return;
   }
-});
+  // 等用户选择期间流程可能已被取消 / 超时 / 在别处完成。
+  if (!pendingServers.has(serverId)) return;
+  if (action === "accept") {
+    // 用户同意后才算「经 elicitation 同意过」：之后重新弹对话框（如设置页点「授权登录」）直接进粘贴步骤。
+    const pending = pendingAuthorizations.get(serverId);
+    if (pending) pending.viaElicitation = true;
+    // 用户已同意，但窗口可能刚好都关了：送不到渲染层就立刻失败，别让流程干等到 10 分钟超时。
+    if (!emitOpenUrlEvent(serverId, url, true)) {
+      failPendingAuthorization(
+        serverId,
+        new Error("No Fello window is available to open the authorization page."),
+      );
+    }
+    return;
+  }
+  failPendingAuthorization(
+    serverId,
+    new Error(t(action === "decline" ? "mcpOAuth.elicitDeclined" : "mcpOAuth.elicitCancelled")),
+  );
+}
+
+/**
+ * 由 provider 在 redirectToAuthorization 时回调：标记 pending，并请用户确认打开授权页。
+ * `presentUrl` 有值时这次授权走 ACP elicitation（会话内工具调用经 provider 的 onRedirect 传入），
+ * 否则走 Fello 私有事件 + 旧对话框（设置页授权、探测等无会话上下文的入口）。
+ */
+function createRedirectHandler(presentUrl?: McpOAuthUrlPresenter): McpOAuthRedirectHandler {
+  return (serverId, serverUrl, authorizationUrl) => {
+    const alreadyPending = pendingServers.has(serverId);
+    const intent = flowIntents.get(serverId) ?? { serverId, serverUrl };
+    flowIntents.set(serverId, intent);
+    pendingServers.add(serverId);
+    const url = authorizationUrl.toString();
+    const existing = pendingAuthorizations.get(serverId);
+    pendingAuthorizations.set(serverId, {
+      url,
+      // 还没拿到用户同意；走 elicitation 的话在 accept 时才置 true。
+      viaElicitation: existing?.viaElicitation ?? false,
+    });
+    statusErrors.delete(serverId);
+    notifyMcpOAuthStatus(serverId);
+    if (alreadyPending) return;
+    if (presentUrl) {
+      void presentAuthorizationViaElicitation(serverId, presentUrl, url);
+      return;
+    }
+    const delivered = emitOpenUrlEvent(serverId, url, false);
+    // 没有任何窗口 / 客户端收到事件，授权页不会被打开：立刻失败，别让调用方干等到超时。
+    if (!delivered) {
+      failPendingAuthorization(
+        serverId,
+        new Error("No Fello window is available to open the authorization page."),
+      );
+    }
+  };
+}
+
+// 默认处理：没显式传 onRedirect 的 provider（设置页授权、探测）走这里。
+setMcpOAuthRedirectHandler(createRedirectHandler());

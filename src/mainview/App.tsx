@@ -621,7 +621,11 @@ function AppContent() {
       // 不在这里直接打开浏览器：WebUI 下事件回调里的 window.open 不是用户手势，会被弹窗拦截。
       // 先弹对话框说明哪个 MCP 需要 OAuth 登录，用户点按钮后再打开授权页。
       setMcpOAuthTargets((previous) =>
-        appendMcpOAuthTarget(previous, { serverId: detail.serverId, url: detail.url }),
+        appendMcpOAuthTarget(previous, {
+          serverId: detail.serverId,
+          url: detail.url,
+          resumeAtPaste: detail.resumeAtPaste,
+        }),
       );
     };
 

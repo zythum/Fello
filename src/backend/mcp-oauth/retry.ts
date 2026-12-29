@@ -1,4 +1,5 @@
 import { UnauthorizedError } from "@ai-sdk/mcp";
+import type { McpOAuthUrlPresenter } from "../../shared/node/mcp-oauth-adapter";
 import { readMcpAuthChallenges, type McpAuthChallenge } from "./challenge";
 import { McpOAuthRequiredError, statusCodeOf } from "./errors";
 import { takeLatestMcpHttpChallenge } from "./fetch";
@@ -33,9 +34,10 @@ function challengeForError(serverId: string, error: unknown): McpAuthChallenge |
 export async function executeWithMcpOAuth<T>(
   server: { name?: string; url?: string },
   execute: () => T,
-  options: { abortSignal?: AbortSignal } = {},
+  options: { abortSignal?: AbortSignal; presentUrl?: McpOAuthUrlPresenter } = {},
 ): Promise<Awaited<T>> {
   const signal = options.abortSignal;
+  const presentUrl = options.presentUrl;
   const oauth = resolveMcpOAuthServer(server.name, server.url);
   if (!oauth) return (await execute()) as Awaited<T>;
 
@@ -51,6 +53,7 @@ export async function executeWithMcpOAuth<T>(
         serverUrl: oauth.serverUrl,
         challenge,
         signal,
+        presentUrl,
       });
       continue;
     } catch (error) {
@@ -67,6 +70,7 @@ export async function executeWithMcpOAuth<T>(
         serverUrl: oauth.serverUrl,
         challenge,
         signal,
+        presentUrl,
       });
       continue;
     }

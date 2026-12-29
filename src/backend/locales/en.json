@@ -114,5 +114,10 @@
   "webPush": {
     "testTitle": "Fello test notification",
     "testBody": "Web Push is working. Click to open Fello."
+  },
+  "mcpOAuth": {
+    "elicitMessage": "\"{{serverId}}\" requires OAuth sign-in. Open the authorization page in your browser, then paste the callback URL back into Fello.",
+    "elicitDeclined": "OAuth authorization was declined.",
+    "elicitCancelled": "OAuth authorization was cancelled."
   }
 }

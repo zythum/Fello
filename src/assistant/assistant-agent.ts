@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { McpOAuthAdapter } from "../shared/node/mcp-oauth-adapter";
 import {
@@ -15,6 +16,8 @@ import {
   type AgentContext,
   type CancelNotification,
   type CloseSessionRequest,
+  type CreateElicitationRequest,
+  type CreateElicitationResponse,
   type CloseSessionResponse,
   type ContentBlock,
   type DeleteSessionRequest,
@@ -167,6 +170,11 @@ class AgentClientProxy {
 
   async sessionUpdate(params: SessionNotification): Promise<void> {
     await this.context.notify(methods.client.session.update, params);
+  }
+
+  /** ACP elicitation（url 模式）：请 client 让用户确认后去浏览器打开授权页。 */
+  async createElicitation(params: CreateElicitationRequest): Promise<CreateElicitationResponse> {
+    return this.context.request(methods.client.elicitation.create, params);
   }
 }
 
@@ -452,6 +460,22 @@ export class AssistantAgent {
       tempDir: this.options.storage.paths.tempDir,
       sendUpdate: this.sendToolUpdate,
       oauth: this.options.mcpOAuth,
+      // 授权页确认走 ACP elicitation（url 模式），与 api-agent 一致；
+      // 拿不到连接时抛错，让授权流程退回 Fello 私有事件（旧对话框）。
+      presentUrl: async ({ url, message }) => {
+        const connection = this.connection;
+        if (!connection) throw new Error("Assistant ACP connection is not available.");
+        const response = await connection.createElicitation({
+          sessionId: this.options.sessionId,
+          mode: "url",
+          elicitationId: randomUUID(),
+          message,
+          url,
+        });
+        return response.action === "accept" || response.action === "decline"
+          ? response.action
+          : "cancel";
+      },
     })
       .then((mcp) => {
         // 只剩占位工具（server 都需要授权）时也要缓存，否则每轮对话都会重连一遍。

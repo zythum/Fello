@@ -114,5 +114,10 @@
   "webPush": {
     "testTitle": "Fello 测试通知",
     "testBody": "Web Push 推送工作正常，点击打开 Fello。"
+  },
+  "mcpOAuth": {
+    "elicitMessage": "「{{serverId}}」需要 OAuth 登录。请在浏览器中打开授权页，然后把回调地址粘贴回 Fello。",
+    "elicitDeclined": "OAuth 授权被拒绝。",
+    "elicitCancelled": "OAuth 授权已取消。"
   }
 }

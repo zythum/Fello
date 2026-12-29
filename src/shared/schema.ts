@@ -1853,8 +1853,11 @@ export type FelloIPCEvents = {
   "open-assistant-requested": { assistantId: string };
   /** 点击自动化任务结束的系统通知后，请求前端打开对应任务详情页。 */
   "open-automation-task-requested": { scheduleId: string; taskId: string };
-  /** MCP OAuth 流程要求渲染层弹出授权对话框（提示该 server 需要登录，用户点击后打开授权页并粘贴回调） */
-  "mcp-oauth-open-url": { serverId: string; url: string };
+  /**
+   * MCP OAuth 流程要求渲染层弹出授权对话框（提示该 server 需要登录，用户点击后打开授权页并粘贴回调）。
+   * `resumeAtPaste` 为 true 表示用户已通过 ACP elicitation 确认并打开过授权页，直接进入粘贴回调步骤。
+   */
+  "mcp-oauth-open-url": { serverId: string; url: string; resumeAtPaste?: boolean };
   /** 某个 MCP Server 的 OAuth 授权状态发生变化 */
   "mcp-oauth-status-changed": McpOAuthStatusInfo;
   /** 个人助理提醒到点时发出，由主进程决定是否显示系统通知。 */

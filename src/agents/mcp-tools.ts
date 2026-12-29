@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import type { ToolSet } from "ai";
 import { createMCPClient, type MCPClient } from "@ai-sdk/mcp";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -11,7 +12,7 @@ import { createMcpImageInbox, type McpImageInbox } from "../shared/node/mcp-imag
 import { formatPurposeTitle } from "../shared/node/tool-title";
 import { SEARCH_SERVER_NAME } from "../shared/zod/mcp-search-schema";
 import { readProxyEnv } from "../shared/proxy-env";
-import type { McpOAuthAdapter } from "../shared/node/mcp-oauth-adapter";
+import type { McpOAuthAdapter, McpOAuthUrlPresenter } from "../shared/node/mcp-oauth-adapter";
 
 export type MCPSessionTools = {
   clients: MCPClient[];
@@ -132,6 +133,30 @@ function readPurpose(input: unknown): string | undefined {
   return typeof purpose === "string" ? purpose : undefined;
 }
 
+/**
+ * 经 ACP elicitation（url 模式）请用户确认打开授权页。
+ * 带上 sessionId（工具调用时还有 toolCallId），client 据此弹确认卡片。
+ */
+function createUrlPresenter(
+  connection: AgentClientProxy,
+  sessionId: string,
+  toolCallId?: string,
+): McpOAuthUrlPresenter {
+  return async ({ url, message }) => {
+    const response = await connection.createElicitation({
+      sessionId,
+      toolCallId: toolCallId ?? null,
+      mode: "url",
+      elicitationId: randomUUID(),
+      message,
+      url,
+    });
+    return response.action === "accept" || response.action === "decline"
+      ? response.action
+      : "cancel";
+  };
+}
+
 export async function createMCPSessionTools(
   params: CreateMCPSessionToolsParams,
 ): Promise<MCPSessionTools> {
@@ -146,12 +171,27 @@ export async function createMCPSessionTools(
   const skippedForOAuth: Array<{ server: McpServer; index: number }> = [];
   try {
     for (const [index, server] of params.mcpServers.entries()) {
+      const ref = { name: server.name, url: getServerUrl(server) };
       try {
-        const client = await createClient(server, params.cwd, params.oauth);
+        let client: MCPClient;
+        try {
+          client = await createClient(server, params.cwd, params.oauth);
+        } catch (error) {
+          // server 需要 OAuth 授权：有 ACP 连接时先经 elicitation 弹卡片完成授权，再重试连接一次。
+          const connection = params.getConnection();
+          if (!params.oauth || !connection || !params.oauth.skipOnFailure(ref, error)) {
+            throw error;
+          }
+          const authorized = await params.oauth.authorize(ref, {
+            presentUrl: createUrlPresenter(connection, params.sessionId),
+          });
+          if (!authorized) throw error;
+          client = await createClient(server, params.cwd, params.oauth);
+        }
         clients.push(client);
         connected.push({ client, server });
       } catch (error) {
-        if (params.oauth?.skipOnFailure({ name: server.name, url: getServerUrl(server) }, error)) {
+        if (params.oauth?.skipOnFailure(ref, error)) {
           skippedForOAuth.push({ server, index });
           continue;
         }
@@ -263,7 +303,11 @@ export async function createMCPSessionTools(
                 ? await params.oauth.executeWithOAuth(
                     { name: server.name, url: getServerUrl(server) },
                     run,
-                    { abortSignal: options.abortSignal },
+                    {
+                      abortSignal: options.abortSignal,
+                      // 授权页确认走 ACP elicitation（url 模式）：带上会话与当前工具调用，client 据此弹确认卡片。
+                      presentUrl: createUrlPresenter(connection, params.sessionId, toolCallId),
+                    },
                   )
                 : await run();
 

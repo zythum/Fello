@@ -6,7 +6,7 @@ import type { McpServer } from "@agentclientprotocol/sdk";
 import { saveMcpMedia } from "../shared/node/mcp-media";
 import { createMcpImageInbox, type McpImageInbox } from "../shared/node/mcp-image-inbox";
 import { readProxyEnv } from "../shared/proxy-env";
-import type { McpOAuthAdapter } from "../shared/node/mcp-oauth-adapter";
+import type { McpOAuthAdapter, McpOAuthUrlPresenter } from "../shared/node/mcp-oauth-adapter";
 import type { ToolUpdateSender } from "./tool-updates";
 
 export type AssistantMcpTools = {
@@ -26,6 +26,8 @@ export type CreateAssistantMcpToolsParams = {
   sendUpdate: ToolUpdateSender;
   /** MCP OAuth 能力，由 backend 注入；不传则所有 server 按普通方式连接。 */
   oauth?: McpOAuthAdapter;
+  /** 经 ACP elicitation（url 模式）请用户确认打开授权页；不传时退回 Fello 私有事件。 */
+  presentUrl?: McpOAuthUrlPresenter;
 };
 
 const MAX_TOOL_SUMMARY_CHARS = 2_000;
@@ -171,12 +173,24 @@ export async function createAssistantMcpTools(
   const skippedForOAuth: Array<{ server: McpServer; index: number }> = [];
   try {
     for (const [index, server] of params.servers.entries()) {
+      const ref = { name: server.name, url: getServerUrl(server) };
       try {
-        const client = await createClient(server, params.cwd, params.oauth);
+        let client: MCPClient;
+        try {
+          client = await createClient(server, params.cwd, params.oauth);
+        } catch (error) {
+          // server 需要 OAuth 授权：先经 elicitation 弹卡片完成授权，再重试连接一次。
+          if (!params.oauth || !params.presentUrl || !params.oauth.skipOnFailure(ref, error)) {
+            throw error;
+          }
+          const authorized = await params.oauth.authorize(ref, { presentUrl: params.presentUrl });
+          if (!authorized) throw error;
+          client = await createClient(server, params.cwd, params.oauth);
+        }
         clients.push(client);
         connected.push({ client, server });
       } catch (error) {
-        if (params.oauth?.skipOnFailure({ name: server.name, url: getServerUrl(server) }, error)) {
+        if (params.oauth?.skipOnFailure(ref, error)) {
           skippedForOAuth.push({ server, index });
           continue;
         }
@@ -237,7 +251,7 @@ export async function createAssistantMcpTools(
                 ? await params.oauth.executeWithOAuth(
                     { name: server.name, url: getServerUrl(server) },
                     run,
-                    { abortSignal: options.abortSignal },
+                    { abortSignal: options.abortSignal, presentUrl: params.presentUrl },
                   )
                 : await run();
               const output = await saveMcpMedia(rawOutput, {

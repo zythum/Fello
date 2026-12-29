@@ -40,7 +40,7 @@ HTTP / SSE 类型的 MCP Server 可以在设置里开启 **OAuth 授权**（`aut
 - 个人助理：`src/backend/agent/assistant-agent.ts` 创建 `AssistantAgent` 时传入 `mcpOAuth`，再传给 `createAssistantMcpTools({ oauth })`。
 - 不注入时，所有 server 按普通 http/sse 连接。
 
-接口方法：`transportOptions`（取 `authProvider` + `fetch`）、`skipOnFailure`、`reportConnected`、`isAuthorized`、`executeWithOAuth`、`createRequiredTool`。
+接口方法：`transportOptions`（取 `authProvider` + `fetch`）、`skipOnFailure`、`reportConnected`、`isAuthorized`、`executeWithOAuth`、`authorize`、`createRequiredTool`。
 
 ---
 
@@ -51,11 +51,13 @@ HTTP / SSE 类型的 MCP Server 可以在设置里开启 **OAuth 授权**（`aut
 | 保存设置 | `updateSettings` 中新增 / 变更（URL、auth、disabled、headers）且启用的 oauth server | 后端自动 `verifyMcpOAuthServer`：尝试连接，需要授权就发起授权。同一 server 的探测互相去重；授权进行中时探测先等它结束 |
 | 设置页「授权登录」 | `startMcpOAuth` | 直接发起授权；授权已在进行时不重复发起，只重发 `mcp-oauth-open-url` 重新弹出授权对话框；探测中时不重复发起 |
 | 工具调用 | HTTP 401、403 + `insufficient_scope`、工具结果带 `mcp/www_authenticate` | `executeWithMcpOAuth` 完成授权（需要时升级 scope）后重试一次；等待受工具的 `abortSignal` 控制 |
+| 会话连接（api-agent / 助理 / worker / 自动化无头推理） | 连接 MCP server 时抛 `UnauthorizedError` / `McpOAuthRequiredError` | 有 ACP 连接时调 `oauth.authorize({ presentUrl })`：经 ACP elicitation（url 模式）弹确认卡片 → 授权完成后重试连接一次；用户拒绝 / 取消则按「需要授权」跳过。没有 ACP 连接时直接跳过（不弹任何 UI）。注意自动化 / 无头推理同样适用（后台触发时也会弹卡片，最长等 5 分钟） |
 | 设置页「清除授权」 | `clearMcpOAuth` | 删除凭证，取消进行中的等待 |
 
-**会话启动不弹浏览器。** 创建 MCP client 时使用 `interactive: false` 的 provider：已有凭证可以正常使用和刷新；需要授权时 `redirectToAuthorization` 抛 `McpOAuthRequiredError`，该 server 被跳过，不阻塞会话。同时：
+**会话启动的 MCP client 用 `interactive: false` 的 provider**：已有凭证可以正常使用和刷新；需要授权时 `redirectToAuthorization` 抛 `McpOAuthRequiredError`（SDK 的 401 自动续期也就走不通了）。随后：
 
-- 注册占位工具 `mcp_<id>__authorization_required`，模型调用它会得到"请到设置 → MCP 授权后新开会话"的说明。
+- 有 ACP 连接（api-agent 会话 / 个人助理 / worker）：连接失败会先经 `McpOAuthAdapter.authorize()` 当场发起一次授权（`presentUrl` 由 mcp-tools 用当前 ACP 连接构造，走 ACP elicitation 弹确认卡片），**授权成功后重试连接一次**，server 直接可用，不再留占位工具；用户拒绝 / 取消 / 授权失败则按「需要授权」跳过。会话加载会等这次授权完成（最长到 elicitation 的 5 分钟超时）。
+- 跳过时注册占位工具 `mcp_<id>__authorization_required`，模型调用它会得到"请到设置 → MCP 授权后新开会话"的说明。
 - 该 server 在设置页显示为 error 状态（`skipOnFailure` 记录错误），server 之后用现有凭证连上时由 `reportConnected` 清除。
 - 只有 401 / `UnauthorizedError` / OAuth 协议错误算"需要授权"；403 按普通错误暴露。
 
@@ -66,7 +68,7 @@ HTTP / SSE 类型的 MCP Server 可以在设置里开启 **OAuth 授权**（`aut
 ## 授权流程
 
 ```
-设置页 / 工具调用 / 探测
+设置页 / 工具调用 / 探测 / 会话连接（authorize）
         │
         ▼
  beginAuthorization ── auth(provider, { fetchFn }) ──► 发现 + DCR + 生成授权 URL
@@ -75,7 +77,11 @@ HTTP / SSE 类型的 MCP Server 可以在设置里开启 **OAuth 授权**（`aut
         │                                              ▼
         │                          flow: 标记 pending，记录授权页地址
         │                                              │
-        │        emit "mcp-oauth-open-url"（渲染层弹出授权对话框，用户点「打开授权页」才打开浏览器）
+        │  会话内工具调用有 presenter：经 ACP elicitation（url 模式）发 elicitation/create
+        │    → 渲染层弹 elicitation 确认卡片（展示完整链接 + 域名高亮），用户点「打开链接」才打开浏览器
+        │    → accept 后 emit "mcp-oauth-open-url"（resumeAtPaste）直接进入粘贴步骤
+        │    → decline / cancel → 授权判失败（可读错误）；presenter 抛错（client 未实现）→ 退回私有事件
+        │  没有 presenter（设置页授权 / 探测）：emit "mcp-oauth-open-url"，渲染层弹出旧授权对话框
         │                         └─ 没有任何客户端收到 → 立即失败，不等超时
         ▼
  waitForCallbackCompletion（最多 10 分钟，可被 abortSignal 中止）
@@ -92,7 +98,8 @@ HTTP / SSE 类型的 MCP Server 可以在设置里开启 **OAuth 授权**（`aut
 - 等待方被中止后，授权流程仍然 pending（用户可以继续在浏览器里完成并粘贴）；没有等待方时会挂一个无信号的 waiter，保证超时清理照常生效。
 - 授权服务器报错、没有窗口能打开授权页，都走同一个失败清理（`failPendingAuthorization`）；粘贴的 `state` 不匹配时不清 pending，用户可以重新粘贴。
 - 授权端点（metadata / DCR / token）返回 OAuth 错误响应时，`fetch.ts` 会 clone 响应记录 `error` / `error_description`：`@ai-sdk/mcp` 在没有 `error_description` 时抛出的错误 message 为空，错误文案由 `describeMcpOAuthError` 用捕获详情（再退回错误子类的 error code）补全，不会把空 message 透给渲染层。
-- 渲染层在 `App` 级监听 `mcp-oauth-open-url`：先弹对话框提示该 server 需要 OAuth 登录，用户点「打开授权页」才打开浏览器（WebUI 下事件回调里的 `window.open` 不是用户手势，会被弹窗拦截），随后进入粘贴步骤。关闭对话框只关本地弹窗，不取消共享的授权流程（其他客户端可能正在用同一个流程登录）；重新点击「授权登录」时 `startMcpOAuth` 在 pending 状态下重发 `mcp-oauth-open-url` 再次弹出对话框。页面重载后用 `getPendingMcpOAuthFlows` 恢复对话框（直接进入粘贴步骤）。
+- 渲染层在 `App` 级监听 `mcp-oauth-open-url`：先弹对话框提示该 server 需要 OAuth 登录，用户点「打开授权页」才打开浏览器（WebUI 下事件回调里的 `window.open` 不是用户手势，会被弹窗拦截），随后进入粘贴步骤。`resumeAtPaste: true` 表示用户已在 ACP elicitation 卡片上同意并打开过授权页，直接进入粘贴步骤。关闭对话框只关本地弹窗，不取消共享的授权流程（其他客户端可能正在用同一个流程登录）；重新点击「授权登录」时 `startMcpOAuth` 在 pending 状态下重发 `mcp-oauth-open-url` 再次弹出对话框（经 elicitation 同意过的直接进粘贴步骤）。页面重载后用 `getPendingMcpOAuthFlows` 恢复对话框（直接进入粘贴步骤）。
+- 授权页确认有两条呈递通道：会话内入口（工具调用 `executeWithOAuth` 与会话连接 `authorize`）经 ACP elicitation（url 模式）——`agents/mcp-tools` / `assistant/mcp-tools` 传入 `presentUrl`（用自身 ACP 连接发 `elicitation/create`，带 sessionId，工具调用还带 toolCallId），`beginAuthorization` 以 per-provider 的 `McpOAuthProviderOptions.onRedirect` 把带 presenter 的 redirect 处理交给 provider；设置页手动授权与保存后的探测没有会话上下文，用 `setMcpOAuthRedirectHandler` 注册的全局默认处理（`mcp-oauth-open-url` + 旧对话框）。回调里带 `code`，不能进 elicitation 的 form（协议禁止凭据进表单），所以同意之后仍然要粘贴回调。
 
 ---
 
@@ -143,7 +150,7 @@ HTTP / SSE 类型的 MCP Server 可以在设置里开启 **OAuth 授权**（`aut
 | 请求 | `startMcpOAuth` | 发起授权 |
 | 请求 | `submitMcpOAuthCallback` | 提交粘贴的回调地址，完成换 token |
 | 请求 | `clearMcpOAuth` | 清除凭证 |
-| 事件 | `mcp-oauth-open-url` | 请求渲染层弹出授权对话框（用户点击后打开授权页） |
+| 事件 | `mcp-oauth-open-url` | 请求渲染层弹出授权对话框（用户点击后打开授权页）；`resumeAtPaste: true` 时直接进入粘贴步骤 |
 | 事件 | `mcp-oauth-status-changed` | 授权状态变化 |
 
 详见 [ipc-protocol.md](./ipc-protocol.md)。
