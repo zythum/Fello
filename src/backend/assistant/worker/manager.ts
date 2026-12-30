@@ -10,7 +10,13 @@ import type {
 import { ACPBridge } from "../../agent/agent-bridge";
 import { createElicitationBridgeHandlers, type ElicitationModule } from "../../elicitation";
 import { resolveAgentInfo } from "../../agent/resolve-agent-info";
-import { adapters, agentEnv, extNotificationSpecs } from "../../acp-adapters/adapters";
+import {
+  adapters,
+  agentEnv,
+  extNotificationSpecs,
+  extRequestSpecs,
+  clientCapabilitiesExtra,
+} from "../../acp-adapters/adapters";
 import type { BackendContext } from "../../types";
 import type {
   AssistantWorkerHistorySegment,
@@ -698,6 +704,8 @@ export class WorkerManager implements WorkerService {
         agentInfo,
         cwd: handle.record.cwd,
         extNotificationSpecs,
+        extRequestSpecs,
+        clientCapabilitiesExtra,
         agentEnv,
         filesystem: this.options.filesystem,
         onSessionConnect: () => {},
@@ -714,6 +722,14 @@ export class WorkerManager implements WorkerService {
               return;
             }
           }
+        },
+        onExtRequest: async (method, params) => {
+          const resumeId = handle.record.resumeId ?? "";
+          for (const adapter of adapters) {
+            const result = await adapter.handleExtRequest(bridge, method, resumeId, params);
+            if (result !== null) return result;
+          }
+          return null;
         },
         onPermissionRequest: (request) => this.requestPermission(handle, request),
         ...createElicitationBridgeHandlers({

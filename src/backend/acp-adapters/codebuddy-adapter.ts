@@ -1,6 +1,7 @@
 import type { SessionNotification, PromptResponse } from "@agentclientprotocol/sdk";
 import type { SubagentStatus } from "../../shared/schema";
 import { subagentStateFromStatus, subagentUpdateNotification } from "../../shared/subagent";
+import { t } from "../i18n";
 import type { ACPBridge } from "../agent/agent-bridge";
 import { AcpAdapter } from "./acp-adapter";
 
@@ -30,6 +31,23 @@ const CODEBUDDY_STATUS_MAP: Record<string, SubagentStatus> = {
   failed: "failed",
 };
 
+// ── Auth URL 通知（agent 打开外部地址时告诉 client） ──────────────────
+
+/**
+ * `_codebuddy.ai/authUrl`：CodeBuddy 打开一个外部地址（MCP OAuth 授权页、账号登录页等）
+ * 时发的通知，参数 `{ authUrl, provider }`，没有 sessionId。
+ * CodeBuddy 的 CLI 自己也会调系统浏览器打开；这里复用 Fello 的 URL 确认卡片再给一次
+ * 用户主动打开的入口（WebUI / 浏览器没自动弹出来时有用）。
+ */
+const AUTH_URL_METHOD = "_codebuddy.ai/authUrl";
+
+interface CodebuddyAuthUrlParams {
+  authUrl?: unknown;
+  provider?: unknown;
+}
+
+const parseAuthUrl = (p: unknown): CodebuddyAuthUrlParams => p as CodebuddyAuthUrlParams;
+
 // ── Adapter ──────────────────────────────────────────────────────────
 
 /**
@@ -40,6 +58,54 @@ const CODEBUDDY_STATUS_MAP: Record<string, SubagentStatus> = {
  */
 export class CodebuddyAdapter extends AcpAdapter {
   private stateMap = new Map<string, TeamState>();
+
+  override extNotificationSpecs = [{ method: AUTH_URL_METHOD, parse: parseAuthUrl }];
+
+  /** 正在等用户确认 / 已呈现过的授权页 URL（通知没有 sessionId，按 URL 去重）。 */
+  private pendingAuthUrls = new Set<string>();
+  private presentedAuthUrls = new Set<string>();
+
+  override handleExtNotification(
+    bridge: ACPBridge,
+    method: string,
+    sessionId: string | null,
+    params: unknown,
+  ): SessionNotification[] {
+    if (method === AUTH_URL_METHOD) {
+      this.handleAuthUrlNotification(bridge, sessionId, params);
+    }
+    return [];
+  }
+
+  /**
+   * `_codebuddy.ai/authUrl`：把 CodeBuddy 打开的授权页地址接到 Fello 的 URL 确认卡片
+   * （用户点「打开链接」才在浏览器打开；CodeBuddy 自己的本机回调完成换 token）。
+   */
+  private handleAuthUrlNotification(
+    bridge: ACPBridge,
+    sessionId: string | null,
+    params: unknown,
+  ): void {
+    if (!params || typeof params !== "object") return;
+    const record = params as CodebuddyAuthUrlParams;
+    const authUrl = typeof record.authUrl === "string" ? record.authUrl.trim() : "";
+    if (!authUrl || !/^https?:\/\//i.test(authUrl)) return;
+    if (this.pendingAuthUrls.has(authUrl) || this.presentedAuthUrls.has(authUrl)) return;
+    this.pendingAuthUrls.add(authUrl);
+    this.presentedAuthUrls.add(authUrl);
+    void bridge
+      .presentUrlElicitation({
+        sessionId: sessionId ?? "",
+        url: authUrl,
+        message: t("mcpOAuth.openUrlMessage", { target: "CodeBuddy" }),
+      })
+      .catch((error) => {
+        console.warn("[codebuddy] Failed to present auth URL:", error);
+      })
+      .finally(() => {
+        this.pendingAuthUrls.delete(authUrl);
+      });
+  }
 
   /**
    * Per-session turn-boundary timestamp (epoch ms, from the agent's own
@@ -365,5 +431,7 @@ export class CodebuddyAdapter extends AcpAdapter {
   override clearAll(): void {
     this.stateMap.clear();
     this.turnBoundaryTs.clear();
+    this.pendingAuthUrls.clear();
+    this.presentedAuthUrls.clear();
   }
 }

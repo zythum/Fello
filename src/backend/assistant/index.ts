@@ -44,7 +44,13 @@ import {
 import { ACPBridge, type PromptResult } from "../agent/agent-bridge";
 import { ReminderService } from "../../assistant/reminders/service";
 import { ReminderStore } from "../../assistant/reminders/store";
-import { adapters, agentEnv, extNotificationSpecs } from "../acp-adapters/adapters";
+import {
+  adapters,
+  agentEnv,
+  extNotificationSpecs,
+  extRequestSpecs,
+  clientCapabilitiesExtra,
+} from "../acp-adapters/adapters";
 import type { BackendContext } from "../types";
 import type { FilesystemModule } from "../../shared/filesystem";
 import type { FeatureModules } from "../feature-modules";
@@ -827,6 +833,8 @@ function createAssistantRuntime(
         cwd: paths.workspace,
         filesystem: deps.filesystem,
         extNotificationSpecs,
+        extRequestSpecs,
+        clientCapabilitiesExtra,
         agentEnv,
         onSessionConnect: () => {},
         onSessionUpdate: (notification) => {
@@ -854,6 +862,13 @@ function createAssistantRuntime(
               return;
             }
           }
+        },
+        onExtRequest: async (method, params) => {
+          for (const adapter of adapters) {
+            const result = await adapter.handleExtRequest(nextBridge, method, assistantId, params);
+            if (result !== null) return result;
+          }
+          return null;
         },
         onPermissionRequest: async () => ({
           outcome: { outcome: "selected", optionId: "deny" },

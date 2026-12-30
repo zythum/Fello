@@ -5,7 +5,13 @@ import type {
   SessionNotification,
 } from "@agentclientprotocol/sdk";
 import { ACPBridge } from "./agent/agent-bridge";
-import { adapters, extNotificationSpecs, agentEnv } from "./acp-adapters/adapters";
+import {
+  adapters,
+  extNotificationSpecs,
+  extRequestSpecs,
+  clientCapabilitiesExtra,
+  agentEnv,
+} from "./acp-adapters/adapters";
 import { resolveAgentInfo } from "./agent/resolve-agent-info";
 import type { BackendContext } from "./types";
 import type { AskUserModule } from "./ask-user";
@@ -210,6 +216,8 @@ export function createBridgeConnectModule(
       cwd,
       filesystem: deps.filesystem,
       extNotificationSpecs,
+      extRequestSpecs,
+      clientCapabilitiesExtra,
       agentEnv,
       onSessionConnect: (connection) => {
         currentSessionId = `${agentId}:${connection.sessionId}`;
@@ -237,6 +245,14 @@ export function createBridgeConnectModule(
             return;
           }
         }
+      },
+      onExtRequest: async (method, params) => {
+        const resumeId = currentSessionId?.replace(`${agentId}:`, "") ?? null;
+        for (const adapter of adapters) {
+          const result = await adapter.handleExtRequest(bridge, method, resumeId, params);
+          if (result !== null) return result;
+        }
+        return null;
       },
       onPermissionRequest: async (request) => {
         if (!currentSessionId) {

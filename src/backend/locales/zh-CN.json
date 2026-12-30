@@ -119,6 +119,7 @@
     "elicitMessage": "「{{serverId}}」需要 OAuth 登录。请在浏览器中打开授权页，然后把回调地址粘贴回 Fello。",
     "elicitDeclined": "OAuth 授权被拒绝。",
     "elicitCancelled": "OAuth 授权已取消。",
+    "openUrlMessage": "「{{target}}」需要在浏览器里打开授权页面完成登录。",
     "timeout": "「{{serverId}}」的 MCP 授权超时，请检查该服务器配置，或停用它后重试。",
     "authorizationFailed": "「{{serverId}}」的 MCP 授权未完成：{{reason}}",
     "connectionFailed": "「{{serverId}}」的 MCP 服务器连接失败：{{reason}}。请检查该服务器配置，或停用它后重试。",

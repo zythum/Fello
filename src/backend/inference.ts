@@ -16,7 +16,13 @@ import { randomUUID } from "crypto";
 import type { ContentBlock, McpServer, SessionNotification } from "@agentclientprotocol/sdk";
 import { ACPBridge } from "./agent/agent-bridge";
 import { createElicitationBridgeHandlers, type ElicitationModule } from "./elicitation";
-import { adapters, extNotificationSpecs, agentEnv } from "./acp-adapters/adapters";
+import {
+  adapters,
+  extNotificationSpecs,
+  extRequestSpecs,
+  clientCapabilitiesExtra,
+  agentEnv,
+} from "./acp-adapters/adapters";
 import { resolveAgentInfo } from "./agent/resolve-agent-info";
 import { startSocketServer, generateSocketPath, type SocketServer } from "./socket-server";
 import type { SkillsModule } from "./skills";
@@ -130,6 +136,8 @@ export function createInferenceModule(
       cwd,
       filesystem: deps.filesystem,
       extNotificationSpecs,
+      extRequestSpecs,
+      clientCapabilitiesExtra,
       agentEnv,
       onSessionConnect: (connection) => {
         currentSessionId = `${agentId}:${connection.sessionId}`;
@@ -148,6 +156,14 @@ export function createInferenceModule(
             return;
           }
         }
+      },
+      onExtRequest: async (method, params) => {
+        const resumeId = currentSessionId?.replace(`${agentId}:`, "") ?? null;
+        for (const adapter of adapters) {
+          const result = await adapter.handleExtRequest(bridge, method, resumeId, params);
+          if (result !== null) return result;
+        }
+        return null;
       },
       onPermissionRequest: async (request) => {
         const opt =

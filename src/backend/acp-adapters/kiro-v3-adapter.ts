@@ -9,6 +9,7 @@ import type {
 } from "@agentclientprotocol/sdk";
 import type { SubagentStatus } from "../../shared/schema";
 import { subagentStateFromStatus, subagentUpdateNotification } from "../../shared/subagent";
+import { t } from "../i18n";
 import type { ACPBridge } from "../agent/agent-bridge";
 import { AcpAdapter } from "./acp-adapter";
 
@@ -92,6 +93,55 @@ function getKiroMeta(notification: SessionNotification): KiroMeta | null {
   return kiro as KiroMeta;
 }
 
+// ── MCP OAuth URL（Kiro v3 私有通道，不是标准 ACP elicitation） ──────
+//
+// v3 自己的 MCP OAuth：需要登录时 `_kiro/mcp/status` 快照里报
+// `failedAuthorization: true`（带 authorizationUrl）；client 调
+// `_kiro/mcp/resetServer { sessionId, serverName, startOAuth: true }` 触发，
+// agent 再发 `_kiro/openExternalUrl` 请求让 client 打开授权页（要求 client 在
+// initialize 声明 `clientCapabilities._meta.kiro.openExternalUrl`）。回调由
+// Kiro 自己在本机监听，不需要粘贴。
+
+interface KiroMcpStatusServer {
+  name?: unknown;
+  status?: unknown;
+  failedAuthorization?: unknown;
+  _meta?: unknown;
+}
+interface KiroMcpStatusParams {
+  sessionId?: unknown;
+  servers?: unknown;
+}
+interface KiroOpenExternalUrlParams {
+  url?: unknown;
+  serverName?: unknown;
+}
+
+const MCP_STATUS_METHOD = "_kiro/mcp/status";
+const OPEN_EXTERNAL_URL_METHOD = "_kiro/openExternalUrl";
+const MCP_RESET_SERVER_METHOD = "_kiro/mcp/resetServer";
+
+const parseMcpStatus = (p: unknown): KiroMcpStatusParams => p as KiroMcpStatusParams;
+const parseOpenExternalUrl = (p: unknown): KiroOpenExternalUrlParams =>
+  p as KiroOpenExternalUrlParams;
+
+/**
+ * 只接管 client（Fello）传入的 MCP server 的登录流程，不碰 Kiro 自己配置里的 server。
+ * 快照里 `_meta.kiro.resource.source.origin === "client"`；meta 缺失（旧版本）时按 client 处理。
+ */
+function isClientProvidedMcpServer(server: KiroMcpStatusServer): boolean {
+  const meta = server._meta;
+  if (!meta || typeof meta !== "object") return true;
+  const kiro = (meta as Record<string, unknown>).kiro;
+  if (!kiro || typeof kiro !== "object") return true;
+  const resource = (kiro as Record<string, unknown>).resource;
+  if (!resource || typeof resource !== "object") return true;
+  const source = (resource as Record<string, unknown>).source;
+  const origin =
+    source && typeof source === "object" ? (source as Record<string, unknown>).origin : undefined;
+  return origin === undefined || origin === "client";
+}
+
 const COMPACTION_METHOD_NAME = "_kiro/session/compact";
 const COMPACTION_COMMAND = "compact";
 
@@ -122,6 +172,23 @@ export class KiroV3Adapter extends AcpAdapter {
   >();
 
   /**
+   * Kiro v3 只在 client 声明 `_meta.kiro.openExternalUrl` 时才会发 `_kiro/openExternalUrl`
+   * 请求把授权页地址交出来；不声明的话 OAuth 流程会静默卡在 failedAuthorization。
+   */
+  override getClientCapabilities(): Record<string, unknown> {
+    return { _meta: { kiro: { openExternalUrl: true } } };
+  }
+
+  override extNotificationSpecs = [{ method: MCP_STATUS_METHOD, parse: parseMcpStatus }];
+
+  override extRequestSpecs = [{ method: OPEN_EXTERNAL_URL_METHOD, parse: parseOpenExternalUrl }];
+
+  /** 已为哪些 `${sessionId}:${serverName}` 触发过 OAuth：状态快照会重复推送，只触发一次。 */
+  private oauthKicked = new Set<string>();
+  /** 已呈现 / 正在呈现的授权页 URL（`${sessionId}:${url}`），避免重复弹卡片。 */
+  private presentedOpenUrls = new Set<string>();
+
+  /**
    * True when the connected kiro-cli advertises `method` in its
    * `agentCapabilities._meta.kiro.extensionMethods`. Centralises the capability
    * probe shared by compaction send/cancel and command injection.
@@ -135,6 +202,84 @@ export class KiroV3Adapter extends AcpAdapter {
       Array.isArray(meta.extensionMethods) &&
       meta.extensionMethods.includes(method)
     );
+  }
+
+  /**
+   * Kiro v3 的 MCP OAuth 入口：`_kiro/mcp/status` 是全量状态快照，发现某个 client
+   * 传入的 server `failedAuthorization: true` 时，为它调一次 `_kiro/mcp/resetServer`
+   * （`startOAuth: true`）——随后 Kiro 会发 `_kiro/openExternalUrl` 请求，由
+   * `handleExtRequest` 呈现 URL 确认卡片。
+   * 每个 session + server 只自动触发一次；状态回到 connected / disabled 时重置。
+   */
+  override handleExtNotification(
+    bridge: ACPBridge,
+    method: string,
+    sessionId: string | null,
+    params: unknown,
+  ): SessionNotification[] {
+    if (method !== MCP_STATUS_METHOD) return [];
+    const record = params && typeof params === "object" ? (params as KiroMcpStatusParams) : null;
+    const servers = Array.isArray(record?.servers) ? (record?.servers as unknown[]) : [];
+    const acpSessionId =
+      typeof record?.sessionId === "string" && record.sessionId ? record.sessionId : sessionId;
+    if (!acpSessionId) return [];
+
+    for (const raw of servers) {
+      if (!raw || typeof raw !== "object") continue;
+      const server = raw as KiroMcpStatusServer;
+      const name = typeof server.name === "string" ? server.name : "";
+      if (!name) continue;
+      const key = `${acpSessionId}:${name}`;
+      const status = typeof server.status === "string" ? server.status : "";
+      if (status === "connected" || status === "disabled") {
+        this.oauthKicked.delete(key);
+        continue;
+      }
+      if (server.failedAuthorization !== true || !isClientProvidedMcpServer(server)) continue;
+      if (this.oauthKicked.has(key)) continue;
+      this.oauthKicked.add(key);
+      bridge
+        .execMethod(MCP_RESET_SERVER_METHOD, {
+          sessionId: acpSessionId,
+          serverName: name,
+          startOAuth: true,
+        })
+        .catch((error) => {
+          console.warn(`[kiro-v3] Failed to reset MCP server "${name}" for OAuth:`, error);
+        });
+    }
+    return [];
+  }
+
+  /**
+   * `_kiro/openExternalUrl`：Kiro v3 请 client 打开授权页。复用 Fello 的 URL 确认卡片；
+   * 用户点「打开链接」后渲染层在浏览器打开（Kiro 自己的本机回调完成换 token）。
+   */
+  override async handleExtRequest(
+    bridge: ACPBridge,
+    method: string,
+    sessionId: string | null,
+    params: unknown,
+  ): Promise<Record<string, unknown> | null> {
+    if (method !== OPEN_EXTERNAL_URL_METHOD) return null;
+    const record =
+      params && typeof params === "object" ? (params as KiroOpenExternalUrlParams) : null;
+    const url = typeof record?.url === "string" ? record.url.trim() : "";
+    if (!url || !/^https?:\/\//i.test(url)) return {};
+    const serverName = typeof record?.serverName === "string" ? record.serverName : "";
+    const key = `${sessionId ?? ""}:${url}`;
+    if (this.presentedOpenUrls.has(key)) return {};
+    this.presentedOpenUrls.add(key);
+    try {
+      await bridge.presentUrlElicitation({
+        sessionId: sessionId ?? "",
+        url,
+        message: t("mcpOAuth.openUrlMessage", { target: serverName || "Kiro" }),
+      });
+    } catch (error) {
+      console.warn("[kiro-v3] Failed to present authorization URL:", error);
+    }
+    return {};
   }
 
   override preprocessNotification(
@@ -422,16 +567,39 @@ export class KiroV3Adapter extends AcpAdapter {
       this.compactions.delete(oldKey);
       this.compactions.set(newKey, compaction);
     }
+    const rename = (key: string) =>
+      key.startsWith(`${oldKey}:`) ? `${newKey}:${key.slice(oldKey.length + 1)}` : null;
+    for (const key of [...this.oauthKicked]) {
+      const to = rename(key);
+      if (!to) continue;
+      this.oauthKicked.delete(key);
+      this.oauthKicked.add(to);
+    }
+    for (const key of [...this.presentedOpenUrls]) {
+      const to = rename(key);
+      if (!to) continue;
+      this.presentedOpenUrls.delete(key);
+      this.presentedOpenUrls.add(to);
+    }
   }
 
   override cleanup(sessionKey: string): void {
     this.hiddenToolCalls.delete(sessionKey);
     this.compactions.delete(sessionKey);
+    const prefix = `${sessionKey}:`;
+    for (const key of [...this.oauthKicked]) {
+      if (key.startsWith(prefix)) this.oauthKicked.delete(key);
+    }
+    for (const key of [...this.presentedOpenUrls]) {
+      if (key.startsWith(prefix)) this.presentedOpenUrls.delete(key);
+    }
   }
 
   override clearAll(): void {
     this.hiddenToolCalls.clear();
     this.compactions.clear();
+    this.oauthKicked.clear();
+    this.presentedOpenUrls.clear();
   }
 }
 

@@ -1,4 +1,5 @@
 import { appendFileSync } from "fs";
+import { randomUUID } from "crypto";
 import type { ReminderService } from "../../assistant/reminders/service";
 import type { AskUserFn } from "../../assistant/ask-user-tool";
 import type { SearchFns } from "../../assistant/search-tool";
@@ -115,6 +116,16 @@ export interface ExtNotificationSpec {
   parse: (params: unknown) => unknown;
 }
 
+/**
+ * Declares an agent-specific ext request (agent → client) for ACPBridge to
+ * register on the ACP client. Mirrors {@link ExtNotificationSpec}; the handler
+ * lives on the adapter (`AcpAdapter.handleExtRequest`).
+ */
+export interface ExtRequestSpec {
+  method: string;
+  parse: (params: unknown) => unknown;
+}
+
 export type AssistantAgentInfo = {
   id: string;
   type: "assistant";
@@ -163,6 +174,15 @@ export interface ACPBridgeOptions {
    * adapters (acp-adapters/adapters.ts) — keeps method names co-located
    * with the handler logic, out of this file. */
   extNotificationSpecs: ExtNotificationSpec[];
+  /** Ext request specs to register on the ACP client (agent → client requests, e.g.
+   * `_kiro/openExternalUrl`). Declared by adapters. */
+  extRequestSpecs?: ExtRequestSpec[];
+  /** Handler for registered ext requests. Returns the JSON-RPC result; null/undefined →
+   * method-not-found 错误。 */
+  onExtRequest?: (method: string, params: unknown) => unknown | Promise<unknown>;
+  /** Extra fields merged into `clientCapabilities` in initialize (adapter contributions,
+   * e.g. `_meta.kiro.openExternalUrl`). */
+  clientCapabilitiesExtra?: Record<string, unknown>;
   /** Agent env vars to inject when spawning the stdio process. Declared by
    * adapters (acp-adapters/adapters.ts) — keeps protocol-specific env
    * co-located with the adapter that owns it. */
@@ -439,6 +459,7 @@ export class ACPBridge {
     const onPermission = this.onPermissionRequest;
     const onUpdate = this.onSessionUpdate;
     const onExtNotification = this.onExtNotification;
+    const onExtRequest = this.options.onExtRequest;
     const applyConfigOptions = this.applyConfigOptions.bind(this);
     const terminalManager = this.terminalManager;
     const sessionsCwdMap = this._sessionsCwdMap;
@@ -541,6 +562,18 @@ export class ACPBridge {
       });
     }
 
+    // Register ext request specs (agent → client requests) declared by adapters.
+    // Unknown/unhandled methods answer with method-not-found, per ACP guidance.
+    for (const spec of this.options.extRequestSpecs ?? []) {
+      clientApp = clientApp.onRequest(spec.method, spec.parse, async (ctx) => {
+        const result = await onExtRequest?.(spec.method, ctx.params);
+        if (result === null || result === undefined) {
+          throw RequestError.methodNotFound(spec.method);
+        }
+        return result;
+      });
+    }
+
     this.connection = clientApp.connect(stream);
 
     const initResult = await this.connection.agent.request(methods.agent.initialize, {
@@ -555,6 +588,8 @@ export class ACPBridge {
         // ACP elicitation：只支持 url 模式（把用户送到站外地址，如 OAuth 授权页）。
         // form 模式需要 schema 表单渲染器，暂不声明；未声明的模式 agent 不得请求。
         elicitation: { url: {} },
+        // 适配器贡献的私有能力（例如 Kiro 的 `_meta.kiro.openExternalUrl`）。
+        ...this.options.clientCapabilitiesExtra,
       },
     });
     this._isConnected = true;
@@ -807,6 +842,30 @@ export class ACPBridge {
     if (state) {
       state.currentThoughtLevelId = params.thoughtLevelId;
     }
+  }
+
+  /**
+   * 请用户在浏览器打开一个站外地址：复用 ACP elicitation（url 模式）的确认卡片
+   * （ElicitationUrlDialog），用户点「打开链接」才真正打开浏览器。
+   * 用于适配 agent 私有协议里的授权 URL（Kiro v2/v3、CodeBuddy 等，不走标准
+   * `elicitation/create`）。返回用户的选择；没有可用的 UI 通道时按 decline。
+   */
+  async presentUrlElicitation(params: {
+    sessionId: string;
+    message: string;
+    url: string;
+    elicitationId?: string;
+  }): Promise<CreateElicitationResponse> {
+    const handler = this.options.onElicitationRequest;
+    if (!handler) return { action: "decline" };
+    const request = {
+      mode: "url",
+      sessionId: params.sessionId,
+      elicitationId: params.elicitationId ?? randomUUID(),
+      message: params.message,
+      url: params.url,
+    } as CreateElicitationRequest;
+    return handler(request);
   }
 
   async execMethod(method: string, params: unknown) {

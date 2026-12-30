@@ -1,5 +1,5 @@
 import type { SessionNotification, PromptRequest, PromptResponse } from "@agentclientprotocol/sdk";
-import type { ExtNotificationSpec, ACPBridge } from "../agent/agent-bridge";
+import type { ExtNotificationSpec, ExtRequestSpec, ACPBridge } from "../agent/agent-bridge";
 
 /**
  * Base class for ACP protocol adapters. Each adapter bridges a specific
@@ -31,6 +31,27 @@ import type { ExtNotificationSpec, ACPBridge } from "../agent/agent-bridge";
 export abstract class AcpAdapter {
   /** Ext notification specs to register on the ACP client. */
   extNotificationSpecs: ExtNotificationSpec[] = [];
+  /** Ext request specs (agent → client requests) to register on the ACP client. */
+  extRequestSpecs: ExtRequestSpec[] = [];
+
+  /** Client capabilities contributed by this adapter (merged into `initialize`). */
+  getClientCapabilities(): Record<string, unknown> {
+    return {};
+  }
+
+  /**
+   * Handle an agent → client ext request declared in `extRequestSpecs`.
+   * Return the JSON-RPC result object, or null when this adapter does not
+   * handle the method (the bridge answers method-not-found).
+   */
+  handleExtRequest(
+    _bridge: ACPBridge,
+    _method: string,
+    _sessionId: string | null,
+    _params: unknown,
+  ): Record<string, unknown> | null | Promise<Record<string, unknown> | null> {
+    return null;
+  }
 
   /**
    * Process an incoming notification.

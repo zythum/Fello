@@ -119,6 +119,7 @@
     "elicitMessage": "\"{{serverId}}\" requires OAuth sign-in. Open the authorization page in your browser, then paste the callback URL back into Fello.",
     "elicitDeclined": "OAuth authorization was declined.",
     "elicitCancelled": "OAuth authorization was cancelled.",
+    "openUrlMessage": "\"{{target}}\" needs you to open an authorization page in your browser to sign in.",
     "timeout": "\"{{serverId}}\" MCP authorization timed out. Check this server's configuration, or disable it and try again.",
     "authorizationFailed": "\"{{serverId}}\" MCP authorization did not complete: {{reason}}",
     "connectionFailed": "\"{{serverId}}\" MCP server connection failed: {{reason}}. Check this server's configuration, or disable it and try again.",
