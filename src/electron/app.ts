@@ -43,9 +43,7 @@ import type {
   ElectronDiagnostics,
   FelloIPCSchema,
 } from "../shared/schema";
-import { createRequire } from "module";
-const nodeRequire = createRequire(import.meta.url);
-const launchEditor = nodeRequire("launch-editor");
+import launchEditor from "launch-editor";
 
 import { extractErrorMessage } from "../backend/utils";
 import { t } from "../backend/i18n";
