@@ -30,7 +30,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
   // 编辑基准内容：初始为传入 content，保存后更新为已保存内容，用于 dirty 判断
   const baselineRef = useRef(content);
   const onDirtyChangeRef = useRef(onDirtyChange);
-  onDirtyChangeRef.current = onDirtyChange;
+  // 渲染期不能写 ref，挂载/更新提交后再同步最新回调（读取点都在编辑器事件回调里）
+  useEffect(() => {
+    onDirtyChangeRef.current = onDirtyChange;
+  });
 
   // 创建编辑器（仅挂载一次；content/filename 视为初始值）
   useEffect(() => {
