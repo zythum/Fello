@@ -546,7 +546,7 @@ fello/
 `settings.json` 的持久化字段：
 
 - `agents`: 以 Agent ID 为键的配置对象，支持 Stdio 与 OpenAI-compatible API 两种类型；对象内保存 `order`，读取为 IPC `SettingsInfo` 时转换为数组
-- `mcpServers`: 以 MCP Server ID 为键的配置对象，支持 Stdio、HTTP 和 SSE 三种类型；对象内保存 `order`；HTTP / SSE 另有 `auth`（`"none" | "oauth"`，默认 `none`），凭证不在这里，见 `mcp-oauth/`
+- `mcpServers`: 以 MCP Server ID 为键的配置对象，支持 Stdio、HTTP 和 SSE 三种类型；对象内保存 `order`；HTTP / SSE 的 OAuth 凭证不在这里，见 `mcp-oauth/`
 - `theme`: UI 主题配置（`theme_mode`: `"light" | "dark" | "system"`）
 - `i18n`: 应用语言配置（`language`: string）
 - `fileWatcher`: 文件监听配置（`enabled`: boolean）

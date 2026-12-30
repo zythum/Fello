@@ -147,7 +147,6 @@ API Agent 与助理每一轮开始时对自己的目录做一次 `mkdir -p` 并�
 | ↳ HttpMcpServerMeta / SseMcpServerMeta | `object` | `type: "http"` 或 `type: "sse"` |
 | &nbsp;&nbsp;↳ `url` | `string` | MCP Server 的 HTTP(S) 或 SSE 端点 |
 | &nbsp;&nbsp;↳ `headers` | `Record<string, string>` | 请求或连接时附加的请求头 |
-| &nbsp;&nbsp;↳ `auth` | `"none" \| "oauth"` | 认证方式，默认 `none`；`oauth` 时使用 MCP OAuth 2.1 并在 `mcp-oauth/<id>.json` 存凭证 |
 | &nbsp;&nbsp;↳ `disabled` | `boolean` | 是否停用该 MCP Server |
 | &nbsp;&nbsp;↳ `order` | `number` | MCP Server 在设置列表中的顺序 |
 | `theme` | `Object` | 主题设置。 |
@@ -181,7 +180,7 @@ API Agent 与助理每一轮开始时对自己的目录做一次 `mkdir -p` 并�
 
 ### 1.1 MCP OAuth 凭证 (`mcp-oauth/<mcp_id>.json`)
 
-MCP Server 在设置里开启 `auth: "oauth"` 时，OAuth 客户端信息与 token 单独存放在该目录，不写入 `settings.json`，也不经 IPC 下发给渲染层。文件权限为 `0o600`，采用临时文件 + rename 原子替换。
+HTTP / SSE 类型的 MCP Server 走 OAuth 时，OAuth 客户端信息与 token 单独存放在该目录，不写入 `settings.json`，也不经 IPC 下发给渲染层。文件权限为 `0o600`，采用临时文件 + rename 原子替换。
 
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
@@ -191,12 +190,13 @@ MCP Server 在设置里开启 `auth: "oauth"` 时，OAuth 客户端信息与 tok
 | `clientInformation` | `object?` | OAuth 客户端注册信息（`client_id` 等，保留 SDK 返回的 `issuer` 绑定字段）。 |
 | `clientInformationSource` | `"dynamic" \| "static"` | 是否通过动态客户端注册（DCR）获得。 |
 | `tokens` | `object?` | `access_token` / `refresh_token` / `expires_in` / `scope` / `issuer` 等，原样保存 SDK 返回值。 |
+| `expiresAt` | `number?` | `access_token` 的过期时间（毫秒时间戳），保存 token 时由 `expires_in` 换算；缺省表示未知。 |
 | `authorizationServerInformation` | `object?` | 授权服务器 `issuer` / `authorizationServerUrl` / `tokenEndpoint` 绑定信息。 |
 | `updatedAt` | `number` | 最后写入时间（毫秒时间戳）。 |
 
 `codeVerifier`、`state` 等授权流程中间态只保存在 backend 内存，不落盘。回调地址固定为 GitHub Pages 上的回调页 `https://zythum.github.io/Fello/mcp/oauth/callback.html`（DCR 注册的 `redirect_uris` 依赖该地址；页面只展示回调参数，用户复制回 Fello 粘贴完成授权）。
 
-凭证文件由 backend 在保存设置时按差异清理：server 被删除、不再是 oauth、改为 stdio 或 URL 变化时删除对应文件；设置页「清除授权」也会删除。流程与状态详见 [mcp-oauth.md](./mcp-oauth.md)。
+凭证文件由 backend 在保存设置时按差异清理：server 被删除、改为 stdio 或 URL 变化时删除对应文件；设置页「清除授权」也会删除。流程与状态详见 [mcp-oauth.md](./mcp-oauth.md)。
 
 ### 2. 项目元数据 (`projects/<project_id>/project.json`)
 管理用户添加的各个本地代码仓库或工作区。

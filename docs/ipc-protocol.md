@@ -71,6 +71,7 @@ sendPrompt: {
 | `getMcpOAuthStatuses` | `void` | `Record<string, McpOAuthStatusInfo>` | 读取所有 OAuth MCP Server 的授权状态（只含状态，不含凭证） |
 | `getPendingMcpOAuthFlows` | `void` | `McpOAuthPendingFlowInfo[]` | 读取进行中的 OAuth 授权流程（serverId + 授权页地址），用于重载后恢复粘贴对话框 |
 | `startMcpOAuth` | `{ serverId }` | `McpOAuthStatusInfo` | 发起某个 MCP Server 的 OAuth 授权；渲染层通过 `mcp-oauth-open-url` 事件弹出授权对话框（用户点击后才打开授权页） |
+| `cancelMcpOAuth` | `{ serverId }` | `void` | 取消进行中的 OAuth 授权（对话框点取消）：立刻结束等待中的调用方、清 pending，不删除已有凭证 |
 | `submitMcpOAuthCallback` | `{ serverId, callbackInput }` | `McpOAuthStatusInfo` | 提交用户从回调页复制的回调地址，校验 state 并换 token |
 | `clearMcpOAuth` | `{ serverId }` | `void` | 清除某个 MCP Server 已保存的 OAuth 凭证 |
 | `getPlatform` | `void` | `string` | 获取当前操作系统平台 |

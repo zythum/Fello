@@ -44,27 +44,25 @@ MCP is a standardized protocol that lets AI Agents dynamically discover and call
 
 ### OAuth Authorization
 
-Some remote MCP servers (for example, services that require signing in to an account) use OAuth instead of a fixed token. In that case you don't need to enter an `Authorization` header manually:
+Some remote MCP servers (for example, services that require signing in to an account) use OAuth instead of a fixed token, and you don't need to enter an `Authorization` header manually. Note: **as soon as you configure an `Authorization` header, Fello treats it as the credential and does not use OAuth** — leave that header out if you want OAuth.
 
-1. Turn on the **OAuth Authorization** switch in the HTTP dialog and save
-2. Fello tries to connect right away; if sign-in is needed, a dialog in Fello says the server requires OAuth sign-in. Click Open authorization page to open it in your system browser. After signing in, copy the callback URL shown on the authorization page, paste it into the dialog in Fello, and click Complete
-3. Fello refreshes the credentials automatically afterwards, so you normally don't need to sign in again
+1. After you save the MCP server, Fello tries to connect right away; if sign-in is needed, a dialog in Fello says the server requires OAuth sign-in. Click Open authorization page to open it in your system browser. After signing in, copy the callback URL shown on the authorization page, paste it into the dialog in Fello, and click Complete
+2. Fello refreshes the credentials automatically afterwards, so you normally don't need to sign in again
 
 The server list shows the authorization status:
 
 | Status | Meaning |
 |------|------|
 | Credentials authorized | Usable credentials are stored locally |
-| Not authorized | Not authorized yet; click the label, or right-click and choose **Authorize** |
 | Authorizing... | Waiting for you to finish in the browser (up to 10 minutes) |
 | Authorization failed | Authorization errored or timed out, or the server rejected the stored credentials; hover for the reason and click the label to authorize again |
 
-Right-click a server and choose **Clear Authorization** to delete the stored credentials. They are also removed when you delete the server, change its URL, or turn the OAuth switch off.
+Right-click a server and choose **Authorize** to start authorization manually, or **Clear Authorization** to delete the stored credentials. They are also removed when you delete the server or change its URL.
 
 > 💡 **Notes:**
 > - After you sign in, the browser is redirected to `https://zythum.github.io/Fello/mcp/oauth/callback.html`, a static page that only displays the callback URL (nothing is uploaded or stored). If that page can't be reached, copy the full callback URL from the browser's address bar instead. Works with a remote WebUI backend too.
-> - Only **API Agents** and the **Personal Assistant** use this authorization. External CLI Agents (such as Claude Code) do not; configure them separately.
-> - If an OAuth-enabled server is not authorized yet, it is skipped when a session starts, and the Agent sees a hint tool instead of a browser window popping up. After authorizing, **start a new session** to get its tools (the Personal Assistant picks it up on the next turn).
+> - This authorization is used by **API Agents / the Personal Assistant** and by **external CLI Agents** (Claude Code, CodeBuddy, Kiro, …): Fello hands the credential to them as an `Authorization` request header when a session starts. A token that expires mid-session is not refreshed — start a new session to refresh it. If you set your own `Authorization` header, that one wins.
+> - If a server that needs authorization is not authorized yet, it is skipped when a session starts, and the Agent sees a hint tool instead of a browser window popping up. After authorizing, **start a new session** to get its tools (the Personal Assistant picks it up on the next turn).
 > - Credentials are stored separately on your machine (the `mcp-oauth/` directory) and are not written to the settings file.
 
 
