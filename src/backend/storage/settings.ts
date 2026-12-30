@@ -53,14 +53,12 @@ interface HttpMcpServerMeta extends BaseMcpServerMeta {
   type: "http";
   url: string;
   headers: Record<string, string>;
-  auth: "none" | "oauth";
 }
 
 interface SseMcpServerMeta extends BaseMcpServerMeta {
   type: "sse";
   url: string;
   headers: Record<string, string>;
-  auth: "none" | "oauth";
 }
 
 type McpServerMeta = StdioMcpServerMeta | HttpMcpServerMeta | SseMcpServerMeta;
@@ -385,10 +383,9 @@ function readSettings(): SettingsMeta {
             }
             return nextHeaders;
           })();
-          const auth = cfg?.auth === "oauth" ? "oauth" : "none";
           const disabled = typeof cfg?.disabled === "boolean" ? cfg.disabled : false;
           const order = typeof cfg?.order === "number" ? cfg.order : 0;
-          next[id] = { type, url, headers, auth, disabled, order };
+          next[id] = { type, url, headers, disabled, order };
         } else if (type === "sse") {
           const url = typeof cfg?.url === "string" ? cfg.url : "";
           const headers = (() => {
@@ -399,10 +396,9 @@ function readSettings(): SettingsMeta {
             }
             return nextHeaders;
           })();
-          const auth = cfg?.auth === "oauth" ? "oauth" : "none";
           const disabled = typeof cfg?.disabled === "boolean" ? cfg.disabled : false;
           const order = typeof cfg?.order === "number" ? cfg.order : 0;
-          next[id] = { type, url, headers, auth, disabled, order };
+          next[id] = { type, url, headers, disabled, order };
         }
       }
       return next;
@@ -739,7 +735,6 @@ export function getSettings(): SettingsInfo {
             type: srvMeta.type,
             url: srvMeta.url,
             headers: Object.assign({}, srvMeta.headers),
-            auth: srvMeta.auth,
             disabled: srvMeta.disabled,
           };
         }
@@ -749,7 +744,6 @@ export function getSettings(): SettingsInfo {
             type: srvMeta.type,
             url: srvMeta.url,
             headers: Object.assign({}, srvMeta.headers),
-            auth: srvMeta.auth,
             disabled: srvMeta.disabled,
           };
         }
@@ -948,7 +942,6 @@ export function updateSettings(settings: Partial<SettingsInfo>): void {
             type: srv.type,
             url: srv.url,
             headers: Object.assign({}, srv.headers),
-            auth: srv.auth === "oauth" ? "oauth" : "none",
             disabled: srv.disabled,
             order: idx,
           };
@@ -957,7 +950,6 @@ export function updateSettings(settings: Partial<SettingsInfo>): void {
             type: srv.type,
             url: srv.url,
             headers: Object.assign({}, srv.headers),
-            auth: srv.auth === "oauth" ? "oauth" : "none",
             disabled: srv.disabled,
             order: idx,
           };

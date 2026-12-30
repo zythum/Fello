@@ -7,6 +7,7 @@ import type {
   SseMcpServerInfo,
   StdioMcpServerInfo,
 } from "../../../../shared/schema";
+import { hasStaticAuthorizationHeader } from "../../../../shared/mcp-auth";
 import { useAppStore } from "../../../store";
 import { request, subscribe } from "../../../backend";
 import { openGuide } from "@/lib/open-guide";
@@ -103,8 +104,17 @@ function isSseMcp(mcp: McpServerInfo): mcp is SseMcpServerInfo {
   return mcp.type === "sse";
 }
 
+/**
+ * http / sse 且 headers 里没有静态 `Authorization` 的 server 才适用 MCP OAuth
+ *（静态 Authorization 视作用户指定了凭证，不再走 OAuth）。
+ */
 function isMcpOAuthServer(mcp: McpServerInfo): mcp is HttpMcpServerInfo | SseMcpServerInfo {
-  return (mcp.type === "http" || mcp.type === "sse") && mcp.auth === "oauth";
+  return (mcp.type === "http" || mcp.type === "sse") && !hasStaticAuthorizationHeader(mcp.headers);
+}
+
+/** 只有出现 OAuth 相关状态（有凭证 / 授权中 / 出错）才在行上显示状态徽章，避免普通 server 也显示「未授权」。 */
+function shouldShowOAuthStatus(info: McpOAuthStatusInfo | undefined): info is McpOAuthStatusInfo {
+  return !!info && (info.hasCredentials || info.status !== "unauthorized");
 }
 
 interface RecommendedMcpBase {
@@ -269,7 +279,6 @@ export function SettingsMcp() {
       type: "http",
       url: "",
       headers: {},
-      auth: "none",
       disabled: false,
     });
     setHttpDialogOpen(true);
@@ -284,7 +293,6 @@ export function SettingsMcp() {
       type: "sse",
       url: "",
       headers: {},
-      auth: "none",
       disabled: false,
     });
     setSseDialogOpen(true);
@@ -301,7 +309,6 @@ export function SettingsMcp() {
         type: "http",
         url: mcp.url,
         headers: {},
-        auth: "none",
         disabled: false,
       });
       setHttpDialogOpen(true);
@@ -585,28 +592,29 @@ export function SettingsMcp() {
                             {getServerSummary(mcp)}
                           </span>
                           <div className="flex items-center gap-1 shrink-0 ml-1">
-                            {isMcpOAuthServer(mcp) && (
-                              <button
-                                type="button"
-                                title={
-                                  oauthStatuses[mcp.id]?.error ??
-                                  (oauthStatuses[mcp.id]?.hasCredentials
-                                    ? getOAuthStatusLabel(oauthStatuses[mcp.id])
-                                    : t("settings.mcp.oauthAuthorize", "Authorize"))
-                                }
-                                disabled={!canStartOAuth(mcp.id)}
-                                onClick={() => void handleStartOAuth(mcp)}
-                                className={`mr-1 text-[0.5625rem] shrink-0 px-1 py-0.5 rounded bg-muted font-medium cursor-pointer disabled:cursor-default ${
-                                  oauthStatuses[mcp.id]?.status === "error"
-                                    ? "text-destructive"
-                                    : oauthStatuses[mcp.id]?.hasCredentials
-                                      ? "text-emerald-600 dark:text-emerald-400"
-                                      : "text-muted-foreground/70"
-                                }`}
-                              >
-                                {getOAuthStatusLabel(oauthStatuses[mcp.id])}
-                              </button>
-                            )}
+                            {isMcpOAuthServer(mcp) &&
+                              shouldShowOAuthStatus(oauthStatuses[mcp.id]) && (
+                                <button
+                                  type="button"
+                                  title={
+                                    oauthStatuses[mcp.id]?.error ??
+                                    (oauthStatuses[mcp.id]?.hasCredentials
+                                      ? getOAuthStatusLabel(oauthStatuses[mcp.id])
+                                      : t("settings.mcp.oauthAuthorize", "Authorize"))
+                                  }
+                                  disabled={!canStartOAuth(mcp.id)}
+                                  onClick={() => void handleStartOAuth(mcp)}
+                                  className={`mr-1 text-[0.5625rem] shrink-0 px-1 py-0.5 rounded bg-muted font-medium cursor-pointer disabled:cursor-default ${
+                                    oauthStatuses[mcp.id]?.status === "error"
+                                      ? "text-destructive"
+                                      : oauthStatuses[mcp.id]?.hasCredentials
+                                        ? "text-emerald-600 dark:text-emerald-400"
+                                        : "text-muted-foreground/70"
+                                  }`}
+                                >
+                                  {getOAuthStatusLabel(oauthStatuses[mcp.id])}
+                                </button>
+                              )}
                             <Switch
                               size="sm"
                               checked={!mcp.disabled}

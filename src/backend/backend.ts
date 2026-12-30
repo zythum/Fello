@@ -47,7 +47,9 @@ import { createTtsManager } from "./speech/tts-manager";
 import { createAssistantManager } from "./assistant";
 import { assistantPaths } from "../assistant/config";
 import { taskProjectId } from "../shared/task-project";
+import { hasStaticAuthorizationHeader } from "../shared/mcp-auth";
 import {
+  cancelPendingMcpOAuth,
   clearMcpOAuth as clearMcpOAuthCredentials,
   listMcpOAuthStatuses,
   listPendingMcpOAuthFlows,
@@ -331,26 +333,27 @@ export function initBackend(
       if (settings.mcpServers) {
         const prevById = new Map(previousSettings.mcpServers.map((server) => [server.id, server]));
         const nextById = new Map(currentSettings.mcpServers.map((server) => [server.id, server]));
-        // 凭证清理与 transport 无关：WebUI 删除 / 改 URL / 关闭 OAuth 同样不能留下旧 token。
+        // 凭证清理与 transport 无关：WebUI 删除 / 改 URL / 改类型 同样不能留下旧 token。
         for (const [id, prev] of prevById) {
           const next = nextById.get(id);
-          const prevOAuth = prev.type !== "stdio" && prev.auth === "oauth" ? prev : null;
+          const prevOAuth = prev.type !== "stdio" ? prev : null;
           const keepsOAuth =
-            !!prevOAuth &&
-            !!next &&
-            next.type !== "stdio" &&
-            next.auth === "oauth" &&
-            next.url === prevOAuth.url;
+            !!prevOAuth && !!next && next.type !== "stdio" && next.url === prevOAuth.url;
           if (!next || (prevOAuth && !keepsOAuth)) clearMcpOAuthCredentials(id);
         }
         for (const server of currentSettings.mcpServers) {
-          if (server.type === "stdio" || server.disabled || server.auth !== "oauth") continue;
+          if (
+            server.type === "stdio" ||
+            server.disabled ||
+            hasStaticAuthorizationHeader(server.headers)
+          ) {
+            continue;
+          }
           const prev = prevById.get(server.id);
           const prevSame = prev && prev.type === server.type ? prev : null;
           const changed =
             !prevSame ||
             prevSame.url !== server.url ||
-            prevSame.auth !== server.auth ||
             prevSame.disabled !== server.disabled ||
             JSON.stringify(prevSame.headers) !== JSON.stringify(server.headers);
           if (changed) {
@@ -379,6 +382,9 @@ export function initBackend(
     },
     async startMcpOAuth({ serverId }) {
       return startMcpOAuth(serverId);
+    },
+    async cancelMcpOAuth({ serverId }) {
+      cancelPendingMcpOAuth(serverId);
     },
     async submitMcpOAuthCallback({ serverId, callbackInput }) {
       return submitMcpOAuthCallback(serverId, callbackInput);

@@ -19,6 +19,7 @@ export {
 export { getMcpOAuthFetch, getMcpOAuthRoutedFetch } from "./fetch";
 export {
   authorizeMcpServerForChallenge,
+  cancelPendingMcpOAuth,
   clearMcpOAuth,
   getMcpOAuthStatus,
   hasPendingMcpOAuthRedirect,
@@ -26,13 +27,13 @@ export {
   listPendingMcpOAuthFlows,
   notifyMcpOAuthStatus,
   resolveMcpOAuthServer,
-  skipMcpServerForOAuth,
+  reportMcpServerOAuthFailure,
   startMcpOAuth,
   submitMcpOAuthCallback,
   verifyMcpOAuthServer,
   waitForPendingMcpOAuthCompletion,
 } from "./flow";
 export { executeWithMcpOAuth } from "./retry";
-export { createMcpOAuthRequiredTool } from "./required-tool";
+export { buildMcpHeadersWithOAuthToken, prepareMcpOAuthHeadersForStdioAgents } from "./stdio";
 export { isMcpOAuthFailure, McpOAuthRequiredError } from "./errors";
 export { mcpOAuthAdapter } from "./adapter";

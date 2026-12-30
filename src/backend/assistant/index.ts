@@ -235,7 +235,13 @@ function getAssistantApiAgent(ctx: BackendContext, agentId: string): ApiAgentInf
     : null;
 }
 
-/** The assistant's own MCP servers (separate from the worker's selection). */
+/**
+ * The assistant's own MCP servers (separate from the worker's selection).
+ *
+ * 故意不走 `buildMcpServersConfig` / `prepareMcpOAuthHeadersForStdioAgents`：个人助理是进程内长会话，
+ * OAuth 走 `mcpOAuthAdapter`（transport authProvider 401 自动刷新 + `executeWithMcpOAuth` 重试），
+ * 不注入静态 `Authorization` 头（静态头在长会话里不会刷新）。
+ */
 function buildAssistantMcpServers(ctx: BackendContext, ids: string[]): McpServer[] {
   const settings = ctx.storage.getSettings();
   const servers: McpServer[] = [];

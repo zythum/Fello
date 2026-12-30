@@ -588,8 +588,6 @@
       "url": "URL",
       "headers": "请求头 (JSON)",
       "headersJson": "请求头 (JSON)",
-      "oauthAuth": "OAuth 授权",
-      "oauthAuthHint": "使用 MCP OAuth 2.1 自动获取并刷新凭证；凭证单独保存在本地，不写入设置文件。仅 API Agent 与个人助理会使用该授权，外部 CLI Agent 不会。",
       "oauthAuthorize": "授权登录",
       "oauthClear": "清除授权",
       "oauthStatusAuthorized": "登录凭证已授权",

@@ -120,8 +120,14 @@ export function createMcpOAuthProvider(
     },
     saveTokens(tokens: OAuthTokens): void {
       const record = ensureRecord(serverId, normalizedServerUrl);
+      const now = Date.now();
       record.tokens = tokens;
-      record.updatedAt = Date.now();
+      // 记下 access_token 的过期时间：stdio agent 的 header 注入要据此决定是否先 refresh。
+      record.expiresAt =
+        typeof tokens.expires_in === "number" && tokens.expires_in > 0
+          ? now + tokens.expires_in * 1000
+          : undefined;
+      record.updatedAt = now;
       writeMcpOAuthCredentials(record);
     },
     clientInformation(): OAuthClientInformation | undefined {

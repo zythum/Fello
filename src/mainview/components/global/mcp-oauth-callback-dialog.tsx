@@ -47,8 +47,14 @@ export function McpOAuthCallbackDialog({ target, onClose }: McpOAuthCallbackDial
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // 取消只关掉本地的对话框，不取消后端的授权流程：其他客户端（桌面 / WebUI）可能正在用同一个流程登录。
+  // 取消 = 关掉后端进行中的授权流程（立刻结束等待，不删已有凭证）：会话创建 / 加载会马上失败，
+  // 用户可以调整 MCP 配置或停用该 server 后重试；对话框随之关闭。
   const handleCancel = () => {
+    if (serverId) {
+      void request.cancelMcpOAuth({ serverId }).catch((error) => {
+        console.warn("[mcp-oauth] Failed to cancel authorization:", error);
+      });
+    }
     onClose();
   };
 

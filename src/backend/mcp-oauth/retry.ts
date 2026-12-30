@@ -5,6 +5,7 @@ import { McpOAuthRequiredError, statusCodeOf } from "./errors";
 import { takeLatestMcpHttpChallenge } from "./fetch";
 import {
   authorizeMcpServerForChallenge,
+  hasEstablishedMcpOAuth,
   hasPendingMcpOAuthRedirect,
   resolveMcpOAuthServer,
   waitForPendingMcpOAuthCompletion,
@@ -18,7 +19,10 @@ function challengeForError(serverId: string, error: unknown): McpAuthChallenge |
     statusCode === 401
   ) {
     const latest = takeLatestMcpHttpChallenge(serverId);
-    return latest ?? { raw: "Bearer" };
+    if (latest) return latest;
+    // 没有 Bearer 挑战时，只有已经走过 OAuth（有凭证 / 在授权中）才当作 OAuth 401；
+    // 否则按普通工具错误抛回给模型，避免把 API key 之类的 401 引到授权流程。
+    return hasEstablishedMcpOAuth(serverId) ? { raw: "Bearer" } : null;
   }
   if (statusCode === 403) {
     const latest = takeLatestMcpHttpChallenge(serverId);

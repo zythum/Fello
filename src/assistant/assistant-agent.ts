@@ -447,10 +447,8 @@ export class AssistantAgent {
     return this.options.worker.listTypes().length > 0;
   }
 
-  /** Lazily connects the user-selected MCP servers; failures fall back to no MCP tools. */
+  /** Lazily connects the user-selected MCP servers; a connection failure fails the turn (no silent skip). */
   private async ensureMcpTools(): Promise<ToolSet> {
-    // 之前因需要授权被跳过的 server 现在已授权：丢掉缓存重连，让它的工具生效。
-    if (this.mcp && this.hasNewlyAuthorizedMcpServer(this.mcp)) await this.closeMcp();
     if (this.mcp) return this.mcp.tools;
     if (this.mcpPending) return (await this.mcpPending)?.tools ?? {};
 
@@ -476,31 +474,19 @@ export class AssistantAgent {
           ? response.action
           : "cancel";
       },
-    })
-      .then((mcp) => {
-        // 只剩占位工具（server 都需要授权）时也要缓存，否则每轮对话都会重连一遍。
-        if (mcp.clients.length === 0 && Object.keys(mcp.tools).length === 0) return null;
-        this.mcp = mcp;
-        return mcp;
-      })
-      .catch((error) => {
-        console.error("[assistant] Failed to connect user MCP servers:", error);
-        return null;
-      });
+    }).then((mcp) => {
+      // 没有配置 / 没有工具时不缓存，下一轮重新尝试（例如刚在设置里新增了 MCP server）；
+      // 连接 / 授权失败会直接抛错（本轮对话失败并提示），不再静默跳过。
+      if (mcp.clients.length === 0 && Object.keys(mcp.tools).length === 0) return null;
+      this.mcp = mcp;
+      return mcp;
+    });
     this.mcpPending = pending;
     try {
       return (await pending)?.tools ?? {};
     } finally {
       if (this.mcpPending === pending) this.mcpPending = null;
     }
-  }
-
-  private hasNewlyAuthorizedMcpServer(mcp: AssistantMcpTools): boolean {
-    const oauth = this.options.mcpOAuth;
-    if (!oauth) return false;
-    return mcp.skippedForOAuth.some((server) =>
-      oauth.isAuthorized({ name: server.name, url: "url" in server ? server.url : undefined }),
-    );
   }
 
   private async closeMcp(): Promise<void> {

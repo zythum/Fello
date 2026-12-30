@@ -118,6 +118,10 @@
   "mcpOAuth": {
     "elicitMessage": "「{{serverId}}」需要 OAuth 登录。请在浏览器中打开授权页，然后把回调地址粘贴回 Fello。",
     "elicitDeclined": "OAuth 授权被拒绝。",
-    "elicitCancelled": "OAuth 授权已取消。"
+    "elicitCancelled": "OAuth 授权已取消。",
+    "timeout": "「{{serverId}}」的 MCP 授权超时，请检查该服务器配置，或停用它后重试。",
+    "authorizationFailed": "「{{serverId}}」的 MCP 授权未完成：{{reason}}",
+    "connectionFailed": "「{{serverId}}」的 MCP 服务器连接失败：{{reason}}。请检查该服务器配置，或停用它后重试。",
+    "unsupported": "该服务器没有提供有效的 OAuth 授权信息，可能不支持 OAuth。如果它使用 API Key 或自定义请求头，请把它们填在 URL 参数或 Headers 里，不需要点击「授权登录」。"
   }
 }

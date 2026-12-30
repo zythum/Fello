@@ -5,6 +5,7 @@ import { NOTIFICATION_SUMMARY_LENGTH } from "../../shared/constants";
 import { summarizeTaskOutput } from "../../shared/turn-summary";
 import type { BackendContext } from "../types";
 import type { InferenceFailure, InferenceModule } from "../inference";
+import { buildMcpHeadersWithOAuthToken, prepareMcpOAuthHeadersForStdioAgents } from "../mcp-oauth";
 import type { Schedule, Task, SessionNotificationFelloExt } from "../../shared/schema";
 
 // ── Types ────────────────────────────────────────────────────────────
@@ -175,9 +176,12 @@ export function createAutomationModule(
 
   // ── Runner ─────────────────────────────────────────────────────────
 
-  function buildAutomationMcpServers(mcpIds: string[]): McpServer[] {
+  async function buildAutomationMcpServers(mcpIds: string[]): Promise<McpServer[]> {
     const settings = storage.getSettings();
     const servers: McpServer[] = [];
+    // 与普通会话一致：把 Fello 的 OAuth 凭证以 Authorization 头注入给 stdio agent
+    // （必要时刷新 / 走授权流程；无头环境没有窗口时授权会立刻失败并跳过该 server）。
+    const oauthTokens = await prepareMcpOAuthHeadersForStdioAgents(mcpIds);
     for (const id of mcpIds) {
       const config = settings.mcpServers?.find((s) => s.id === id);
       if (!config) continue;
@@ -193,14 +197,14 @@ export function createAutomationModule(
           type: "http",
           name: id,
           url: config.url,
-          headers: Object.entries(config.headers).map(([k, v]) => ({ name: k, value: v })),
+          headers: buildMcpHeadersWithOAuthToken(config.headers, oauthTokens.get(id)),
         });
       } else if (config.type === "sse") {
         servers.push({
           type: "sse",
           name: id,
           url: config.url,
-          headers: Object.entries(config.headers).map(([k, v]) => ({ name: k, value: v })),
+          headers: buildMcpHeadersWithOAuthToken(config.headers, oauthTokens.get(id)),
         });
       }
     }
@@ -303,7 +307,7 @@ export function createAutomationModule(
       // 手动触发不扣次数（「现在就跑一次」）
       if (source === "cron") consumeRun(schedule);
 
-      const mcpServers = buildAutomationMcpServers(schedule.mcpServers ?? []);
+      const mcpServers = await buildAutomationMcpServers(schedule.mcpServers ?? []);
 
       const result = await inference.runInference({
         agentId: schedule.agentId,

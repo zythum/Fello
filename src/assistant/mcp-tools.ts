@@ -14,8 +14,6 @@ export type AssistantMcpTools = {
   tools: ToolSet;
   /** Images the tools returned, waiting to be attached to the next model step. */
   images: McpImageInbox;
-  /** OAuth servers skipped because they need authorization (each has a placeholder tool). */
-  skippedForOAuth: McpServer[];
 };
 
 export type CreateAssistantMcpToolsParams = {
@@ -165,22 +163,21 @@ export async function createAssistantMcpTools(
   params: CreateAssistantMcpToolsParams,
 ): Promise<AssistantMcpTools> {
   const images = createMcpImageInbox();
-  if (params.servers.length === 0) return { clients: [], tools: {}, images, skippedForOAuth: [] };
+  if (params.servers.length === 0) return { clients: [], tools: {}, images };
 
   const clients: MCPClient[] = [];
   const connected: Array<{ client: MCPClient; server: McpServer }> = [];
-  // 需要 OAuth 授权而被跳过的 server：不阻塞助理，但注册占位工具告知模型原因。
-  const skippedForOAuth: Array<{ server: McpServer; index: number }> = [];
   try {
-    for (const [index, server] of params.servers.entries()) {
+    for (const server of params.servers) {
       const ref = { name: server.name, url: getServerUrl(server) };
       try {
         let client: MCPClient;
         try {
           client = await createClient(server, params.cwd, params.oauth);
         } catch (error) {
+          const isOAuthFailure = params.oauth?.reportFailure(ref, error) === true;
           // server 需要 OAuth 授权：先经 elicitation 弹卡片完成授权，再重试连接一次。
-          if (!params.oauth || !params.presentUrl || !params.oauth.skipOnFailure(ref, error)) {
+          if (!params.oauth || !params.presentUrl || !isOAuthFailure) {
             throw error;
           }
           const authorized = await params.oauth.authorize(ref, { presentUrl: params.presentUrl });
@@ -190,10 +187,7 @@ export async function createAssistantMcpTools(
         clients.push(client);
         connected.push({ client, server });
       } catch (error) {
-        if (params.oauth?.skipOnFailure(ref, error)) {
-          skippedForOAuth.push({ server, index });
-          continue;
-        }
+        params.oauth?.reportFailure(ref, error);
         const reason = error instanceof Error ? error.message : String(error);
         throw new Error(`Failed to connect MCP server "${server.name}": ${reason}`);
       }
@@ -206,19 +200,11 @@ export async function createAssistantMcpTools(
       const loaded = await Promise.all([client.tools(), client.listTools()]).then(
         ([serverTools, definitions]) => ({ serverTools, definitions }),
         (error) => {
-          if (
-            params.oauth?.skipOnFailure({ name: server.name, url: getServerUrl(server) }, error)
-          ) {
-            return null;
-          }
-          throw error;
+          params.oauth?.reportFailure({ name: server.name, url: getServerUrl(server) }, error);
+          const reason = error instanceof Error ? error.message : String(error);
+          throw new Error(`Failed to load tools from MCP server "${server.name}": ${reason}`);
         },
       );
-      if (!loaded) {
-        skippedForOAuth.push({ server, index: params.servers.indexOf(server) });
-        await client.close().catch(() => {});
-        continue;
-      }
       params.oauth?.reportConnected({ name: server.name, url: getServerUrl(server) });
       const { serverTools, definitions } = loaded;
       const definitionsByName = new Map(definitions.tools.map((item) => [item.name, item]));
@@ -290,13 +276,7 @@ export async function createAssistantMcpTools(
       }
     }
 
-    for (const { server, index } of skippedForOAuth) {
-      if (!params.oauth) break;
-      const prefix = sanitizeName(server.name || `server_${index + 1}`) || `server_${index + 1}`;
-      tools[`mcp_${prefix}__authorization_required`] = params.oauth.createRequiredTool(server.name);
-    }
-
-    return { clients, tools, images, skippedForOAuth: skippedForOAuth.map((item) => item.server) };
+    return { clients, tools, images };
   } catch (error) {
     await closeClients(clients);
     throw error;

@@ -1,5 +1,4 @@
 import type { OAuthClientProvider } from "@ai-sdk/mcp";
-import type { Tool } from "ai";
 import type { ElicitationAction } from "../schema";
 
 /** 需要判断是否走 OAuth 的 MCP server（http / sse）；`name` 即设置里的 server id。 */
@@ -28,24 +27,24 @@ export type McpOAuthUrlPresenter = (params: {
  */
 export interface McpOAuthAdapter {
   /**
-   * server 配置了 OAuth 时返回 transport 需要的 authProvider 与 fetch，否则返回 null。
+   * server 适用 OAuth 时返回 transport 需要的 fetch（以及已有凭证时的 authProvider），否则返回 null。
    * authProvider 是非交互的：需要用户授权时抛错，不会弹浏览器。
+   * 尚无凭证时不挂 authProvider——只靠 fetch 记录 `WWW-Authenticate` 挑战，
+   * 避免任何 401 都被 SDK 直接送进 OAuth 发现流程。
    */
   transportOptions(
     server: McpOAuthServerRef,
-  ): { authProvider: OAuthClientProvider; fetch: typeof globalThis.fetch } | null;
+  ): { authProvider?: OAuthClientProvider; fetch: typeof globalThis.fetch } | null;
 
   /**
-   * 连接 / 列工具失败时调用：如果是 OAuth server 需要授权，记录状态并返回 true，
-   * 调用方应跳过该 server；否则返回 false，由调用方按原错误处理。
+   * 连接 / 列工具失败时调用：如果是 OAuth server 需要授权，记录状态（设置页可见）并返回 true，
+   * 调用方可据此尝试 `authorize()` 交互授权；否则返回 false。
+   * 调用方最终都会按失败处理（抛错），不再静默跳过 server。
    */
-  skipOnFailure(server: McpOAuthServerRef, error: unknown): boolean;
+  reportFailure(server: McpOAuthServerRef, error: unknown): boolean;
 
   /** server 用现有凭证成功连上并列出了工具：清掉之前"需要授权"留下的错误状态。 */
   reportConnected(server: McpOAuthServerRef): void;
-
-  /** server 当前是否已授权（有凭证，且没有进行中的授权或错误）。被跳过的 server 授权后可据此重连。 */
-  isAuthorized(server: McpOAuthServerRef): boolean;
 
   /**
    * 执行一次工具调用；遇到认证挑战时完成授权并重试一次。非 OAuth server 直接执行。
@@ -68,7 +67,4 @@ export interface McpOAuthAdapter {
     server: McpOAuthServerRef,
     options?: { presentUrl?: McpOAuthUrlPresenter; signal?: AbortSignal },
   ): Promise<boolean>;
-
-  /** 被跳过的 server 的占位工具，告诉模型为什么该 server 的工具不可用。 */
-  createRequiredTool(serverName: string): Tool;
 }

@@ -189,6 +189,11 @@ export function getMcpOAuthFetch(serverId: string, serverUrl: string): typeof gl
   return getEntry(serverId, serverUrl).fetch;
 }
 
+/** 该 server 最近一次响应是否带过 Bearer 挑战（不消费，用于判断是不是 OAuth 场景）。 */
+export function hasLatestMcpHttpChallenge(serverId: string): boolean {
+  return latestHttpChallenges.has(serverId);
+}
+
 export function takeLatestMcpHttpChallenge(serverId: string): McpAuthChallenge | undefined {
   const challenge = latestHttpChallenges.get(serverId);
   latestHttpChallenges.delete(serverId);

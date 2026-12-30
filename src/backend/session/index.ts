@@ -611,56 +611,63 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     const project = storage.getProject(projectId);
     if (!project) throw new Error("Project does not exist");
 
-    // Use a temporary key for the bridge; will be re-keyed to sessionInfo.id after
-    const tempKey = `pending:${randomUUID()}`;
-    const b = await bridgeConnect.ensureBridge(tempKey, agentId, project.cwd);
-
     const socketPath = generateSocketPath(randomUUID());
     const sessionMcpIds =
       mcpServers ??
       (storage.getSettings().mcpServers || []).filter((s) => !s.disabled).map((s) => s.id);
     const effectiveFeatures: Feature[] = features ?? ALL_FEATURES;
-    const activeMcpServers = buildMcpServersConfig(
+    // 先准备 MCP 配置（可能触发 OAuth 交互 / 超时抛错）再 ensureBridge：
+    // 失败时不会留下 pending:<uuid> 的临时 bridge 和 agent 进程。
+    const activeMcpServers = await buildMcpServersConfig(
       sessionMcpIds,
       { project, socketPath, features: effectiveFeatures },
       ctx,
       featureModules,
     );
 
-    const {
-      sessionId: resumeId,
-      models,
-      modes,
-      thoughtLevels,
-    } = await b.newSession({ cwd: project.cwd, mcpServers: activeMcpServers });
-    const sessionInfo = storage.createSession(project.id, resumeId, agentId, {
-      mcpServers: sessionMcpIds,
-      features: effectiveFeatures,
-      permissionMode: permissionMode ?? "ask",
-      models: models ?? null,
-      modes: modes ?? null,
-      thoughtLevels: thoughtLevels ?? null,
-      initializeInfo: b.initializeInfo,
-    });
+    // Use a temporary key for the bridge; will be re-keyed to sessionInfo.id after
+    const tempKey = `pending:${randomUUID()}`;
+    try {
+      const b = await bridgeConnect.ensureBridge(tempKey, agentId, project.cwd);
+      const {
+        sessionId: resumeId,
+        models,
+        modes,
+        thoughtLevels,
+      } = await b.newSession({ cwd: project.cwd, mcpServers: activeMcpServers });
+      const sessionInfo = storage.createSession(project.id, resumeId, agentId, {
+        mcpServers: sessionMcpIds,
+        features: effectiveFeatures,
+        permissionMode: permissionMode ?? "ask",
+        models: models ?? null,
+        modes: modes ?? null,
+        thoughtLevels: thoughtLevels ?? null,
+        initializeInfo: b.initializeInfo,
+      });
 
-    // Bridge is already connected at this point (onSessionConnect fired during b.newSession)
-    storage.updateSession(sessionInfo.id, { connectionStatus: "connected" }, false);
+      // Bridge is already connected at this point (onSessionConnect fired during b.newSession)
+      storage.updateSession(sessionInfo.id, { connectionStatus: "connected" }, false);
 
-    // Re-key bridge from tempKey to the real sessionId
-    bridgeConnect.rekeyBridge(tempKey, sessionInfo.id);
+      // Re-key bridge from tempKey to the real sessionId
+      bridgeConnect.rekeyBridge(tempKey, sessionInfo.id);
 
-    await createSessionSocketServer(sessionInfo.id, {
-      socketPath,
-      project,
-    });
-    sendEvent("sessions-changed", undefined);
-    return {
-      sessionId: sessionInfo.id,
-      initializeInfo: b.initializeInfo,
-      models: models ?? null,
-      modes: modes ?? null,
-      thoughtLevels: thoughtLevels ?? null,
-    };
+      await createSessionSocketServer(sessionInfo.id, {
+        socketPath,
+        project,
+      });
+      sendEvent("sessions-changed", undefined);
+      return {
+        sessionId: sessionInfo.id,
+        initializeInfo: b.initializeInfo,
+        models: models ?? null,
+        modes: modes ?? null,
+        thoughtLevels: thoughtLevels ?? null,
+      };
+    } catch (error) {
+      // newSession / 建 socket server 失败时清掉临时 bridge，不能留下 pending 进程。
+      await bridgeConnect.killBridge(tempKey).catch(() => {});
+      throw error;
+    }
   }
 
   /** Each assistant has its own bridge; a load is just "make sure it is connected". */
@@ -732,7 +739,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     const socketPath = existingSocketServer
       ? existingSocketServer.socketPath
       : generateSocketPath(randomUUID());
-    const activeMcpServers = buildMcpServersConfig(
+    const activeMcpServers = await buildMcpServersConfig(
       session.mcpServers,
       { project, socketPath, features: session.features },
       ctx,
@@ -1067,7 +1074,7 @@ export function createSessionModule(ctx: BackendContext, deps: SessionDeps): Ses
     if (!b.isSessionLoaded(session.resumeId)) {
       console.log(`[Fello] Session ${session.resumeId} not loaded in Agent, lazy loading...`);
       const socketPath = generateSocketPath(randomUUID());
-      const activeMcpServers = buildMcpServersConfig(
+      const activeMcpServers = await buildMcpServersConfig(
         session.mcpServers,
         { project, socketPath, features: session.features },
         ctx,

@@ -27,6 +27,8 @@ export interface McpOAuthCredentials {
   /** clientInformation 的来源：dynamic=通过 DCR 注册得到，static=手工配置。 */
   clientInformationSource?: "dynamic" | "static";
   tokens?: OAuthTokens;
+  /** access_token 的过期时间（毫秒时间戳）：保存 token 时由 expires_in 换算，缺省表示未知。 */
+  expiresAt?: number;
   authorizationServerInformation?: OAuthAuthorizationServerInformation;
   updatedAt: number;
 }
@@ -68,6 +70,7 @@ export function readMcpOAuthCredentials(serverId: string): McpOAuthCredentials |
       clientInformation: parsed.clientInformation,
       clientInformationSource: parsed.clientInformationSource,
       tokens: parsed.tokens,
+      expiresAt: typeof parsed.expiresAt === "number" ? parsed.expiresAt : undefined,
       authorizationServerInformation: parsed.authorizationServerInformation,
       updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : 0,
     };
@@ -118,4 +121,14 @@ export function readMcpOAuthTokens(serverId: string, serverUrl: string): OAuthTo
 export function hasMcpOAuthCredentials(serverId: string, serverUrl: string): boolean {
   const tokens = readMcpOAuthTokens(serverId, serverUrl);
   return !!(tokens?.access_token || tokens?.refresh_token);
+}
+
+/** access_token 的过期时间（毫秒时间戳）；没有记录或 URL 不匹配时返回 undefined。 */
+export function readMcpOAuthTokenExpiry(serverId: string, serverUrl: string): number | undefined {
+  const credentials = readMcpOAuthCredentials(serverId);
+  if (!credentials) return undefined;
+  if (normalizeMcpServerUrl(credentials.url) !== normalizeMcpServerUrl(serverUrl)) {
+    return undefined;
+  }
+  return credentials.expiresAt;
 }

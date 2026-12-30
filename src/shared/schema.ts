@@ -481,12 +481,6 @@ export interface HttpMcpServerInfo extends BaseMcpServerInfo {
   url: string;
   /** 请求 MCP Server 时附加的请求头 */
   headers: Record<string, string>;
-  /**
-   * 认证方式（默认 none）。
-   * - none：只使用 headers 里的静态凭证
-   * - oauth：使用 MCP OAuth 2.1 获取/刷新 token；凭证单独存放在数据根 mcp-oauth/ 目录
-   */
-  auth?: "none" | "oauth";
 }
 
 export interface SseMcpServerInfo extends BaseMcpServerInfo {
@@ -496,8 +490,6 @@ export interface SseMcpServerInfo extends BaseMcpServerInfo {
   url: string;
   /** 建立 SSE 连接时附加的请求头 */
   headers: Record<string, string>;
-  /** 认证方式，含义同 HttpMcpServerInfo.auth */
-  auth?: "none" | "oauth";
 }
 
 /** MCP Server 配置联合类型：stdio / http / sse */
@@ -1166,6 +1158,8 @@ export type FelloIPCRequests = {
   getPendingMcpOAuthFlows: { params: void; response: McpOAuthPendingFlowInfo[] };
   /** 开始某个 MCP Server 的 OAuth 授权流程（通过事件让渲染层弹出授权对话框，用户点击后打开浏览器） */
   startMcpOAuth: { params: { serverId: string }; response: McpOAuthStatusInfo };
+  /** 取消进行中的 OAuth 授权流程（对话框点取消时调用）：立刻结束等待，不删除已有凭证 */
+  cancelMcpOAuth: { params: { serverId: string }; response: void };
   /** 提交用户在 OAuth 回调页复制的回调地址，完成换 token */
   submitMcpOAuthCallback: {
     params: { serverId: string; callbackInput: string };

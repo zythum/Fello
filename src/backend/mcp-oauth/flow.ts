@@ -8,6 +8,7 @@ import type {
   SseMcpServerInfo,
 } from "../../shared/schema";
 import type { McpOAuthUrlPresenter } from "../../shared/node/mcp-oauth-adapter";
+import { hasStaticAuthorizationHeader } from "../../shared/mcp-auth";
 import { getSettings } from "../storage/settings";
 import { t } from "../i18n";
 import type { McpAuthChallenge } from "./challenge";
@@ -20,12 +21,20 @@ import {
   storedStates,
 } from "./credentials";
 import { emitMcpOAuthEvent } from "./events";
-import { describeMcpOAuthError, formatMcpOAuthError, isMcpOAuthFailure } from "./errors";
+import {
+  describeMcpOAuthError,
+  formatMcpOAuthError,
+  isMcpOAuthFailure,
+  isUnsupportedOAuthMetadataError,
+  McpOAuthCancelledError,
+} from "./errors";
 import {
   clearLatestMcpHttpChallenge,
   clearLatestMcpOAuthErrorDetail,
   getMcpOAuthFetch,
   getMcpOAuthRoutedFetch,
+  hasLatestMcpHttpChallenge,
+  takeLatestMcpHttpChallenge,
 } from "./fetch";
 import {
   createMcpOAuthProvider,
@@ -71,6 +80,14 @@ function findMcpServerConfig(serverId: string): HttpMcpServerInfo | SseMcpServer
   return config;
 }
 
+/**
+ * http / sse server 是否适用 MCP OAuth：
+ * 配置了静态 `Authorization` 时视作用户已指定凭证，不再走 OAuth。
+ */
+function isOAuthCapableServer(config: HttpMcpServerInfo | SseMcpServerInfo): boolean {
+  return !hasStaticAuthorizationHeader(config.headers);
+}
+
 function mergeScopes(...values: Array<string | undefined>): string | undefined {
   const scopes: string[] = [];
   const seen = new Set<string>();
@@ -110,7 +127,7 @@ export function listMcpOAuthStatuses(): Record<string, McpOAuthStatusInfo> {
   const statuses: Record<string, McpOAuthStatusInfo> = {};
   for (const server of getSettings().mcpServers) {
     if (server.type === "stdio") continue;
-    if (server.auth !== "oauth") continue;
+    if (!isOAuthCapableServer(server)) continue;
     statuses[server.id] = computeStatus(server.id);
   }
   return statuses;
@@ -120,7 +137,7 @@ export function notifyMcpOAuthStatus(serverId: string): void {
   emitMcpOAuthEvent("mcp-oauth-status-changed", computeStatus(serverId));
 }
 
-/** 内部 MCP 工具层用：判断某个 server 是否配置了 OAuth，并确认配置里的 URL 与当前一致。 */
+/** 内部 MCP 工具层用：判断某个 server 是否适用 OAuth，并确认配置里的 URL 与当前一致。 */
 export function resolveMcpOAuthServer(
   serverName: string | undefined,
   serverUrl: string | undefined,
@@ -128,45 +145,63 @@ export function resolveMcpOAuthServer(
   if (!serverName || !serverUrl) return null;
   const config = findMcpServerConfig(serverName);
   if (!config) return null;
-  if (config.auth !== "oauth") return null;
+  if (!isOAuthCapableServer(config)) return null;
   if (normalizeMcpServerUrl(config.url) !== normalizeMcpServerUrl(serverUrl)) return null;
   return { serverId: serverName, serverUrl: config.url };
 }
 
+/** 供 stdio agent header 准备用：取 server 配置（http/sse 且适用 OAuth，否则 null）。 */
+export function getOAuthCapableMcpServerConfig(
+  serverId: string,
+): HttpMcpServerInfo | SseMcpServerInfo | null {
+  const config = findMcpServerConfig(serverId);
+  if (!config || !isOAuthCapableServer(config)) return null;
+  return config;
+}
+
+/** 是否已有 OAuth 走通的迹象：本地已有凭证，或正在授权中（用于区分「首次需要授权」和普通 401）。 */
+export function hasEstablishedMcpOAuth(serverId: string): boolean {
+  if (pendingServers.has(serverId)) return true;
+  const config = findMcpServerConfig(serverId);
+  return !!config && hasMcpOAuthCredentials(serverId, config.url);
+}
+
 /**
- * 会话启动时发现某个 OAuth server 需要授权：记为 error 状态让设置页能看到
- * （即使本地还留着已失效的凭证），并返回 true 表示调用方应跳过该 server。
- * 不是 OAuth 失败（或该 server 没开 OAuth）时返回 false，由调用方按原错误处理。
+ * 会话连接时某个 OAuth server 连接失败：记为 error 状态让设置页能看到
+ * （即使本地还留着已失效的凭证），并返回 true 表示这是 OAuth 授权失败（调用方可据此尝试交互授权）。
+ * 不是 OAuth 失败、该 server 不走 OAuth，或没有任何 OAuth 迹象时返回 false。
+ * 注意：调用方无论返回值如何都要按失败处理（抛错），不再静默跳过 server。
  */
-export function skipMcpServerForOAuth(
+export function reportMcpServerOAuthFailure(
   server: { name?: string; url?: string },
   error: unknown,
 ): boolean {
   const oauth = resolveMcpOAuthServer(server.name, server.url);
   if (!oauth || !isMcpOAuthFailure(error)) return false;
+  // 已有凭证 / 正在授权，或服务器给了 Bearer 挑战，才认为这次 401 属于 OAuth；
+  // 否则（例如 API key 失效的无挑战 401）按普通错误处理。
+  if (!hasEstablishedMcpOAuth(oauth.serverId) && !hasLatestMcpHttpChallenge(oauth.serverId)) {
+    return false;
+  }
   const message = formatMcpOAuthError(error);
   // 授权流程进行中不覆盖状态；错误没变化时也不重复通知，避免每轮对话都刷事件。
   if (!pendingServers.has(oauth.serverId) && statusErrors.get(oauth.serverId) !== message) {
     statusErrors.set(oauth.serverId, message);
     notifyMcpOAuthStatus(oauth.serverId);
   }
-  console.warn(`[MCP] Skipping "${server.name}": OAuth authorization required.`);
+  console.warn(`[MCP] "${server.name}": OAuth authorization required.`);
   return true;
 }
 
-/** server 已用现有凭证连上：清掉之前"需要授权"留下的错误状态。 */
+/** server 已用现有凭证连上：清掉之前"需要授权"留下的错误状态与陈旧的 401 挑战。 */
 export function reportMcpServerConnected(server: { name?: string; url?: string }): void {
   const oauth = resolveMcpOAuthServer(server.name, server.url);
   if (!oauth) return;
+  // 连接成功后 challenge 已无意义：不清掉的话，之后一次无挑战的 401 可能被误当成 OAuth 证据。
+  clearLatestMcpHttpChallenge(oauth.serverId);
   if (pendingServers.has(oauth.serverId) || !statusErrors.has(oauth.serverId)) return;
   statusErrors.delete(oauth.serverId);
   notifyMcpOAuthStatus(oauth.serverId);
-}
-
-/** server 当前是否已授权（有凭证，且没有进行中的授权或错误状态）。 */
-export function isMcpServerAuthorized(server: { name?: string; url?: string }): boolean {
-  const oauth = resolveMcpOAuthServer(server.name, server.url);
-  return !!oauth && computeStatus(oauth.serverId).status === "authorized";
 }
 
 function clearPendingFlow(serverId: string): void {
@@ -317,11 +352,14 @@ async function beginAuthorization(params: {
   } catch (error) {
     clearPendingFlow(serverId);
     const message = await describeMcpOAuthError(serverId, error);
-    statusErrors.set(serverId, message);
-    notifyMcpOAuthStatus(serverId);
-    // SDK 抛出的空 message 错误（如没有 error_description 的 OAuth 错误）经 IPC 只剩一句
-    // "Error"：这里抛出补全后的文案；有 message 的原样抛出。
-    if (error instanceof Error && error.message.trim() !== "") throw error;
+    // 服务器根本不支持 OAuth（metadata 校验失败）只把原因抛给这次操作（toast），
+    // 不写进授权状态——否则一个用 API Key 的普通 server 会一直挂着「授权失败」徽章。
+    if (!isUnsupportedOAuthMetadataError(error)) {
+      statusErrors.set(serverId, message);
+      notifyMcpOAuthStatus(serverId);
+    }
+    // 统一抛出补全后的可读文案：SDK 抛出的空 message 错误经 IPC 只剩一句 "Error"，
+    // 而 Zod / JSON 解析等原始错误又太长、对用户不可读（例如服务器不支持 OAuth）。
     throw new Error(message, { cause: error });
   }
 
@@ -342,8 +380,10 @@ async function beginAuthorization(params: {
 export async function startMcpOAuth(serverId: string): Promise<McpOAuthStatusInfo> {
   const config = findMcpServerConfig(serverId);
   if (!config) throw new Error(`MCP server not found: ${serverId}`);
-  if (config.auth !== "oauth") {
-    throw new Error(`MCP server "${serverId}" is not configured for OAuth.`);
+  if (!isOAuthCapableServer(config)) {
+    throw new Error(
+      `MCP server "${serverId}" cannot use OAuth because an Authorization header is configured.`,
+    );
   }
   // 授权已在进行（含设置保存后的自动探测）时不重复发起：第二次 auth() 会覆盖 state / verifier，
   // 让先打开的授权页回调时 state 不匹配。改为重发一次 mcp-oauth-open-url，让渲染层重新弹出
@@ -380,6 +420,20 @@ export function clearMcpOAuth(serverId: string): void {
   clearLatestMcpHttpChallenge(serverId);
   clearLatestMcpOAuthErrorDetail(serverId);
   notifyWaiters(serverId, new Error("MCP OAuth authorization was cancelled."));
+  notifyMcpOAuthStatus(serverId);
+}
+
+/**
+ * 取消进行中的授权流程（授权对话框点取消）：立刻结束等待中的调用方
+ * （会话创建 / 加载随之失败或跳过），清掉 pending 状态；不删除已有凭证，也不写 error 状态。
+ */
+export function cancelPendingMcpOAuth(serverId: string): void {
+  if (!pendingServers.has(serverId)) return;
+  clearPendingFlow(serverId);
+  clearMcpOAuthTransientState(serverId);
+  clearLatestMcpHttpChallenge(serverId);
+  clearLatestMcpOAuthErrorDetail(serverId);
+  notifyWaiters(serverId, new McpOAuthCancelledError());
   notifyMcpOAuthStatus(serverId);
 }
 
@@ -445,8 +499,10 @@ export async function submitMcpOAuthCallback(
 ): Promise<McpOAuthStatusInfo> {
   const config = findMcpServerConfig(serverId);
   if (!config) throw new Error(`MCP server not found: ${serverId}`);
-  if (config.auth !== "oauth") {
-    throw new Error(`MCP server "${serverId}" is not configured for OAuth.`);
+  if (!isOAuthCapableServer(config)) {
+    throw new Error(
+      `MCP server "${serverId}" cannot use OAuth because an Authorization header is configured.`,
+    );
   }
   if (!pendingServers.has(serverId)) {
     throw new Error("No MCP OAuth authorization is in progress for this server.");
@@ -515,13 +571,17 @@ async function connectMcpServerOnce(
   serverId: string,
   config: HttpMcpServerInfo | SseMcpServerInfo,
 ): Promise<void> {
-  const authProvider = createMcpOAuthProvider(serverId, config.url);
+  // 没有凭证也不在授权中时先不挂 authProvider：只有已有凭证（或拿到 Bearer 挑战）才进入 OAuth，
+  // 否则普通 401 也会被 SDK 直接送进 OAuth 发现流程。
+  const authProvider = hasEstablishedMcpOAuth(serverId)
+    ? createMcpOAuthProvider(serverId, config.url)
+    : undefined;
   const client = await createMCPClient({
     transport: {
       type: config.type,
       url: config.url,
       headers: { ...config.headers },
-      authProvider,
+      ...(authProvider ? { authProvider } : {}),
       fetch: getMcpOAuthFetch(serverId, config.url),
     },
     clientName: "fello-mcp-probe",
@@ -529,6 +589,8 @@ async function connectMcpServerOnce(
   });
   try {
     await client.listTools();
+    // 连上了：清掉过程中抓到的挑战（例如 SDK 自己 401→refresh→重试成功留下的）。
+    clearLatestMcpHttpChallenge(serverId);
   } finally {
     await client.close().catch(() => {});
   }
@@ -543,6 +605,15 @@ async function runMcpServerProbe(
     notifyMcpOAuthStatus(serverId);
     return computeStatus(serverId);
   };
+  // 用户主动取消授权：清掉错误态、回到未授权，不算「授权失败」。
+  const handleProbeFailure = (error: unknown): McpOAuthStatusInfo => {
+    if (error instanceof McpOAuthCancelledError) {
+      statusErrors.delete(serverId);
+      notifyMcpOAuthStatus(serverId);
+      return computeStatus(serverId);
+    }
+    return markError(error);
+  };
 
   // 用户已经在授权时（例如刚点了"授权登录"又保存了设置），先等它结束，
   // 不能再发起一次 auth() 去覆盖进行中的 state / verifier。
@@ -550,36 +621,106 @@ async function runMcpServerProbe(
     try {
       await waitForCallbackCompletion(serverId);
     } catch (error) {
-      return markError(error);
+      return handleProbeFailure(error);
     }
   }
 
-  try {
+  const reconnect = async (): Promise<McpOAuthStatusInfo> => {
     await connectMcpServerOnce(serverId, config);
     statusErrors.delete(serverId);
     notifyMcpOAuthStatus(serverId);
     return computeStatus(serverId);
+  };
+
+  try {
+    return await reconnect();
   } catch (error) {
-    const pendingAuth = hasPendingMcpOAuthRedirect(serverId);
-    if (!isMcpOAuthFailure(error) || (!pendingAuth && !(error instanceof UnauthorizedError))) {
+    // 已有凭证 / 授权流程进行中：等用户完成授权（或刷新）后重连一次。
+    if (hasPendingMcpOAuthRedirect(serverId) || error instanceof UnauthorizedError) {
+      try {
+        await waitForPendingMcpOAuthCompletion(serverId);
+        return await reconnect();
+      } catch (retryError) {
+        return handleProbeFailure(retryError);
+      }
+    }
+    // 首次需要授权：只有 401 带 Bearer 挑战（或已有 OAuth 凭证）才发起授权；
+    // 其它连接失败按普通错误处理，不写进 OAuth 状态（避免设置页显示「授权失败」）。
+    const challenge = takeLatestMcpHttpChallenge(serverId);
+    const oauthInPlay =
+      isMcpOAuthFailure(error) && (!!challenge || hasEstablishedMcpOAuth(serverId));
+    if (!oauthInPlay) {
+      // 非 OAuth 失败（连不上 / 5xx 等）也要记录错误状态，设置页才能看到原因，不静默放过。
+      console.warn(`[mcp-oauth] Probe for "${serverId}" failed without OAuth:`, error);
       return markError(error);
     }
     try {
-      await waitForPendingMcpOAuthCompletion(serverId);
-      await connectMcpServerOnce(serverId, config);
-      statusErrors.delete(serverId);
-      notifyMcpOAuthStatus(serverId);
-      return computeStatus(serverId);
+      await authorizeMcpServerForChallenge({
+        serverId,
+        serverUrl: config.url,
+        challenge: challenge ?? { raw: "Bearer" },
+      });
+      return await reconnect();
     } catch (retryError) {
-      return markError(retryError);
+      return handleProbeFailure(retryError);
     }
+  }
+}
+
+/** 试连探测的超时：上游挂起时不能拖住会话创建 / 加载。 */
+const MCP_OAUTH_PROBE_TIMEOUT_MS = 5_000;
+
+/** 试连一次的结果：能连上 / 需要 OAuth（401 + Bearer 挑战）/ 超时 / 其它失败。 */
+export type McpServerProbeOutcome =
+  | { status: "ok" }
+  | { status: "needs-oauth"; challenge: McpAuthChallenge }
+  | { status: "timeout" }
+  | { status: "error"; error: unknown };
+
+/**
+ * 用当前配置的 headers 试连一次（不带 authProvider），判断 server 的 OAuth 情况：
+ * - `ok`：能连上（如用 `x-api-key` 等自定义 header 鉴权，或服务器本来就公开）→ 不需要 OAuth；
+ * - `needs-oauth`：只有 401 且带 `WWW-Authenticate: Bearer` 挑战时才成立；
+ * - `timeout` / `error`：连不上 / 超时——调用方应显式报错，不能当作“不需要 OAuth”静默跳过，
+ *   否则会话建出来却没有这个 server 的工具。
+ */
+export async function probeMcpServerNeedsOAuth(
+  serverId: string,
+  config: HttpMcpServerInfo | SseMcpServerInfo,
+  timeoutMs = MCP_OAUTH_PROBE_TIMEOUT_MS,
+): Promise<McpServerProbeOutcome> {
+  clearLatestMcpHttpChallenge(serverId);
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), timeoutMs);
+    timer.unref?.();
+  });
+  // 超时后这次连接仍会在后台自行 settle（已挂 then，不会变成 unhandled rejection）。
+  const attempt = connectMcpServerOnce(serverId, config).then(
+    () => ({ kind: "connected" }) as const,
+    (error: unknown) => ({ kind: "error" as const, error }),
+  );
+  try {
+    const outcome = await Promise.race([attempt, timeout]);
+    if (outcome === "timeout") {
+      console.warn(`[mcp-oauth] Probe for "${serverId}" timed out.`);
+      return { status: "timeout" };
+    }
+    if (outcome.kind === "connected") return { status: "ok" };
+    const challenge = takeLatestMcpHttpChallenge(serverId);
+    if (isMcpOAuthFailure(outcome.error) && challenge) {
+      return { status: "needs-oauth", challenge };
+    }
+    return { status: "error", error: outcome.error };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
 /** 保存 MCP Server 配置后立即尝试连接；需要授权时会自动走 OAuth 流程。 */
 export async function verifyMcpOAuthServer(serverId: string): Promise<McpOAuthStatusInfo> {
   const config = findMcpServerConfig(serverId);
-  if (!config || config.auth !== "oauth") return computeStatus(serverId);
+  if (!config || !isOAuthCapableServer(config)) return computeStatus(serverId);
   const existing = probes.get(serverId);
   if (existing) return existing;
   const probe = runMcpServerProbe(serverId, config).finally(() => {
@@ -608,8 +749,10 @@ export async function authorizeMcpServerForChallenge(params: {
   const { serverId, serverUrl, challenge, forceReauth, signal, presentUrl } = params;
   const config = findMcpServerConfig(serverId);
   if (!config) throw new Error(`MCP server not found: ${serverId}`);
-  if (config.auth !== "oauth") {
-    throw new Error(`MCP server "${serverId}" is not configured for OAuth.`);
+  if (!isOAuthCapableServer(config)) {
+    throw new Error(
+      `MCP server "${serverId}" cannot use OAuth because an Authorization header is configured.`,
+    );
   }
   if (pendingServers.has(serverId)) {
     await waitForCallbackCompletion(serverId, signal);
