@@ -5,6 +5,9 @@ import { runWithToolUpdates, type ToolUpdateSender } from "../tool-updates";
 import { formatWorkerRead } from "./format-read";
 import type { WorkerListItem, WorkerService } from "./types";
 
+/** How much of a worker's latest brief the roster shows; the rest is cut with an ellipsis. */
+const TASK_SNIPPET_CHARS = 100;
+
 /**
  * Compact roster of every worker on this profile, attached to worker_run results so
  * the assistant sees the whole picture at the moment it starts a new worker
@@ -20,25 +23,63 @@ async function currentWorkersRoster(worker: WorkerService): Promise<WorkerRoster
     return null;
   }
   const now = Date.now();
-  return items
-    .sort((a, b) => a.lastActiveAt - b.lastActiveAt)
-    .map((item) => ({
-      workerId: item.id,
-      name: item.name,
-      status: item.status,
-      idleDays: Math.floor((now - item.lastActiveAt) / (24 * 60 * 60 * 1000)),
-      turnCount: item.turnCount,
-    }));
+  const rows = await Promise.all(
+    items.map(async (item) => {
+      const task = await lastTaskSnippet(worker, item.id);
+      return {
+        lastActiveAt: item.lastActiveAt,
+        line: {
+          workerId: item.id,
+          name: item.name,
+          status: item.status,
+          lastActive: formatAgo(now - item.lastActiveAt),
+          ...(task ? { task } : {}),
+          turnCount: item.turnCount,
+        },
+      };
+    }),
+  );
+  return rows.sort((a, b) => a.lastActiveAt - b.lastActiveAt).map((row) => row.line);
+}
+
+/** One-line head of a worker's latest brief, or null when it has no turn yet. */
+async function lastTaskSnippet(worker: WorkerService, workerId: string): Promise<string | null> {
+  let prompt: string | undefined;
+  try {
+    prompt = (await worker.status({ workerId })).turns.at(-1)?.prompt;
+  } catch {
+    return null;
+  }
+  const line = (prompt ?? "").replace(/\s+/g, " ").trim();
+  const chars = Array.from(line);
+  if (chars.length === 0) return null;
+  return chars.length > TASK_SNIPPET_CHARS
+    ? chars.slice(0, TASK_SNIPPET_CHARS).join("").trimEnd() + "…"
+    : line;
 }
 
 type WorkerRosterLine = {
   workerId: string;
   name: string;
   status: WorkerListItem["status"];
-  /** Whole days since the worker was last active; 0 means today. */
-  idleDays: number;
+  /** How long ago the worker was last active, e.g. "just now", "35m ago", "2d 5h ago". */
+  lastActive: string;
+  /** Head of the worker's latest brief, cut to TASK_SNIPPET_CHARS with an ellipsis. */
+  task?: string;
   turnCount: number;
 };
+
+/** Compact "time since" phrase for the roster, e.g. "just now", "35m ago", "2d 5h ago". */
+function formatAgo(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 60) return "just now";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return minutes % 60 > 0 ? `${hours}h ${minutes % 60}m ago` : `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return hours % 24 > 0 ? `${days}d ${hours % 24}h ago` : `${days}d ago`;
+}
 
 /**
  * ACP-shaped worker tools. `worker_run` is create+send sugar for a new one-shot job;
@@ -66,7 +107,7 @@ export function createWorkerTools({
     .describe("Worker type id from the available list. Use the id, not the display name.");
 
   const workerRun = tool({
-    description: `Create and immediately start a worker in one call: it runs worker_create followed by worker_send. Prefer this for any new one-shot job; use worker_create + worker_send only when you need to prepare a worker before starting it or send several turns to the same worker.\n\nChoose the worker type whose name/description best matches the task; its agent, model, features and MCP servers come from Settings → Personal Assistant → Worker types. Choose one of the available types explicitly:\n${typeList}\n\n\`workspace\` is the worker's cwd (absolute, or relative to your workspace) and is created if missing. \`message\` must be a self-contained brief: the worker cannot see this conversation, so state the goal, inputs, files to read or write, where to write, and how to report. Returns a workerId and turnId immediately; the worker continues in the background and you receive a [Worker ... event="finished|failed"] message when it ends. Answer quick questions yourself; use workers for substantial, file-heavy or long jobs. The result includes \`currentWorkers\`: a compact roster of all workers on this profile, including the one just created (workerId, name, status, idleDays, turnCount), least recently active first. Review it and worker_close or worker_terminate any worker you no longer need.`,
+    description: `Create and immediately start a worker in one call: it runs worker_create followed by worker_send. Prefer this for any new one-shot job; use worker_create + worker_send only when you need to prepare a worker before starting it or send several turns to the same worker.\n\nChoose the worker type whose name/description best matches the task; its agent, model, features and MCP servers come from Settings → Personal Assistant → Worker types. Choose one of the available types explicitly:\n${typeList}\n\n\`workspace\` is the worker's cwd (absolute, or relative to your workspace) and is created if missing. \`message\` must be a self-contained brief: the worker cannot see this conversation, so state the goal, inputs, files to read or write, where to write, and how to report. Returns a workerId and turnId immediately; the worker continues in the background and you receive a [Worker ... event="finished|failed"] message when it ends. Answer quick questions yourself; use workers for substantial, file-heavy or long jobs. The result includes \`currentWorkers\`: a compact roster of all workers on this profile, including the one just created (workerId, name, status, lastActive, task, turnCount), least recently active first; task is the head of the worker's latest brief, cut at 100 characters. Review it and worker_close or worker_terminate any worker you no longer need.`,
     inputSchema: z.object({
       typeId: typeIdSchema,
       workspace: z
