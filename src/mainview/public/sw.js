@@ -88,22 +88,48 @@ self.addEventListener("push", (event) => {
   );
 });
 
+/* The WebUI page is served at "/" (hash routing keeps the pathname). File previews and share
+ * links are also same-origin ("/project/...", "/share/...") but are plain files with no app
+ * listener, so only "/" counts as the app page. */
+function isAppClient(client) {
+  try {
+    const url = new URL(client.url);
+    return url.origin === self.location.origin && url.pathname === "/";
+  } catch {
+    return false;
+  }
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const { route, token } = event.notification.data || {};
+  // The entry URL only accepts ?token= (a cookie alone is not enough).
+  const openWindow = () =>
+    self.clients.openWindow(`/?token=${encodeURIComponent(token || "")}${route || ""}`);
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      const existing = windows.find((client) => new URL(client.url).origin === self.location.origin);
+      // matchAll lists focused clients first, then by creation order.
+      const existing = windows.find(isAppClient);
       if (existing) {
-        await existing.focus();
+        // Message the page first: focus() rejects without transient activation (Safari, and
+        // some embedded browsers), and awaiting it used to swallow the navigation entirely.
         // The page navigates itself: no reload, and it keeps its WebSocket.
-        existing.postMessage({ type: "fello-navigate", route });
+        try {
+          existing.postMessage({ type: "fello-navigate", route });
+        } catch {
+          // Client went away between matchAll and postMessage: fall back to opening one.
+          await openWindow();
+          return;
+        }
+        try {
+          await existing.focus();
+        } catch {
+          // Focus was refused; the page was already told where to go.
+        }
         return;
       }
-      // No open page: the entry URL only accepts ?token= (a cookie alone is not enough).
-      const url = `/?token=${encodeURIComponent(token || "")}${route || ""}`;
-      await self.clients.openWindow(url);
+      await openWindow();
     })(),
   );
 });
