@@ -26,6 +26,11 @@ import {
  * rehype-harden accepts explicit relative paths such as `./AGENTS.md`, but treats a
  * bare filename such as `AGENTS.md` as an invalid URL. Markdown commonly emits the
  * latter form, so normalize it before the sanitize/harden plugins run.
+ *
+ * Images are resolved after harden on purpose: rehype-harden only lets http(s)/data/blob
+ * image URLs through, so a `fello://web/...` file URL would come out as “Image blocked”.
+ * A relative path survives harden as a document-relative reference, and the resolver
+ * swaps in the real file URL afterwards.
  */
 function buildRehypePlugins(
   transformImageSrc?: (src: string) => string,
@@ -47,13 +52,20 @@ function buildRehypePlugins(
             node.properties.href = `./${href}`;
           }
         }
-        if (
-          transformImageSrc &&
-          node.tagName === "img" &&
-          typeof node.properties.src === "string"
-        ) {
-          node.properties.src = transformImageSrc(node.properties.src);
-        }
+      }
+      if (node.children) node.children.forEach(walk);
+    };
+    walk(tree);
+  };
+  const rehypeResolveImages = () => (tree: any) => {
+    if (!transformImageSrc) return;
+    const walk = (node: any) => {
+      if (
+        node.type === "element" &&
+        node.tagName === "img" &&
+        typeof node.properties?.src === "string"
+      ) {
+        node.properties.src = transformImageSrc(node.properties.src);
       }
       if (node.children) node.children.forEach(walk);
     };
@@ -62,13 +74,15 @@ function buildRehypePlugins(
   // streamdown 会按「插件名 + options」缓存 unified processor，同名插件只会
   // 命中第一个闭包。把 imageSourceKey 放进 options，让不同文件/来源各自命中
   // 独立缓存，否则只有第一个渲染的 markdown 文件的解析器生效。
-  const normalizeRelativeLinks: Pluggable = imageSourceKey
-    ? [rehypeNormalizeRelativeLinks, { key: imageSourceKey }]
-    : rehypeNormalizeRelativeLinks;
+  const resolveImages: Pluggable = imageSourceKey
+    ? [rehypeResolveImages, { key: imageSourceKey }]
+    : rehypeResolveImages;
   const rehypeSanitize = transformImageSrc
     ? ([sanitizePlugin, extendedSchema] satisfies Pluggable)
     : sanitize;
-  return [raw, normalizeRelativeLinks, rehypeSanitize, harden];
+  return transformImageSrc
+    ? [raw, rehypeNormalizeRelativeLinks, rehypeSanitize, harden, resolveImages]
+    : [raw, rehypeNormalizeRelativeLinks, rehypeSanitize, harden];
 }
 
 function CodeBlock({

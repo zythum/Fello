@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import type { TextContent } from "@agentclientprotocol/sdk";
 import type { SessionInfo } from "../../../shared/schema";
 import type { ChatMessage } from "../../lib/chat-message";
+import { useChatImageSource } from "../../lib/chat-image-source";
 import { StreamMarkdown } from "../common/stream-markdown";
 
 interface TextBlockProps {
@@ -94,12 +95,14 @@ const typographyClasses: Record<string, string> = {
 export const TextBlock = memo(function TextBlock({
   block,
   role,
-  session: _session,
+  session,
   isStreaming,
 }: TextBlockProps) {
   // UserBubble 中原有的 text 解析和路径识别功能被移除了，现在所有的渲染都交由 TextBlock 负责
   const className =
     role in typographyClasses ? typographyClasses[role] : typographyClasses["fallback"];
+  // 相对路径的图片（markdown 里的 `![](charts/a.png)`）按会话 cwd 解析成项目文件 URL
+  const { imageSource, imageSourceKey } = useChatImageSource(session);
 
   return (
     <div className="my-2">
@@ -107,6 +110,8 @@ export const TextBlock = memo(function TextBlock({
         className={className}
         isStreaming={isStreaming}
         forceBreaks={role === "user_message"}
+        imageSource={imageSource}
+        imageSourceKey={imageSourceKey}
       >
         {block.text}
       </StreamMarkdown>

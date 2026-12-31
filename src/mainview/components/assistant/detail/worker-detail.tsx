@@ -7,6 +7,7 @@ import type {
   SessionInfo,
   SessionNotificationFelloExt,
 } from "../../../../shared/schema";
+import { assistantProjectId } from "../../../../shared/assistant";
 import { request, subscribe } from "../../../backend";
 import { electron } from "../../../electron";
 import { type SessionState } from "../../../store";
@@ -246,7 +247,9 @@ export function WorkerDetail({
       // worker 的展示名来自自身记录，不支持手动改标题。
       userTitle: null,
       cwd: info.cwd,
-      projectId: "",
+      // Worker 的 cwd 在助理 workspace 里，所以文件仍挂在助理的虚拟项目下，
+      // markdown 图片的相对路径才能解析成 /project/<projectId>/...。
+      projectId: assistantProjectId(assistantId),
       projectTitle: "",
       agentId: info.agentId,
       resumeId: info.id,
@@ -264,7 +267,7 @@ export function WorkerDetail({
       isStreaming: info.status === "running" || info.status === "awaiting_permission",
       connectionStatus: info.connectionStatus,
     }),
-    [info],
+    [assistantId, info],
   );
 
   return (
