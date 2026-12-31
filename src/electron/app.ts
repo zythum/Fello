@@ -145,6 +145,28 @@ function openNotificationTarget(target: NotificationTarget) {
   }
 }
 
+/**
+ * Electron keeps only a weak reference to `Notification` objects: once the JS object is
+ * garbage-collected its click/close listeners are gone (electron#16922). Keep them alive until
+ * the notification is clicked, closed or failed.
+ */
+const liveNotifications = new Set<Notification>();
+const MAX_LIVE_NOTIFICATIONS = 50;
+
+function retainNotification(notification: Notification): void {
+  if (liveNotifications.size >= MAX_LIVE_NOTIFICATIONS) {
+    const oldest = liveNotifications.values().next().value;
+    if (oldest) liveNotifications.delete(oldest);
+  }
+  liveNotifications.add(notification);
+  const release = () => {
+    liveNotifications.delete(notification);
+  };
+  notification.once("click", release);
+  notification.once("close", release);
+  notification.once("failed", release);
+}
+
 /** 显示一条原生通知。内容与开关由 `describeNotification` 决定，这里只管显示与点击。 */
 function showNativeNotification(
   content: NotificationContent,
@@ -174,6 +196,7 @@ function showNativeNotification(
     console.error(`[${label}] Native notification failed for ${content.id}:`, error);
   });
   notification.on("click", () => openNotificationTarget(content.target));
+  retainNotification(notification);
   hooks.setup?.(notification);
   try {
     notification.show();
