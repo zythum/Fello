@@ -44,6 +44,7 @@ const typographyClasses: Record<string, string> = {
     "prose-ol:pl-0.5 prose-ol:my-1 prose-ul:pl-0.5 prose-ul:my-1",
     "prose-li:pl-0 prose-li:text-[0.8125rem]",
     "prose-table:my-2 prose-th:border-border prose-td:border-border",
+    "prose-hr:my-1",
   ),
   agent_message: cn(
     baseClasses,
